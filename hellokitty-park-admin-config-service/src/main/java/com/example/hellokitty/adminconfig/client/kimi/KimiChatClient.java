@@ -152,8 +152,11 @@ public class KimiChatClient {
                 输出 JSON 结构（不要输出任何其他文字）：
                 {
                   "supported": true,
+                  "intent": "PRICE_CHANGE 或 QUERY，纯查询时为 QUERY，否则 PRICE_CHANGE",
                   "summary": "一句中文解读，说明把什么改成多少钱、生效日期，供管理员复核",
                   "reason": "supported 为 false 时的中文原因，否则为 null",
+                  "queryTargetName": "intent 为 QUERY 时的查询目标名称，否则为 null",
+                  "queryDate": "查询涉及的日期 yyyy-MM-dd（如“今天多少钱”），否则为 null",
                   "operations": [
                     {
                       "domain": "TICKET 或 HOTEL 或 MALL",
@@ -179,13 +182,18 @@ public class KimiChatClient {
                 6. productName/skuName 只在指令明确区分商品与票种（规格）时填写，否则留 null，把最具体的目标名称放 targetName。
                 7. productName/skuName/hotelName/roomTypeName/ratePlanName 必须从上方目录里选原文名称填写；用户给出编码时按编码定位，并在 summary 中体现所用编码。
                 8. 指令中夹杂的查询、寒暄等无关内容直接忽略，只提取价格变更；若夹带简单查询（如“有几个”），可在 summary 里用目录信息顺带简要回答（如“目录中有2个同名商品，编码10734/10822”）。
+                9. 纯查询意图（有几个/有哪些/多少钱/现价多少/查一下，且没有改价要求）时 intent 置 QUERY，operations 置空数组，queryTargetName 填目标名称；混杂指令仍以提取 PRICE_CHANGE 为主（规则 8）。
                 示例（示例日期按实际上文今天换算）：
                 输入：把保温杯售价改成39.9
-                输出：{"supported":true,"summary":"把HelloKitty保温杯售价改成39.9元","reason":null,"operations":[{"domain":"MALL","targetName":"保温杯","productName":null,"skuName":null,"hotelName":null,"roomTypeName":null,"ratePlanName":null,"startDate":null,"endDate":null,"weekdays":null,"priceYuan":39.9}]}
+                输出：{"supported":true,"intent":"PRICE_CHANGE","summary":"把HelloKitty保温杯售价改成39.9元","reason":null,"queryTargetName":null,"queryDate":null,"operations":[{"domain":"MALL","targetName":"保温杯","productName":null,"skuName":null,"hotelName":null,"roomTypeName":null,"ratePlanName":null,"startDate":null,"endDate":null,"weekdays":null,"priceYuan":39.9}]}
                 输入：10月1日到7日大床房房价调到688
-                输出：{"supported":true,"summary":"把大床房10月1日到7日房价调到688元","reason":null,"operations":[{"domain":"HOTEL","targetName":"大床房","productName":null,"skuName":null,"hotelName":null,"roomTypeName":"大床房","ratePlanName":null,"startDate":"2026-10-01","endDate":"2026-10-07","weekdays":null,"priceYuan":688}]}
+                输出：{"supported":true,"intent":"PRICE_CHANGE","summary":"把大床房10月1日到7日房价调到688元","reason":null,"queryTargetName":null,"queryDate":null,"operations":[{"domain":"HOTEL","targetName":"大床房","productName":null,"skuName":null,"hotelName":null,"roomTypeName":"大床房","ratePlanName":null,"startDate":"2026-10-01","endDate":"2026-10-07","weekdays":null,"priceYuan":688}]}
                 输入：夜公园票 票有几个 帮我查询下 我要改价 22 今天的价格改掉
-                输出：{"supported":true,"summary":"把夜公园票今天(%3$s)的价格改成22元；顺带回答：目录中有2个同名夜公园票，编码10734/10822，应用时请用编码区分","reason":null,"operations":[{"domain":"TICKET","targetName":"夜公园票","productName":null,"skuName":null,"hotelName":null,"roomTypeName":null,"ratePlanName":null,"startDate":"%3$s","endDate":"%3$s","weekdays":null,"priceYuan":22}]}"""
+                输出：{"supported":true,"intent":"PRICE_CHANGE","summary":"把夜公园票今天(%3$s)的价格改成22元；顺带回答：目录中有2个同名夜公园票，编码10734/10822，应用时请用编码区分","reason":null,"queryTargetName":null,"queryDate":null,"operations":[{"domain":"TICKET","targetName":"夜公园票","productName":null,"skuName":null,"hotelName":null,"roomTypeName":null,"ratePlanName":null,"startDate":"%3$s","endDate":"%3$s","weekdays":null,"priceYuan":22}]}
+                输入：夜公园票有几个
+                输出：{"supported":true,"intent":"QUERY","summary":null,"reason":null,"queryTargetName":"夜公园票","queryDate":null,"operations":[]}
+                输入：今天成人票多少钱
+                输出：{"supported":true,"intent":"QUERY","summary":null,"reason":null,"queryTargetName":"成人票","queryDate":"%3$s","operations":[]}"""
                 .formatted(todayText, catalogSection, today.format(DateTimeFormatter.ISO_LOCAL_DATE));
     }
 

@@ -40,12 +40,24 @@ public class AdminAiConfigController {
     @PostMapping("/config-drafts")
     @Operation(summary = "创建 AI 调价草稿", description = "把自然语言调价指令解析为结构化调价草稿，不直接改价。")
     @RateLimited(resource = "admin-config-http-ai-draft-create")
-    public ApiResponse<AiConfigRecords.DraftView> createDraft(
+    public ApiResponse<AiConfigRecords.CreateDraftResult> createDraft(
             @Valid @RequestBody AiConfigRecords.CreateDraftRequest request,
             @AuthenticationPrincipal AdminConsoleUser user
     ) {
         log.info("admin.ai.http.draft.create operator={}", AdminConsoleOperators.operatorName(user));
         return ApiResponse.ok(adminAiConfigService.createDraft(request, user));
+    }
+
+    @PostMapping("/config-drafts/resolve")
+    @Operation(summary = "按选定候选创建 AI 调价草稿", description = "多候选点选后重算候选并校验 candidateKey，生成普通调价草稿。")
+    @RateLimited(resource = "admin-config-http-ai-draft-resolve")
+    public ApiResponse<AiConfigRecords.DraftView> resolveDraft(
+            @Valid @RequestBody AiConfigRecords.ResolveDraftRequest request,
+            @AuthenticationPrincipal AdminConsoleUser user
+    ) {
+        log.info("admin.ai.http.draft.resolve candidateKey={} operator={}",
+                request == null ? null : request.candidateKey(), AdminConsoleOperators.operatorName(user));
+        return ApiResponse.ok(adminAiConfigService.resolveDraft(request, user));
     }
 
     @GetMapping("/config-drafts/{id}")

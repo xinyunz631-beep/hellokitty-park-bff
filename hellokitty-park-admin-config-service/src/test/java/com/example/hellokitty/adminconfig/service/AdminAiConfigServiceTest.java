@@ -80,6 +80,8 @@ class AdminAiConfigServiceTest {
                 .thenReturn(new PageResult<>(0, List.of()));
         when(hotelAdminRepository.findRooms(isNull(), isNull(), isNull(), eq(1), eq(100)))
                 .thenReturn(new PageResult<>(0, List.of()));
+        when(hotelAdminRepository.findRooms(isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(0, List.of()));
         when(mallAdminRepository.findProducts(
                 isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)
@@ -137,7 +139,7 @@ class AdminAiConfigServiceTest {
     }
 
     @Test
-    void createDraftFailsWithCandidatesWhenTicketTargetAmbiguous() {
+    void createDraftReturnsAmbiguousWhenTicketTargetMatchesMultipleSkus() {
         when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "成人票调整为128元", null, List.of(
                         operation("TICKET", "成人票", null, null, null, null, null,
@@ -148,13 +150,34 @@ class AdminAiConfigServiceTest {
                         ticketProduct(),
                         ticketProduct("HKP-T-002", "HelloKitty乐园夜场票")
                 )));
+        when(ticketAdminRepository.findInventoryDays(
+                anyString(), anyString(), anyString(), anyString(), isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(9900L))));
 
-        assertThatThrownBy(() -> service.createDraft(new AiConfigRecords.CreateDraftRequest("成人票涨到128"), user()))
-                .isInstanceOf(BizException.class)
-                .hasMessageContaining("HelloKitty乐园单日票")
-                .hasMessageContaining("HelloKitty乐园夜场票")
-                .extracting(exception -> ((BizException) exception).code())
-                .isEqualTo("ADMIN_AI_PARSE_FAILED");
+        AiConfigRecords.CreateDraftResult result = service.createDraft(
+                new AiConfigRecords.CreateDraftRequest("成人票涨到128"), user());
+
+        assertThat(result).isInstanceOf(AiConfigRecords.AmbiguousDraftResult.class);
+        AiConfigRecords.AmbiguousDraftResult ambiguous = (AiConfigRecords.AmbiguousDraftResult) result;
+        assertThat(ambiguous.status()).isEqualTo("AMBIGUOUS");
+        assertThat(ambiguous.instruction()).isEqualTo("成人票涨到128");
+        assertThat(ambiguous.summary()).isEqualTo("成人票调整为128元");
+        assertThat(ambiguous.ambiguity().message()).isEqualTo("找到多个匹配的票种，请选择要调整的对象");
+        assertThat(ambiguous.ambiguity().operation().targetName()).isEqualTo("成人票");
+        assertThat(ambiguous.ambiguity().operation().priceYuan()).isEqualByComparingTo(new BigDecimal("128"));
+        assertThat(ambiguous.ambiguity().candidates()).hasSize(2);
+        assertThat(ambiguous.ambiguity().candidates())
+                .extracting(AiConfigRecords.AmbiguousCandidateView::key)
+                .containsExactly("HKP-T-001|sku_hkp_adult", "HKP-T-002|sku_hkp_adult");
+        assertThat(ambiguous.ambiguity().candidates())
+                .extracting(AiConfigRecords.AmbiguousCandidateView::label)
+                .containsExactly("HelloKitty乐园单日票(编码HKP-T-001)/成人票", "HelloKitty乐园夜场票(编码HKP-T-002)/成人票");
+        assertThat(ambiguous.ambiguity().candidates())
+                .allSatisfy(candidate -> assertThat(candidate.currentPriceCent()).isEqualTo(9900L));
+        assertThat(ambiguous.ambiguity().candidates().get(0).detail())
+                .containsEntry("productCode", "HKP-T-001")
+                .containsEntry("skuId", "sku_hkp_adult");
+        verify(draftRepository, never()).createDraft(anyString(), anyString(), anyString(), any(), anyString());
     }
 
     @Test
@@ -188,7 +211,7 @@ class AdminAiConfigServiceTest {
     }
 
     @Test
-    void createDraftFailsWithProductCodesWhenSameTitleTicketProductsAmbiguous() {
+    void createDraftReturnsAmbiguousWithProductCodesWhenSameTitleTicketProducts() {
         when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "夜公园票今天调整为181元", null, List.of(
                         operation("TICKET", "夜公园票", null, "夜公园票", null, null, null,
@@ -199,16 +222,141 @@ class AdminAiConfigServiceTest {
                         nightParkTicketProduct("10734"),
                         nightParkTicketProduct("10822")
                 )));
+        when(ticketAdminRepository.findInventoryDays(
+                anyString(), anyString(), anyString(), anyString(), isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
 
-        assertThatThrownBy(() -> service.createDraft(
-                new AiConfigRecords.CreateDraftRequest("夜公园票 今天的价格改成 181"), user()))
+        AiConfigRecords.CreateDraftResult result = service.createDraft(
+                new AiConfigRecords.CreateDraftRequest("夜公园票 今天的价格改成 181"), user());
+
+        assertThat(result).isInstanceOf(AiConfigRecords.AmbiguousDraftResult.class);
+        AiConfigRecords.AmbiguousDraftResult ambiguous = (AiConfigRecords.AmbiguousDraftResult) result;
+        assertThat(ambiguous.status()).isEqualTo("AMBIGUOUS");
+        assertThat(ambiguous.ambiguity().candidates()).hasSize(2);
+        assertThat(ambiguous.ambiguity().candidates())
+                .extracting(AiConfigRecords.AmbiguousCandidateView::key)
+                .containsExactly("10734|sku_hkp_standard", "10822|sku_hkp_standard");
+        assertThat(ambiguous.ambiguity().candidates())
+                .extracting(AiConfigRecords.AmbiguousCandidateView::label)
+                .containsExactly("夜公园票(编码10734)/标准票", "夜公园票(编码10822)/标准票");
+        assertThat(ambiguous.ambiguity().candidates())
+                .allSatisfy(candidate -> assertThat(candidate.currentPriceCent()).isEqualTo(18000L));
+    }
+
+    @Test
+    void resolveDraftCreatesDraftWhenCandidateKeyValid() {
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(2, List.of(
+                        nightParkTicketProduct("10734"),
+                        nightParkTicketProduct("10822")
+                )));
+        when(ticketAdminRepository.findInventoryDays(
+                anyString(), anyString(), anyString(), anyString(), isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
+        stubCreateDraftEcho();
+        KimiPriceChangeParse.KimiPriceChangeOperation operation = operation(
+                "TICKET", "夜公园票", null, "夜公园票", null, null, null,
+                "2026-10-01", "2026-10-01", null, "181");
+
+        AiConfigRecords.DraftView draft = service.resolveDraft(new AiConfigRecords.ResolveDraftRequest(
+                "夜公园票 今天的价格改成 181", operation, "10822|sku_hkp_standard"), user());
+
+        verify(kimiChatClient, never()).extractPriceChanges(anyString(), any(), anyString());
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(
+                anyString(), eq("夜公园票 今天的价格改成 181"), anyString(), captor.capture(),
+                eq("ACC_HKP_AI_UAT/hkp_ai_admin"));
+        assertThat(captor.getValue()).hasSize(1);
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.domain()).isEqualTo("TICKET");
+        assertThat(item.priceCent()).isEqualTo(18100L);
+        assertThat(item.currentPriceCent()).isEqualTo(18000L);
+        assertThat(item.targetLabel()).contains("夜公园票").contains("2026-10-01");
+        assertThat(item.detail())
+                .containsEntry("productCode", "10822")
+                .containsEntry("skuId", "sku_hkp_standard");
+        assertThat(draft.status()).isEqualTo("DRAFT");
+    }
+
+    @Test
+    void resolveDraftFailsWhenCandidateKeyInvalid() {
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(2, List.of(
+                        nightParkTicketProduct("10734"),
+                        nightParkTicketProduct("10822")
+                )));
+        when(ticketAdminRepository.findInventoryDays(
+                anyString(), anyString(), anyString(), anyString(), isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
+        KimiPriceChangeParse.KimiPriceChangeOperation operation = operation(
+                "TICKET", "夜公园票", null, "夜公园票", null, null, null,
+                "2026-10-01", "2026-10-01", null, "181");
+
+        assertThatThrownBy(() -> service.resolveDraft(new AiConfigRecords.ResolveDraftRequest(
+                "夜公园票 今天的价格改成 181", operation, "99999|sku_hkp_standard"), user()))
                 .isInstanceOf(BizException.class)
-                .hasMessageContaining("夜公园票(编码10734)/标准票")
-                .hasMessageContaining("夜公园票(编码10822)/标准票")
-                .hasMessageContaining("请在指令中带上商品编码区分")
-                .hasMessageContaining("例如『编码10734的夜公园票2026-10-01改成181』")
                 .extracting(exception -> ((BizException) exception).code())
-                .isEqualTo("ADMIN_AI_PARSE_FAILED");
+                .isEqualTo("ADMIN_AI_CANDIDATE_INVALID");
+        verify(draftRepository, never()).createDraft(anyString(), anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void createDraftAnswersQueryWhenIntentIsQuery() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+                .thenReturn(new KimiPriceChangeParse(true, null, null, "QUERY", "夜公园票", null, List.of()));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(2, List.of(
+                        nightParkTicketProduct("10734"),
+                        nightParkTicketProduct("10822")
+                )));
+        when(ticketAdminRepository.findInventoryDays(
+                anyString(), anyString(), anyString(), anyString(), isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
+
+        AiConfigRecords.CreateDraftResult result = service.createDraft(
+                new AiConfigRecords.CreateDraftRequest("夜公园票有几个"), user());
+
+        assertThat(result).isInstanceOf(AiConfigRecords.AnswerResult.class);
+        AiConfigRecords.AnswerResult answer = (AiConfigRecords.AnswerResult) result;
+        assertThat(answer.status()).isEqualTo("ANSWER");
+        assertThat(answer.instruction()).isEqualTo("夜公园票有几个");
+        assertThat(answer.answer())
+                .contains("目录中有 2 个夜公园票")
+                .contains("编码 10734（票种：标准票，今天售价 180 元）")
+                .contains("编码 10822（票种：标准票，今天售价 180 元）");
+        verify(draftRepository, never()).createDraft(anyString(), anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void createDraftReturnsAmbiguousWhenMallProductHasMultipleSkus() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+                .thenReturn(new KimiPriceChangeParse(true, "保温杯售价改成39.9", null, List.of(
+                        operation("MALL", "保温杯", null, null, null, null, null,
+                                null, null, null, "39.9")
+                )));
+        when(mallAdminRepository.findProducts(
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)
+        )).thenReturn(new PageResult<>(1, List.of(mallProduct())));
+
+        AiConfigRecords.CreateDraftResult result = service.createDraft(
+                new AiConfigRecords.CreateDraftRequest("把保温杯售价改成39.9"), user());
+
+        assertThat(result).isInstanceOf(AiConfigRecords.AmbiguousDraftResult.class);
+        AiConfigRecords.AmbiguousDraftResult ambiguous = (AiConfigRecords.AmbiguousDraftResult) result;
+        assertThat(ambiguous.status()).isEqualTo("AMBIGUOUS");
+        assertThat(ambiguous.ambiguity().message()).isEqualTo("找到多个匹配的商城规格，请选择要调整的对象");
+        assertThat(ambiguous.ambiguity().candidates()).hasSize(2);
+        assertThat(ambiguous.ambiguity().candidates())
+                .extracting(AiConfigRecords.AmbiguousCandidateView::key)
+                .containsExactly("SPU-HKP-CUP|SKU-HKP-CUP-01", "SPU-HKP-CUP|SKU-HKP-CUP-02");
+        assertThat(ambiguous.ambiguity().candidates())
+                .extracting(AiConfigRecords.AmbiguousCandidateView::label)
+                .containsExactly("HelloKitty保温杯/红色(SKU:SKU-HKP-CUP-01)", "HelloKitty保温杯/粉色(SKU:SKU-HKP-CUP-02)");
+        assertThat(ambiguous.ambiguity().candidates())
+                .extracting(AiConfigRecords.AmbiguousCandidateView::currentPriceCent)
+                .containsExactly(2990L, 3490L);
+        verify(draftRepository, never()).createDraft(anyString(), anyString(), anyString(), any(), anyString());
     }
 
     @Test

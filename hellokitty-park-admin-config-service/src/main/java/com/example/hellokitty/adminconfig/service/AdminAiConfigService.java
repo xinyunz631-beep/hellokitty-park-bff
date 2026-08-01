@@ -53,7 +53,7 @@ public class AdminAiConfigService {
 
     private static final int MAX_RANGE_DAYS = 370;
 
-    private static final int MAX_CANDIDATE_HINTS = 5;
+    private static final int MAX_AMBIGUOUS_CANDIDATES = 10;
 
     private static final int MAX_NEAR_MISS_HINTS = 3;
 
@@ -100,7 +100,7 @@ public class AdminAiConfigService {
     }
 
     @RateLimited(resource = "admin-config-ai-draft-create")
-    public AiConfigRecords.DraftView createDraft(AiConfigRecords.CreateDraftRequest request, AdminConsoleUser user) {
+    public AiConfigRecords.CreateDraftResult createDraft(AiConfigRecords.CreateDraftRequest request, AdminConsoleUser user) {
         String instruction = request == null ? null : trimToNull(request.instruction());
         if (instruction == null) {
             throw new BizException("ADMIN_AI_PARSE_FAILED", "调价指令不能为空");
@@ -110,6 +110,11 @@ public class AdminAiConfigService {
         log.info("admin.ai.draft.create instructionSize={} catalogSize={} operator={}",
                 instruction.length(), catalogText.length(), operator);
         KimiPriceChangeParse parse = kimiChatClient.extractPriceChanges(instruction, LocalDate.now(), catalogText);
+        if (parse.queryIntent() && parse.safeOperations().isEmpty()) {
+            AiConfigRecords.AnswerResult answer = answerQuery(instruction, parse);
+            log.info("admin.ai.query.answer instructionSize={} operator={}", instruction.length(), operator);
+            return answer;
+        }
         if (Boolean.FALSE.equals(parse.supported())) {
             throw new BizException("ADMIN_AI_PARSE_FAILED", StringUtils.hasText(parse.reason())
                     ? parse.reason()
@@ -120,7 +125,12 @@ public class AdminAiConfigService {
         }
         List<AiConfigRecords.DraftItemView> items = new ArrayList<>();
         for (KimiPriceChangeParse.KimiPriceChangeOperation operation : parse.safeOperations()) {
-            items.add(resolveItem(operation));
+            Resolution resolution = resolveOperation(operation);
+            if (resolution.item() == null) {
+                log.info("admin.ai.draft.ambiguous candidates={} operator={}", resolution.candidates().size(), operator);
+                return ambiguousResult(instruction, parse.summary(), operation, resolution.candidates());
+            }
+            items.add(resolution.item());
         }
         String summary = StringUtils.hasText(parse.summary()) ? parse.summary().trim() : buildSummary(items);
         AiConfigRecords.DraftView draft = adminAiConfigDraftRepository.createDraft(
@@ -131,6 +141,33 @@ public class AdminAiConfigService {
                 operator
         );
         log.info("admin.ai.draft.created draftId={} items={} operator={}", draft.draftId(), items.size(), operator);
+        return draft;
+    }
+
+    @RateLimited(resource = "admin-config-ai-draft-resolve")
+    public AiConfigRecords.DraftView resolveDraft(AiConfigRecords.ResolveDraftRequest request, AdminConsoleUser user) {
+        String instruction = request == null ? null : trimToNull(request.instruction());
+        KimiPriceChangeParse.KimiPriceChangeOperation operation = request == null ? null : request.operation();
+        String candidateKey = request == null ? null : trimToNull(request.candidateKey());
+        if (instruction == null || operation == null || candidateKey == null) {
+            throw new BizException("ADMIN_AI_CANDIDATE_INVALID", "候选确认缺少原文、调价操作或候选项");
+        }
+        String operator = AdminConsoleOperators.operatorName(user);
+        log.info("admin.ai.draft.resolve candidateKey={} operator={}", candidateKey, operator);
+        Resolution resolution = resolveOperation(operation);
+        ResolvedCandidate chosen = resolution.candidates().stream()
+                .filter(candidate -> candidate.key().equals(candidateKey))
+                .findFirst()
+                .orElseThrow(() -> new BizException("ADMIN_AI_CANDIDATE_INVALID", "所选候选项已失效，请重新解析"));
+        AiConfigRecords.DraftItemView item = toItem(chosen, toPriceCent(operation.priceYuan()));
+        AiConfigRecords.DraftView draft = adminAiConfigDraftRepository.createDraft(
+                UUID.randomUUID().toString(),
+                instruction,
+                buildSummary(List.of(item)),
+                List.of(item),
+                operator
+        );
+        log.info("admin.ai.draft.created draftId={} items={} operator={}", draft.draftId(), 1, operator);
         return draft;
     }
 
@@ -175,30 +212,41 @@ public class AdminAiConfigService {
         return new AiConfigRecords.ApplyDraftResponse(draft.draftId(), status, appliedItems, message);
     }
 
-    private AiConfigRecords.DraftItemView resolveItem(KimiPriceChangeParse.KimiPriceChangeOperation operation) {
+    private Resolution resolveOperation(KimiPriceChangeParse.KimiPriceChangeOperation operation) {
         String domain = trimToNull(operation.domain());
         if (domain == null || !DOMAINS.contains(domain.toUpperCase())) {
             throw parseFailed("无法识别的调价业务域，仅支持门票、酒店和商城商品价格变更");
         }
         long priceCent = toPriceCent(operation.priceYuan());
         return switch (domain.toUpperCase()) {
-            case "TICKET" -> resolveTicketItem(operation, priceCent);
-            case "HOTEL" -> resolveHotelItem(operation, priceCent);
-            default -> resolveMallItem(operation, priceCent);
+            case "TICKET" -> resolveTicket(operation, priceCent);
+            case "HOTEL" -> resolveHotel(operation, priceCent);
+            default -> resolveMall(operation, priceCent);
         };
     }
 
-    private AiConfigRecords.DraftItemView resolveTicketItem(
-            KimiPriceChangeParse.KimiPriceChangeOperation operation,
-            long priceCent
-    ) {
+    private Resolution resolveTicket(KimiPriceChangeParse.KimiPriceChangeOperation operation, long priceCent) {
         String target = requireTarget(operation.targetName());
-        String productHint = trimToNull(operation.productName());
-        String skuHint = trimToNull(operation.skuName());
         LocalDate start = parseDate(operation.startDate(), "门票调价缺少开始日期");
         LocalDate end = parseDate(operation.endDate(), "门票调价缺少结束日期");
         validateRange(start, end);
-        List<TicketCandidate> candidates = new ArrayList<>();
+        DomainMatch match = scanTicket(
+                target, trimToNull(operation.productName()), trimToNull(operation.skuName()), start, end, operation.weekdays());
+        if (match.candidates().isEmpty()) {
+            throw parseFailed("未找到名称包含「" + target + "」的票务商品或票种，请检查名称" + nearMissHint(match.nearMisses()));
+        }
+        return toResolution(match.candidates(), priceCent);
+    }
+
+    private DomainMatch scanTicket(
+            String target,
+            String productHint,
+            String skuHint,
+            LocalDate start,
+            LocalDate end,
+            List<Integer> weekdays
+    ) {
+        List<ResolvedCandidate> candidates = new ArrayList<>();
         List<NearMiss> nearMisses = new ArrayList<>();
         for (TicketProductView product : ticketAdminRepository.findProducts(null, null, null, null, 1, 200).list()) {
             if (productHint != null && !nameMatches(product.title(), productHint) && !nameMatches(product.productCode(), productHint)) {
@@ -219,7 +267,7 @@ public class AdminAiConfigService {
                 if (nameMatches(sku.name(), target)
                         || (skuHint != null && nameMatches(sku.name(), skuHint))
                         || (productMatched && (skuHint == null || skuHintMatchesProduct))) {
-                    candidates.add(new TicketCandidate(product, sku));
+                    candidates.add(ticketCandidate(product, sku, start, end, weekdays));
                 }
                 bestScore = Math.max(bestScore, AdminAiNameMatcher.similarity(sku.name(), target));
             }
@@ -227,46 +275,58 @@ public class AdminAiConfigService {
                 collectNearMiss(nearMisses, bestScore, product.title() + "(编码" + product.productCode() + ")");
             }
         }
-        if (candidates.isEmpty()) {
-            throw parseFailed("未找到名称包含「" + target + "」的票务商品或票种，请检查名称" + nearMissHint(nearMisses));
-        }
-        if (candidates.size() > 1) {
-            TicketCandidate first = candidates.get(0);
-            throw parseFailed("找到多个匹配的票种："
-                    + candidates.stream().limit(MAX_CANDIDATE_HINTS)
-                            .map(candidate -> candidate.product().title()
-                                    + "(编码" + candidate.product().productCode() + ")/" + candidate.sku().name())
-                            .collect(Collectors.joining("、"))
-                    + "。请在指令中带上商品编码区分，例如『编码" + first.product().productCode() + "的"
-                    + first.product().title() + dateRangeText(start, end) + "改成" + fenToYuan(priceCent) + "』");
-        }
-        TicketCandidate candidate = candidates.get(0);
-        Long currentPriceCent = currentTicketPrice(candidate.product().productCode(), candidate.sku().id(), start, end);
-        Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("productCode", candidate.product().productCode());
-        detail.put("productTitle", candidate.product().title());
-        detail.put("skuId", candidate.sku().id());
-        detail.put("skuName", candidate.sku().name());
-        detail.put("startDate", start.toString());
-        detail.put("endDate", end.toString());
-        if (operation.weekdays() != null && !operation.weekdays().isEmpty()) {
-            detail.put("weekdays", operation.weekdays());
-        }
-        String label = candidate.product().title() + "/" + candidate.sku().name()
-                + "(SKU:" + candidate.sku().id() + ") " + dateRangeText(start, end);
-        return new AiConfigRecords.DraftItemView("TICKET", label, currentPriceCent, priceCent, detail);
+        return new DomainMatch(candidates, nearMisses);
     }
 
-    private AiConfigRecords.DraftItemView resolveHotelItem(
-            KimiPriceChangeParse.KimiPriceChangeOperation operation,
-            long priceCent
+    private ResolvedCandidate ticketCandidate(
+            TicketProductView product,
+            TicketProductView.SkuRule sku,
+            LocalDate start,
+            LocalDate end,
+            List<Integer> weekdays
     ) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("productCode", product.productCode());
+        detail.put("productTitle", product.title());
+        detail.put("skuId", sku.id());
+        detail.put("skuName", sku.name());
+        detail.put("startDate", start.toString());
+        detail.put("endDate", end.toString());
+        if (weekdays != null && !weekdays.isEmpty()) {
+            detail.put("weekdays", weekdays);
+        }
+        return new ResolvedCandidate(
+                "TICKET",
+                product.productCode() + "|" + sku.id(),
+                product.title() + "(编码" + product.productCode() + ")/" + sku.name(),
+                product.title() + "/" + sku.name() + "(SKU:" + sku.id() + ") " + dateRangeText(start, end),
+                currentTicketPrice(product.productCode(), sku.id(), start, end),
+                detail
+        );
+    }
+
+    private Resolution resolveHotel(KimiPriceChangeParse.KimiPriceChangeOperation operation, long priceCent) {
         String roomHint = requireTarget(operation.roomTypeName() != null ? operation.roomTypeName() : operation.targetName());
         LocalDate start = parseDate(operation.startDate(), "酒店调价缺少开始日期");
         LocalDate end = parseDate(operation.endDate(), "酒店调价缺少结束日期");
         validateRange(start, end);
+        DomainMatch match = scanHotel(
+                roomHint, trimToNull(operation.hotelName()), trimToNull(operation.ratePlanName()), start, end, operation.weekdays());
+        if (match.candidates().isEmpty()) {
+            throw parseFailed("未找到名称包含「" + roomHint + "」的酒店房型或价格计划，请检查名称" + nearMissHint(match.nearMisses()));
+        }
+        return toResolution(match.candidates(), priceCent);
+    }
+
+    private DomainMatch scanHotel(
+            String roomHint,
+            String hotelHint,
+            String ratePlanHint,
+            LocalDate start,
+            LocalDate end,
+            List<Integer> weekdays
+    ) {
         Map<String, String> hotelNames = hotelNameMap();
-        String hotelHint = trimToNull(operation.hotelName());
         Set<String> hintedHotelIds = hotelHint == null
                 ? null
                 : hotelNames.entrySet().stream()
@@ -293,67 +353,74 @@ public class AdminAiConfigService {
             }
         }
         if (rooms.isEmpty()) {
-            throw parseFailed("未找到名称包含「" + roomHint + "」的酒店房型，请检查名称" + nearMissHint(nearMisses));
+            return new DomainMatch(List.of(), nearMisses);
         }
-        if (rooms.size() > 1) {
-            HotelRoomView first = rooms.get(0);
-            throw parseFailed("找到多个匹配的房型："
-                    + rooms.stream().limit(MAX_CANDIDATE_HINTS)
-                            .map(room -> hotelNames.getOrDefault(room.hotelId(), room.hotelId()) + "/"
-                                    + room.titleTemplate() + "(房型ID:" + room.roomTypeId() + ")")
-                            .collect(Collectors.joining("、"))
-                    + "。请在指令中带上酒店名或房型ID区分，例如『"
-                    + hotelNames.getOrDefault(first.hotelId(), first.hotelId()) + "的" + first.titleTemplate()
-                    + dateRangeText(start, end) + "房价改成" + fenToYuan(priceCent) + "』");
-        }
-        HotelRoomView room = rooms.get(0);
-        List<HotelSharedRecords.RatePlan> ratePlans = safeList(room.ratePlans());
-        String ratePlanHint = trimToNull(operation.ratePlanName());
-        HotelSharedRecords.RatePlan ratePlan;
-        if (ratePlanHint != null) {
-            List<HotelSharedRecords.RatePlan> matched = ratePlans.stream()
-                    .filter(plan -> nameMatches(plan.title(), ratePlanHint))
-                    .toList();
-            if (matched.size() != 1) {
-                throw parseFailed("房型「" + room.titleTemplate() + "」下未唯一匹配价格计划「" + ratePlanHint + "」");
+        List<ResolvedCandidate> candidates = new ArrayList<>();
+        for (HotelRoomView room : rooms) {
+            List<HotelSharedRecords.RatePlan> ratePlans = safeList(room.ratePlans());
+            List<HotelSharedRecords.RatePlan> matchedPlans = ratePlanHint == null
+                    ? ratePlans
+                    : ratePlans.stream().filter(plan -> nameMatches(plan.title(), ratePlanHint)).toList();
+            if (ratePlanHint != null && matchedPlans.isEmpty()) {
+                if (rooms.size() == 1) {
+                    throw parseFailed("房型「" + room.titleTemplate() + "」下未唯一匹配价格计划「" + ratePlanHint + "」");
+                }
+                continue;
             }
-            ratePlan = matched.get(0);
-        } else if (ratePlans.size() == 1) {
-            ratePlan = ratePlans.get(0);
-        } else {
-            HotelSharedRecords.RatePlan firstPlan = ratePlans.get(0);
-            throw parseFailed("房型「" + room.titleTemplate() + "」有多个价格计划："
-                    + ratePlans.stream().limit(MAX_CANDIDATE_HINTS)
-                            .map(plan -> plan.title() + "(计划ID:" + plan.ratePlanId() + ")")
-                            .collect(Collectors.joining("、"))
-                    + "。请在指令中带上价格计划名区分，例如『" + room.titleTemplate() + firstPlan.title()
-                    + dateRangeText(start, end) + "房价改成" + fenToYuan(priceCent) + "』");
+            String hotelName = hotelNames.getOrDefault(room.hotelId(), room.hotelId());
+            if (matchedPlans.isEmpty()) {
+                candidates.add(hotelCandidate(room, null, hotelName, start, end, weekdays));
+                continue;
+            }
+            for (HotelSharedRecords.RatePlan plan : matchedPlans) {
+                candidates.add(hotelCandidate(room, plan, hotelName, start, end, weekdays));
+            }
         }
-        Long currentPriceCent = currentHotelPrice(room.hotelId(), room.roomTypeId(), ratePlan.ratePlanId(), start, end);
-        String hotelName = hotelNames.getOrDefault(room.hotelId(), room.hotelId());
+        return new DomainMatch(candidates, nearMisses);
+    }
+
+    private ResolvedCandidate hotelCandidate(
+            HotelRoomView room,
+            HotelSharedRecords.RatePlan plan,
+            String hotelName,
+            LocalDate start,
+            LocalDate end,
+            List<Integer> weekdays
+    ) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("hotelId", room.hotelId());
         detail.put("hotelName", hotelName);
         detail.put("roomTypeId", room.roomTypeId());
         detail.put("roomTypeTitle", room.titleTemplate());
-        detail.put("ratePlanId", ratePlan.ratePlanId());
-        detail.put("ratePlanTitle", ratePlan.title());
+        detail.put("ratePlanId", plan == null ? "" : plan.ratePlanId());
+        detail.put("ratePlanTitle", plan == null ? null : plan.title());
         detail.put("startDate", start.toString());
         detail.put("endDate", end.toString());
-        if (operation.weekdays() != null && !operation.weekdays().isEmpty()) {
-            detail.put("weekdays", operation.weekdays());
+        if (weekdays != null && !weekdays.isEmpty()) {
+            detail.put("weekdays", weekdays);
         }
-        String label = hotelName + "/" + room.titleTemplate() + "(" + ratePlan.title() + ") " + dateRangeText(start, end);
-        return new AiConfigRecords.DraftItemView("HOTEL", label, currentPriceCent, priceCent, detail);
+        String planText = plan == null ? "无价格计划" : plan.title();
+        return new ResolvedCandidate(
+                "HOTEL",
+                room.hotelId() + "|" + room.roomTypeId() + "|" + (plan == null ? "" : plan.ratePlanId()),
+                hotelName + "/" + room.titleTemplate() + "(" + planText + ")",
+                hotelName + "/" + room.titleTemplate() + "(" + planText + ") " + dateRangeText(start, end),
+                currentHotelPrice(room.hotelId(), room.roomTypeId(), plan == null ? null : plan.ratePlanId(), start, end),
+                detail
+        );
     }
 
-    private AiConfigRecords.DraftItemView resolveMallItem(
-            KimiPriceChangeParse.KimiPriceChangeOperation operation,
-            long priceCent
-    ) {
+    private Resolution resolveMall(KimiPriceChangeParse.KimiPriceChangeOperation operation, long priceCent) {
         String target = requireTarget(operation.targetName());
-        String skuHint = trimToNull(operation.skuName());
-        List<MallCandidate> candidates = new ArrayList<>();
+        DomainMatch match = scanMall(target, trimToNull(operation.skuName()));
+        if (match.candidates().isEmpty()) {
+            throw parseFailed("未找到名称包含「" + target + "」的商城商品或规格，请检查名称" + nearMissHint(match.nearMisses()));
+        }
+        return toResolution(match.candidates(), priceCent);
+    }
+
+    private DomainMatch scanMall(String target, String skuHint) {
+        List<ResolvedCandidate> candidates = new ArrayList<>();
         List<NearMiss> nearMisses = new ArrayList<>();
         for (MallAdminRecords.ProductView product : mallAdminRepository.findProducts(
                 null, null, null, null, null, null, null, null, null, null, null, null, 1, 200).list()) {
@@ -366,37 +433,136 @@ public class AdminAiConfigService {
                         ? nameMatches(sku.skuText(), skuHint) || nameMatches(sku.skuCode(), skuHint)
                         : productMatched && (skus.size() == 1 || nameMatches(sku.skuText(), target) || nameMatches(sku.skuCode(), target));
                 if (skuMatched) {
-                    candidates.add(new MallCandidate(product, sku));
+                    candidates.add(mallCandidate(product, sku));
                 }
                 bestScore = Math.max(bestScore, AdminAiNameMatcher.similarity(sku.skuText(), target));
+            }
+            if (productMatched && skuHint == null && candidates.size() == sizeBefore) {
+                for (MallAdminRecords.Sku sku : skus) {
+                    candidates.add(mallCandidate(product, sku));
+                }
             }
             if (candidates.size() == sizeBefore) {
                 collectNearMiss(nearMisses, bestScore, product.title() + "(编码" + product.productCode() + ")");
             }
         }
-        if (candidates.isEmpty()) {
-            throw parseFailed("未找到名称包含「" + target + "」的商城商品或规格，请检查名称" + nearMissHint(nearMisses));
-        }
-        if (candidates.size() > 1) {
-            MallCandidate first = candidates.get(0);
-            throw parseFailed("找到多个匹配的商城规格："
-                    + candidates.stream().limit(MAX_CANDIDATE_HINTS)
-                            .map(candidate -> candidate.product().title() + "/"
-                                    + candidate.sku().skuText() + "(SKU:" + candidate.sku().skuId() + ")")
-                            .collect(Collectors.joining("、"))
-                    + "。请在指令中带上规格名区分，例如『" + first.product().title() + first.sku().skuText()
-                    + "改成" + fenToYuan(priceCent) + "』");
-        }
-        MallCandidate candidate = candidates.get(0);
+        return new DomainMatch(candidates, nearMisses);
+    }
+
+    private ResolvedCandidate mallCandidate(MallAdminRecords.ProductView product, MallAdminRecords.Sku sku) {
         Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("productId", candidate.product().spuId());
-        detail.put("productCode", candidate.product().productCode());
-        detail.put("productTitle", candidate.product().title());
-        detail.put("skuId", candidate.sku().skuId());
-        detail.put("skuCode", candidate.sku().skuCode());
-        detail.put("skuText", candidate.sku().skuText());
-        String label = candidate.product().title() + "/" + candidate.sku().skuText() + "(SKU:" + candidate.sku().skuId() + ")";
-        return new AiConfigRecords.DraftItemView("MALL", label, candidate.sku().price(), priceCent, detail);
+        detail.put("productId", product.spuId());
+        detail.put("productCode", product.productCode());
+        detail.put("productTitle", product.title());
+        detail.put("skuId", sku.skuId());
+        detail.put("skuCode", sku.skuCode());
+        detail.put("skuText", sku.skuText());
+        String label = product.title() + "/" + sku.skuText() + "(SKU:" + sku.skuId() + ")";
+        return new ResolvedCandidate("MALL", product.spuId() + "|" + sku.skuId(), label, label, sku.price(), detail);
+    }
+
+    private Resolution toResolution(List<ResolvedCandidate> candidates, long priceCent) {
+        if (candidates.size() == 1) {
+            return new Resolution(toItem(candidates.get(0), priceCent), candidates);
+        }
+        return new Resolution(null, candidates.stream().limit(MAX_AMBIGUOUS_CANDIDATES).toList());
+    }
+
+    private AiConfigRecords.DraftItemView toItem(ResolvedCandidate candidate, long priceCent) {
+        return new AiConfigRecords.DraftItemView(
+                candidate.domain(), candidate.itemLabel(), candidate.currentPriceCent(), priceCent, candidate.detail());
+    }
+
+    private AiConfigRecords.AmbiguousDraftResult ambiguousResult(
+            String instruction,
+            String summary,
+            KimiPriceChangeParse.KimiPriceChangeOperation operation,
+            List<ResolvedCandidate> candidates
+    ) {
+        String domain = operation.domain() == null ? "" : operation.domain().toUpperCase();
+        String message = switch (domain) {
+            case "TICKET" -> "找到多个匹配的票种，请选择要调整的对象";
+            case "HOTEL" -> "找到多个匹配的房型或价格计划，请选择要调整的对象";
+            default -> "找到多个匹配的商城规格，请选择要调整的对象";
+        };
+        return new AiConfigRecords.AmbiguousDraftResult(
+                "AMBIGUOUS",
+                instruction,
+                trimToNull(summary),
+                new AiConfigRecords.AmbiguityView(
+                        message,
+                        operation,
+                        candidates.stream()
+                                .map(candidate -> new AiConfigRecords.AmbiguousCandidateView(
+                                        candidate.key(), candidate.label(), candidate.currentPriceCent(), candidate.detail()))
+                                .toList()
+                )
+        );
+    }
+
+    private AiConfigRecords.AnswerResult answerQuery(String instruction, KimiPriceChangeParse parse) {
+        String target = trimToNull(parse.queryTargetName());
+        LocalDate queryDate = parseQueryDate(parse.queryDate());
+        if (target == null) {
+            return new AiConfigRecords.AnswerResult("ANSWER", instruction, overviewAnswer());
+        }
+        DomainMatch ticket = scanTicket(target, null, null, queryDate, queryDate, null);
+        DomainMatch hotel = scanHotel(target, null, null, queryDate, queryDate, null);
+        DomainMatch mall = scanMall(target, null);
+        int total = ticket.candidates().size() + hotel.candidates().size() + mall.candidates().size();
+        if (total == 0) {
+            List<NearMiss> nearMisses = new ArrayList<>();
+            nearMisses.addAll(ticket.nearMisses());
+            nearMisses.addAll(hotel.nearMisses());
+            nearMisses.addAll(mall.nearMisses());
+            String hint = nearMissHint(nearMisses);
+            return new AiConfigRecords.AnswerResult("ANSWER", instruction,
+                    "没有找到名称包含「" + target + "」的商品、票种或房型"
+                            + (hint.isEmpty() ? "，请到对应控制台核对准确名称后重试" : hint));
+        }
+        String dayText = queryDate.equals(LocalDate.now()) ? "今天" : queryDate.toString();
+        List<String> parts = new ArrayList<>();
+        for (ResolvedCandidate candidate : ticket.candidates()) {
+            parts.add("编码 " + candidate.detail().get("productCode") + "（票种：" + candidate.detail().get("skuName")
+                    + "，" + priceText(dayText, candidate.currentPriceCent()) + "）");
+        }
+        for (ResolvedCandidate candidate : hotel.candidates()) {
+            Object ratePlanTitle = candidate.detail().get("ratePlanTitle");
+            parts.add(String.valueOf(candidate.detail().get("hotelName")) + candidate.detail().get("roomTypeTitle")
+                    + "（计划：" + (ratePlanTitle == null ? "无价格计划" : ratePlanTitle)
+                    + "，" + priceText(dayText, candidate.currentPriceCent()) + "）");
+        }
+        for (ResolvedCandidate candidate : mall.candidates()) {
+            parts.add(String.valueOf(candidate.detail().get("productTitle")) + "（规格：" + candidate.detail().get("skuText")
+                    + "，售价 " + fenToYuan(candidate.currentPriceCent()) + " 元）");
+        }
+        return new AiConfigRecords.AnswerResult("ANSWER", instruction,
+                "目录中有 " + total + " 个" + target + "：" + String.join("、", parts) + "。");
+    }
+
+    private String priceText(String dayText, Long currentPriceCent) {
+        return currentPriceCent == null ? dayText + "未维护价格" : dayText + "售价 " + fenToYuan(currentPriceCent) + " 元";
+    }
+
+    private String overviewAnswer() {
+        long ticketCount = ticketAdminRepository.findProducts(null, null, null, null, 1, 1).total();
+        long roomCount = hotelAdminRepository.findRooms(null, null, null, 1, 1).total();
+        long mallCount = mallAdminRepository.findProducts(
+                null, null, null, null, null, null, null, null, null, null, null, null, 1, 1).total();
+        return "目录中有门票商品 " + ticketCount + " 个、酒店房型 " + roomCount + " 个、商城商品 " + mallCount
+                + " 个，请说明想查询的对象。";
+    }
+
+    private LocalDate parseQueryDate(String value) {
+        String normalized = trimToNull(value);
+        if (normalized == null) {
+            return LocalDate.now();
+        }
+        try {
+            return LocalDate.parse(normalized);
+        } catch (DateTimeParseException exception) {
+            return LocalDate.now();
+        }
     }
 
     private void applyItem(AiConfigRecords.DraftItemView item, String operator) {
@@ -443,10 +609,11 @@ public class AdminAiConfigService {
 
     private void applyHotelItem(AiConfigRecords.DraftItemView item, String operator) {
         Map<String, Object> detail = item.detail();
+        String ratePlanId = text(detail.get("ratePlanId"));
         hotelAdminService.updateInventoryBatch(new HotelInventoryBatchUpdateRequest(
                 requiredDetail(detail, "hotelId"),
                 List.of(requiredDetail(detail, "roomTypeId")),
-                List.of(requiredDetail(detail, "ratePlanId")),
+                ratePlanId == null ? List.of() : List.of(ratePlanId),
                 requiredDetail(detail, "startDate"),
                 requiredDetail(detail, "endDate"),
                 integers(detail.get("weekdays")).isEmpty() ? null : integers(detail.get("weekdays")),
@@ -755,9 +922,19 @@ public class AdminAiConfigService {
     private record NearMiss(double score, String label) {
     }
 
-    private record TicketCandidate(TicketProductView product, TicketProductView.SkuRule sku) {
+    private record DomainMatch(List<ResolvedCandidate> candidates, List<NearMiss> nearMisses) {
     }
 
-    private record MallCandidate(MallAdminRecords.ProductView product, MallAdminRecords.Sku sku) {
+    private record ResolvedCandidate(
+            String domain,
+            String key,
+            String label,
+            String itemLabel,
+            Long currentPriceCent,
+            Map<String, Object> detail
+    ) {
+    }
+
+    private record Resolution(AiConfigRecords.DraftItemView item, List<ResolvedCandidate> candidates) {
     }
 }
