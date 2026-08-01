@@ -3047,6 +3047,147 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void handlePaymentPaidShouldIncludeNetFreightInShendaGoodsPaySum() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 24, 9, 28, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow paying = mallOrderWithFreightRow(
+                "PAYING", "NONE", "NONE", paidAt.minusMinutes(1),
+                7900L, 1000L, 158L, 0L, 8742L
+        );
+        OrderLifecycleMapper.OrderRow paid = mallOrderWithFreightRow(
+                "PAID", "NONE", "NONE", paidAt,
+                7900L, 1000L, 158L, 0L, 8742L
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "H5MALL_PRODUCT_10707067103",
+                "H5MALL_SKU_10707067103",
+                "测试商品",
+                "mall",
+                "HKP",
+                7900L,
+                1,
+                7900L,
+                "{\"productCode\":\"H5MALL_CODE_10707067103\",\"skuId\":\"H5MALL_SKU_10707067103\",\"warehouseId\":\"parkStore\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("MAL202606220001")).thenReturn(paying, paid);
+        when(lifecycleMapper.updatePaid(
+                eq("MAL202606220001"),
+                eq("PAY20260724092800FREIGHT"),
+                eq("WECHAT"),
+                eq(paidAt)
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "CONFIRMED")));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of(
+                "success", "true"
+        )));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY20260724092800FREIGHT",
+                "MAL202606220001",
+                "WECHAT",
+                "WX-MALL-FREIGHT",
+                8742L,
+                paidAt,
+                Map.of()
+        ));
+
+        ArgumentCaptor<ShendaBillUploadRequest> shendaRequestCaptor = ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(thirdPartyService).uploadShendaBill(shendaRequestCaptor.capture());
+        ShendaBillUploadRequest request = shendaRequestCaptor.getValue();
+        assertThat(request.payInfo()).singleElement().satisfies(pay ->
+                assertThat(pay.get("PaySum")).isEqualTo("87.42")
+        );
+        assertThat(request.goodsInfo()).singleElement().satisfies(line -> {
+            assertThat(line.get("goodscode")).isEqualTo("10707067103");
+            // 商品 79.00 + 净运费 10.00，避免深大收款与实际收入差 10 元
+            assertThat(line.get("PaySum")).isEqualTo("89.00");
+            assertThat(line.get("rebate")).isEqualTo(new java.math.BigDecimal("1.58"));
+        });
+    }
+
+    @Test
+    void handlePaymentPaidShouldUploadFreightAsSeparateShendaGoodsWhenConfigured() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = new UnifiedOrderService(
+                mock(OrderCatalogMapper.class),
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK",
+                "HKP_MALL_FREIGHT",
+                DEFAULT_TEST_CLOCK
+        );
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 7, 24, 9, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow paying = mallOrderWithFreightRow(
+                "PAYING", "NONE", "NONE", paidAt.minusMinutes(1),
+                7900L, 1000L, 158L, 0L, 8742L
+        );
+        OrderLifecycleMapper.OrderRow paid = mallOrderWithFreightRow(
+                "PAID", "NONE", "NONE", paidAt,
+                7900L, 1000L, 158L, 0L, 8742L
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "H5MALL_PRODUCT_10707067103",
+                "H5MALL_SKU_10707067103",
+                "测试商品",
+                "mall",
+                "HKP",
+                7900L,
+                1,
+                7900L,
+                "{\"productCode\":\"H5MALL_CODE_10707067103\",\"skuId\":\"H5MALL_SKU_10707067103\",\"warehouseId\":\"parkStore\"}"
+        );
+
+        when(lifecycleMapper.findOrderForUpdate("MAL202606220001")).thenReturn(paying, paid);
+        when(lifecycleMapper.updatePaid(any(), any(), any(), any())).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("MAL202606220001")).thenReturn(List.of(item));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "CONFIRMED")));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of(
+                "success", "true"
+        )));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY20260724093000FREIGHT",
+                "MAL202606220001",
+                "WECHAT",
+                "WX-MALL-FREIGHT-LINE",
+                8742L,
+                paidAt,
+                Map.of()
+        ));
+
+        ArgumentCaptor<ShendaBillUploadRequest> shendaRequestCaptor = ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(thirdPartyService).uploadShendaBill(shendaRequestCaptor.capture());
+        assertThat(shendaRequestCaptor.getValue().goodsInfo()).satisfiesExactly(
+                product -> {
+                    assertThat(product.get("goodscode")).isEqualTo("10707067103");
+                    assertThat(product.get("PaySum")).isEqualTo("79.00");
+                },
+                freight -> {
+                    assertThat(freight.get("goodscode")).isEqualTo("HKP_MALL_FREIGHT");
+                    assertThat(freight.get("PaySum")).isEqualTo("10.00");
+                    assertThat(freight.get("GoodsCount")).isEqualTo(1L);
+                }
+        );
+    }
+
+    @Test
     void handlePaymentPaidShouldIncreaseMallProductSalesAfterMallOrderPaid() {
         OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
@@ -6845,6 +6986,30 @@ class UnifiedOrderServiceTest {
             String refundStatus,
             OffsetDateTime updatedAt
     ) {
+        return mallOrderWithFreightRow(
+                orderStatus,
+                fulfillmentStatus,
+                refundStatus,
+                updatedAt,
+                6800L,
+                0L,
+                0L,
+                0L,
+                6800L
+        );
+    }
+
+    private OrderLifecycleMapper.OrderRow mallOrderWithFreightRow(
+            String orderStatus,
+            String fulfillmentStatus,
+            String refundStatus,
+            OffsetDateTime updatedAt,
+            long originalAmountCent,
+            long freightAmountCent,
+            long discountAmountCent,
+            long freightDiscountCent,
+            long payableAmountCent
+    ) {
         return new OrderLifecycleMapper.OrderRow(
                 "MAL202606220001",
                 "external-user-1",
@@ -6856,11 +7021,11 @@ class UnifiedOrderServiceTest {
                 "WECHAT",
                 "WECHAT",
                 "L3",
-                6800L,
-                0L,
-                0L,
-                0L,
-                6800L,
+                originalAmountCent,
+                freightAmountCent,
+                discountAmountCent,
+                freightDiscountCent,
+                payableAmountCent,
                 "quote-1",
                 "promotion-1",
                 "[\"CP001\"]",

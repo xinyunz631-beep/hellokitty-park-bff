@@ -186,6 +186,8 @@ public class UnifiedOrderService {
 
     private final String shendaDefaultStorageCode;
 
+    private final String shendaFreightGoodsCode;
+
     private final boolean hotelPackageTicketOrderEnabled;
 
     private final Clock clock;
@@ -203,7 +205,8 @@ public class UnifiedOrderService {
             @Value("${hellokitty.order.zhiyoubao.order-status-callback-url:}") String zhiyoubaoOrderStatusCallbackUrl,
             @Value("${hellokitty.order.hotel-package.ticket-order-enabled:false}") boolean hotelPackageTicketOrderEnabled,
             @Value("${hellokitty.order.shenda.default-location-code:PARK}") String shendaDefaultLocationCode,
-            @Value("${hellokitty.order.shenda.default-storage-code:PARK}") String shendaDefaultStorageCode
+            @Value("${hellokitty.order.shenda.default-storage-code:PARK}") String shendaDefaultStorageCode,
+            @Value("${hellokitty.order.shenda.freight-goods-code:}") String shendaFreightGoodsCode
     ) {
         this(
                 catalogMapper,
@@ -216,6 +219,35 @@ public class UnifiedOrderService {
                 hotelPackageTicketOrderEnabled,
                 shendaDefaultLocationCode,
                 shendaDefaultStorageCode,
+                shendaFreightGoodsCode,
+                Clock.system(DEFAULT_ZONE_OFFSET)
+        );
+    }
+
+    UnifiedOrderService(
+            OrderCatalogMapper catalogMapper,
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderPayClient payClient,
+            OrderThirdPartyService thirdPartyService,
+            ObjectMapper objectMapper,
+            String zhiyoubaoOrderStatusCallbackUrl,
+            boolean hotelPackageTicketOrderEnabled,
+            String shendaDefaultLocationCode,
+            String shendaDefaultStorageCode
+    ) {
+        this(
+                catalogMapper,
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                thirdPartyService,
+                objectMapper,
+                zhiyoubaoOrderStatusCallbackUrl,
+                hotelPackageTicketOrderEnabled,
+                shendaDefaultLocationCode,
+                shendaDefaultStorageCode,
+                "",
                 Clock.system(DEFAULT_ZONE_OFFSET)
         );
     }
@@ -233,6 +265,36 @@ public class UnifiedOrderService {
             String shendaDefaultStorageCode,
             Clock clock
     ) {
+        this(
+                catalogMapper,
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                thirdPartyService,
+                objectMapper,
+                zhiyoubaoOrderStatusCallbackUrl,
+                hotelPackageTicketOrderEnabled,
+                shendaDefaultLocationCode,
+                shendaDefaultStorageCode,
+                "",
+                clock
+        );
+    }
+
+    UnifiedOrderService(
+            OrderCatalogMapper catalogMapper,
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPromotionClient promotionClient,
+            OrderPayClient payClient,
+            OrderThirdPartyService thirdPartyService,
+            ObjectMapper objectMapper,
+            String zhiyoubaoOrderStatusCallbackUrl,
+            boolean hotelPackageTicketOrderEnabled,
+            String shendaDefaultLocationCode,
+            String shendaDefaultStorageCode,
+            String shendaFreightGoodsCode,
+            Clock clock
+    ) {
         this.catalogMapper = catalogMapper;
         this.lifecycleMapper = lifecycleMapper;
         this.promotionClient = promotionClient;
@@ -243,6 +305,7 @@ public class UnifiedOrderService {
         this.hotelPackageTicketOrderEnabled = hotelPackageTicketOrderEnabled;
         this.shendaDefaultLocationCode = shendaDefaultLocationCode;
         this.shendaDefaultStorageCode = shendaDefaultStorageCode;
+        this.shendaFreightGoodsCode = shendaFreightGoodsCode == null ? "" : shendaFreightGoodsCode.trim();
         this.clock = clock;
     }
 
@@ -5978,7 +6041,40 @@ public class UnifiedOrderService {
             line.put("PaySum", yuan(signedAmount).toPlainString());
             goods.add(line);
         }
+        appendShendaNetFreight(row, goods, refund);
         return goods;
+    }
+
+    /**
+     * 深大结转核对收款（PayInfo）与商品实收（GoodsInfo PaySum-rebate）。
+     * 本地商城满 200 以下收 10 元运费时，必须把净运费带进 GoodsInfo，否则深大实际收入少运费金额。
+     */
+    private void appendShendaNetFreight(
+            OrderLifecycleMapper.OrderRow row,
+            List<Map<String, Object>> goods,
+            boolean refund
+    ) {
+        if (row == null || goods == null || goods.isEmpty()) {
+            return;
+        }
+        long netFreightCent = Math.max(0L, row.freightAmountCent() - row.freightDiscountCent());
+        if (netFreightCent <= 0L) {
+            return;
+        }
+        long signedFreightCent = refund ? -netFreightCent : netFreightCent;
+        if (StringUtils.hasText(shendaFreightGoodsCode)) {
+            Map<String, Object> freightLine = new LinkedHashMap<>();
+            freightLine.put("goodscode", normalizeShendaGoodsCode(shendaFreightGoodsCode));
+            freightLine.put("GoodsCount", refund ? -1L : 1L);
+            freightLine.put("sellprice", yuan(netFreightCent));
+            freightLine.put("rebate", yuan(0L));
+            freightLine.put("PaySum", yuan(signedFreightCent).toPlainString());
+            goods.add(freightLine);
+            return;
+        }
+        Map<String, Object> last = goods.get(goods.size() - 1);
+        BigDecimal currentPaySum = new BigDecimal(String.valueOf(last.get("PaySum")));
+        last.put("PaySum", currentPaySum.add(yuan(signedFreightCent)).toPlainString());
     }
 
     private List<Map<String, Object>> shendaPayInfo(
