@@ -70,7 +70,8 @@ class KimiChatClientTest {
     @Test
     void readParseToleratesMarkdownCodeFence() throws Exception {
         KimiChatClient client = new KimiChatClient(new KimiApiProperties());
-        String parseJson = "{\"supported\":true,\"summary\":\"十一期间成人票调整为128元\",\"reason\":null,"
+        String parseJson = "{\"supported\":true,\"intent\":\"PRICE_CHANGE\",\"summary\":\"十一期间成人票调整为128元\","
+                + "\"reason\":null,\"queryTargetName\":null,\"queryDate\":null,"
                 + "\"operations\":[{\"domain\":\"TICKET\",\"targetName\":\"成人票\",\"priceYuan\":128,"
                 + "\"startDate\":\"2026-10-01\",\"endDate\":\"2026-10-07\"}]}";
         String fencedContent = "```json\n" + parseJson + "\n```";
@@ -80,9 +81,27 @@ class KimiChatClientTest {
         KimiPriceChangeParse parse = client.readParse(responseBody);
 
         assertThat(parse.supported()).isTrue();
+        assertThat(parse.intent()).isEqualTo("PRICE_CHANGE");
+        assertThat(parse.queryIntent()).isFalse();
         assertThat(parse.summary()).isEqualTo("十一期间成人票调整为128元");
         assertThat(parse.safeOperations()).hasSize(1);
         assertThat(parse.safeOperations().get(0).domain()).isEqualTo("TICKET");
         assertThat(parse.safeOperations().get(0).priceYuan()).isEqualByComparingTo(new BigDecimal("128"));
+    }
+
+    @Test
+    void readParseMapsQueryIntentFields() throws Exception {
+        KimiChatClient client = new KimiChatClient(new KimiApiProperties());
+        String parseJson = "{\"supported\":true,\"intent\":\"QUERY\",\"summary\":null,\"reason\":null,"
+                + "\"queryTargetName\":\"夜公园票\",\"queryDate\":\"2026-07-31\",\"operations\":[]}";
+        String responseBody = "{\"choices\":[{\"message\":{\"content\":"
+                + new ObjectMapper().writeValueAsString(parseJson) + "}}]}";
+
+        KimiPriceChangeParse parse = client.readParse(responseBody);
+
+        assertThat(parse.queryIntent()).isTrue();
+        assertThat(parse.queryTargetName()).isEqualTo("夜公园票");
+        assertThat(parse.queryDate()).isEqualTo("2026-07-31");
+        assertThat(parse.safeOperations()).isEmpty();
     }
 }

@@ -13,11 +13,30 @@ public record KimiPriceChangeParse(
         Boolean supported,
         String summary,
         String reason,
+        String intent,
+        String queryTargetName,
+        String queryDate,
         List<KimiPriceChangeOperation> operations
 ) {
 
+    public KimiPriceChangeParse(
+            Boolean supported,
+            String summary,
+            String reason,
+            List<KimiPriceChangeOperation> operations
+    ) {
+        this(supported, summary, reason, null, null, null, operations);
+    }
+
     public List<KimiPriceChangeOperation> safeOperations() {
         return operations == null ? List.of() : operations;
+    }
+
+    /**
+     * 纯查询意图，缺省按 PRICE_CHANGE 处理。
+     */
+    public boolean queryIntent() {
+        return "QUERY".equalsIgnoreCase(intent);
     }
 
     /**
