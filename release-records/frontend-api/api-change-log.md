@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-01 | [商城深大上报补齐净运费](changes/2026-08-01-mall-shenda-freight-sync.md) | 小程序、hkp-mp、深大结转 | 行为修复/无前端字段变更 | 商城支付后深大 `uploadBill` / 退款单据 | 未满 200 元的 10 元运费写入深大 GoodsInfo，收款与实际收入对齐；前端无改 | order 2 个定向用例通过；待发布 order |
 | 2026-07-30 | [管理端部分退选品数量](changes/2026-07-30-admin-partial-refund-items.md) | 后端管理平台、hkp-admin、小程序 | 字段新增/行为扩展 | `/api/admin-config/orders/{id}/manual-refund`、售后审核、订单详情 items、BFF 订单详情 | 人工退款可选行+数量；门票按行退智游宝；PART_REFUNDED 仅已退码灰显；小程序无需改 | order 5 个定向用例通过；待发布 order,admin-config,hkp-admin |
 | 2026-07-30 | [退款态票码：混合单灰显保留图，纯门票隐藏码](changes/2026-07-30-refund-pending-ticket-voucher-gray.md) | 小程序、hkp-mp | 行为调整/兼容现有前端 | `/api/bff/orders/{orderNo}`、`/api/bff/orders/{orderNo}/detail` | 快速通+门票/年卡混合单退款中/成功保留码图且 `ticketStatus=退款中/REFUNDED` 触发现有灰显；纯门票/纯年卡退款藏码；前端无需改 | order 5 个定向用例通过；待发布 order |
 | 2026-07-21 | [年卡订单赠送人可见与角色后缀](changes/2026-07-21-annual-card-gift-order-visibility.md) | 小程序、hkp-mp | 可见性扩展/展示文案新增 | `/api/bff/orders**`（列表/分页/详情/计数）、`/api/order/orders**`（新增可选 idCard 参数） | 年卡赠送订单对被赠送人可见（按持卡人手机号或会员档案身份证匹配）；年卡商品名按查看者拼后缀（自用/购买人/赠送人）；`annualCards[]` 新增 `viewerRole/viewerRoleText` | order 81 用例、bff 96 用例、XML 测试与编译通过；待发布 order,bff,admin-config(含V112) |
