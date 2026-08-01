@@ -19,6 +19,7 @@ import com.example.hellokitty.adminconfig.repository.TicketAdminRepository;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -68,9 +69,26 @@ class AdminAiConfigServiceTest {
             mallAdminService
     );
 
+    /**
+     * 目录上下文构建会扫描三类 repository，默认给空目录；各用例再按需覆盖为真实数据。
+     */
+    @BeforeEach
+    void stubEmptyCatalogQueries() {
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(0, List.of()));
+        when(hotelAdminRepository.findProfiles(isNull(), isNull(), eq(1), eq(100)))
+                .thenReturn(new PageResult<>(0, List.of()));
+        when(hotelAdminRepository.findRooms(isNull(), isNull(), isNull(), eq(1), eq(100)))
+                .thenReturn(new PageResult<>(0, List.of()));
+        when(mallAdminRepository.findProducts(
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)
+        )).thenReturn(new PageResult<>(0, List.of()));
+    }
+
     @Test
     void createDraftFailsWhenInstructionIsNotPriceChange() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(false, null, "仅支持门票、酒店和商城商品的价格变更", List.of()));
 
         assertThatThrownBy(() -> service.createDraft(new AiConfigRecords.CreateDraftRequest("把今天天气调成晴天"), user()))
@@ -82,7 +100,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftResolvesTicketSkuAndConvertsYuanToCent() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "十一期间成人票调整为128元", null, List.of(
                         operation("TICKET", "成人票", null, null, null, null, null,
                                 "2026-10-01", "2026-10-07", null, "128")
@@ -120,7 +138,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftFailsWithCandidatesWhenTicketTargetAmbiguous() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "成人票调整为128元", null, List.of(
                         operation("TICKET", "成人票", null, null, null, null, null,
                                 "2026-10-01", "2026-10-07", null, "128")
@@ -141,7 +159,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftResolvesTicketByProductWhenSkuNameHoldsProductTitle() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "夜公园票今天调整为181元", null, List.of(
                         operation("TICKET", "夜公园票", null, "夜公园票", null, null, null,
                                 "2026-10-01", "2026-10-01", null, "181")
@@ -171,7 +189,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftFailsWithProductCodesWhenSameTitleTicketProductsAmbiguous() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "夜公园票今天调整为181元", null, List.of(
                         operation("TICKET", "夜公园票", null, "夜公园票", null, null, null,
                                 "2026-10-01", "2026-10-01", null, "181")
@@ -195,7 +213,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftFuzzyMatchesDecoratedTicketTitle() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "暑期夜公园畅玩票今天调整为181元", null, List.of(
                         operation("TICKET", "暑期夜公园畅玩票", null, null, null, null, null,
                                 "2026-10-01", "2026-10-01", null, "181")
@@ -229,7 +247,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftSuggestsNearMissWhenTicketNotFound() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "暑期夜公园畅玩票今天调整为181元", null, List.of(
                         operation("TICKET", "暑期夜公园畅玩票", null, null, null, null, null,
                                 "2026-10-01", "2026-10-01", null, "181")
@@ -251,8 +269,46 @@ class AdminAiConfigServiceTest {
     }
 
     @Test
+    void createDraftPassesCatalogTextToKimiClient() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+                .thenReturn(new KimiPriceChangeParse(true, "把夜公园票今天的价格改成22元", null, List.of(
+                        operation("TICKET", "夜公园票", null, null, null, null, null,
+                                "2026-10-01", "2026-10-01", null, "22")
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(nightParkTicketProduct("10734"))));
+        when(hotelAdminRepository.findProfiles(isNull(), isNull(), eq(1), eq(100)))
+                .thenReturn(new PageResult<>(1, List.of(hotelProfile())));
+        when(hotelAdminRepository.findRooms(isNull(), isNull(), isNull(), eq(1), eq(100)))
+                .thenReturn(new PageResult<>(1, List.of(hotelRoom())));
+        when(mallAdminRepository.findProducts(
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)
+        )).thenReturn(new PageResult<>(1, List.of(mallProduct())));
+        when(ticketAdminRepository.findInventoryDays(
+                eq("10734"), eq("sku_hkp_standard"), eq("2026-10-01"), eq("2026-10-01"),
+                isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(15100L))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest(
+                "夜公园票 票有几个 帮我查询下 我要改价 22 今天的价格改掉"), user());
+
+        ArgumentCaptor<String> catalogCaptor = ArgumentCaptor.forClass(String.class);
+        verify(kimiChatClient).extractPriceChanges(
+                eq("夜公园票 票有几个 帮我查询下 我要改价 22 今天的价格改掉"), any(), catalogCaptor.capture());
+        assertThat(catalogCaptor.getValue())
+                .contains("门票目录：")
+                .contains("夜公园票(编码10734，票种：标准票)")
+                .contains("酒店目录：")
+                .contains("银润锦江城堡酒店：大床房(计划：标准价)")
+                .contains("商城目录：")
+                .contains("HelloKitty保温杯(编码HKP-MALL-CUP，规格：红色、粉色)");
+    }
+
+    @Test
     void createDraftResolvesHotelRoomAndRoundsPrice() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "10月1日到7日大床房房价调到688", null, List.of(
                         operation("HOTEL", "大床房", null, null, null, "大床房", null,
                                 "2026-10-01", "2026-10-07", null, "688")
@@ -285,7 +341,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftRoundsMallPriceHalfUp() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
                 .thenReturn(new KimiPriceChangeParse(true, "保温杯售价改成39.995", null, List.of(
                         operation("MALL", "保温杯", null, null, null, null, null,
                                 null, null, null, "39.995")

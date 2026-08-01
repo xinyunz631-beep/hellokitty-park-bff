@@ -44,7 +44,7 @@ public class KimiChatClient {
                 .build();
     }
 
-    public KimiPriceChangeParse extractPriceChanges(String instruction, LocalDate today) {
+    public KimiPriceChangeParse extractPriceChanges(String instruction, LocalDate today, String catalogText) {
         if (!properties.isEnabled() || !StringUtils.hasText(properties.getApiKey())) {
             throw new BizException("ADMIN_AI_DISABLED", "AI 智能配置未启用或未配置 Kimi API Key");
         }
@@ -56,7 +56,7 @@ public class KimiChatClient {
         }
         payload.put("response_format", Map.of("type", "json_object"));
         payload.put("messages", List.of(
-                Map.of("role", "system", "content", systemPrompt(today)),
+                Map.of("role", "system", "content", systemPrompt(today, catalogText)),
                 Map.of("role", "user", "content", instruction)
         ));
         log.info("admin.ai.kimi.request model={} instructionSize={}", properties.getModel(), instruction.length());
@@ -137,11 +137,14 @@ public class KimiChatClient {
         return stripped.trim();
     }
 
-    private String systemPrompt(LocalDate today) {
+    String systemPrompt(LocalDate today, String catalogText) {
         String todayText = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
                 + "（星期" + "一二三四五六日".charAt(today.getDayOfWeek().getValue() - 1) + "）";
+        String catalogSection = StringUtils.hasText(catalogText)
+                ? "\n以下是你能看到的真实商品目录：\n" + catalogText.trim() + "\n"
+                : "";
         return """
-                你是安吉HelloKitty乐园管理后台的调价指令解析助手。今天是%s。
+                你是安吉HelloKitty乐园管理后台的调价指令解析助手。今天是%1$s。%2$s
                 把管理员的自然语言调价指令解析成严格的 JSON，只处理以下三类价格变更：
                 - TICKET：门票日历价格（需要日期范围）
                 - HOTEL：酒店房价日历（需要日期范围）
@@ -168,13 +171,22 @@ public class KimiChatClient {
                   ]
                 }
                 规则：
-                1. 日期一律解析为绝对日期；相对日期以今天为基准，例如“十一期间”指当年 10 月 1 日到 10 月 7 日，若今年已过则取明年。
+                1. 日期一律解析为绝对日期；相对日期以今天为基准，例如“十一期间”指当年 10 月 1 日到 10 月 7 日，若今年已过则取明年；“今天/今晚/明天”等口语一律转为对应绝对日期填入 startDate/endDate。
                 2. 价格为调整后的人民币元金额（如 128、39.9），不是分差。
                 3. 一条指令可包含多个 operations。
                 4. 不是这三类价格变更、缺少价格或缺少必需日期时，supported 置 false，operations 置空数组，reason 说明缺少什么。
                 5. 不要臆造商品编码、ID 或价格。
-                6. productName/skuName 只在指令明确区分商品与票种（规格）时填写，否则留 null，把最具体的目标名称放 targetName。"""
-                .formatted(todayText);
+                6. productName/skuName 只在指令明确区分商品与票种（规格）时填写，否则留 null，把最具体的目标名称放 targetName。
+                7. productName/skuName/hotelName/roomTypeName/ratePlanName 必须从上方目录里选原文名称填写；用户给出编码时按编码定位，并在 summary 中体现所用编码。
+                8. 指令中夹杂的查询、寒暄等无关内容直接忽略，只提取价格变更；若夹带简单查询（如“有几个”），可在 summary 里用目录信息顺带简要回答（如“目录中有2个同名商品，编码10734/10822”）。
+                示例（示例日期按实际上文今天换算）：
+                输入：把保温杯售价改成39.9
+                输出：{"supported":true,"summary":"把HelloKitty保温杯售价改成39.9元","reason":null,"operations":[{"domain":"MALL","targetName":"保温杯","productName":null,"skuName":null,"hotelName":null,"roomTypeName":null,"ratePlanName":null,"startDate":null,"endDate":null,"weekdays":null,"priceYuan":39.9}]}
+                输入：10月1日到7日大床房房价调到688
+                输出：{"supported":true,"summary":"把大床房10月1日到7日房价调到688元","reason":null,"operations":[{"domain":"HOTEL","targetName":"大床房","productName":null,"skuName":null,"hotelName":null,"roomTypeName":"大床房","ratePlanName":null,"startDate":"2026-10-01","endDate":"2026-10-07","weekdays":null,"priceYuan":688}]}
+                输入：夜公园票 票有几个 帮我查询下 我要改价 22 今天的价格改掉
+                输出：{"supported":true,"summary":"把夜公园票今天(%3$s)的价格改成22元；顺带回答：目录中有2个同名夜公园票，编码10734/10822，应用时请用编码区分","reason":null,"operations":[{"domain":"TICKET","targetName":"夜公园票","productName":null,"skuName":null,"hotelName":null,"roomTypeName":null,"ratePlanName":null,"startDate":"%3$s","endDate":"%3$s","weekdays":null,"priceYuan":22}]}"""
+                .formatted(todayText, catalogSection, today.format(DateTimeFormatter.ISO_LOCAL_DATE));
     }
 
     private SimpleClientHttpRequestFactory requestFactory(Duration connectTimeout, Duration readTimeout) {

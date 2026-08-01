@@ -17,7 +17,7 @@ class KimiChatClientTest {
         KimiApiProperties properties = new KimiApiProperties();
         KimiChatClient client = new KimiChatClient(properties);
 
-        assertThatThrownBy(() -> client.extractPriceChanges("十一期间成人票涨到128", LocalDate.parse("2026-07-31")))
+        assertThatThrownBy(() -> client.extractPriceChanges("十一期间成人票涨到128", LocalDate.parse("2026-07-31"), ""))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_AI_DISABLED");
@@ -30,7 +30,7 @@ class KimiChatClientTest {
         properties.setApiKey(" ");
         KimiChatClient client = new KimiChatClient(properties);
 
-        assertThatThrownBy(() -> client.extractPriceChanges("十一期间成人票涨到128", LocalDate.parse("2026-07-31")))
+        assertThatThrownBy(() -> client.extractPriceChanges("十一期间成人票涨到128", LocalDate.parse("2026-07-31"), ""))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_AI_DISABLED");
@@ -47,6 +47,24 @@ class KimiChatClientTest {
         properties.setChatPath("chat/completions");
         assertThat(new KimiChatClient(properties).chatCompletionsUrl())
                 .isEqualTo("https://open.bigmodel.cn/api/paas/v4/chat/completions");
+    }
+
+    @Test
+    void systemPromptIncludesCatalogSectionAndOralExamples() {
+        KimiChatClient client = new KimiChatClient(new KimiApiProperties());
+
+        String prompt = client.systemPrompt(
+                LocalDate.parse("2026-07-31"),
+                "门票目录：夜公园票(编码10822，票种：标准票)"
+        );
+
+        assertThat(prompt)
+                .contains("以下是你能看到的真实商品目录")
+                .contains("夜公园票(编码10822，票种：标准票)")
+                .contains("必须从上方目录里选原文名称填写")
+                .contains("今天/今晚/明天")
+                .contains("帮我查询下")
+                .contains("startDate\":\"2026-07-31");
     }
 
     @Test
