@@ -57,6 +57,8 @@ public class AdminAiConfigService {
 
     private static final int MAX_NEAR_MISS_HINTS = 3;
 
+    private static final int MAX_CATALOG_LENGTH = 4000;
+
     private static final double FUZZY_HIT_THRESHOLD = 0.5;
 
     private static final double NEAR_MISS_THRESHOLD = 0.3;
@@ -104,8 +106,10 @@ public class AdminAiConfigService {
             throw new BizException("ADMIN_AI_PARSE_FAILED", "调价指令不能为空");
         }
         String operator = AdminConsoleOperators.operatorName(user);
-        log.info("admin.ai.draft.create instructionSize={} operator={}", instruction.length(), operator);
-        KimiPriceChangeParse parse = kimiChatClient.extractPriceChanges(instruction, LocalDate.now());
+        String catalogText = buildCatalogText();
+        log.info("admin.ai.draft.create instructionSize={} catalogSize={} operator={}",
+                instruction.length(), catalogText.length(), operator);
+        KimiPriceChangeParse parse = kimiChatClient.extractPriceChanges(instruction, LocalDate.now(), catalogText);
         if (Boolean.FALSE.equals(parse.supported())) {
             throw new BizException("ADMIN_AI_PARSE_FAILED", StringUtils.hasText(parse.reason())
                     ? parse.reason()
@@ -569,6 +573,67 @@ public class AdminAiConfigService {
         return hotelAdminRepository.findProfiles(null, null, 1, 100).list()
                 .stream()
                 .collect(Collectors.toMap(HotelProfileView::hotelId, HotelProfileView::hotelName, (left, right) -> left));
+    }
+
+    /**
+     * 拼接待注入提示词的真实商品目录文本，超长截断尾部并标注省略。
+     */
+    private String buildCatalogText() {
+        StringBuilder catalog = new StringBuilder();
+        appendTicketCatalog(catalog);
+        appendHotelCatalog(catalog);
+        appendMallCatalog(catalog);
+        String text = catalog.toString().trim();
+        if (text.length() > MAX_CATALOG_LENGTH) {
+            return text.substring(0, MAX_CATALOG_LENGTH) + "…（目录过长已省略尾部）";
+        }
+        return text;
+    }
+
+    private void appendTicketCatalog(StringBuilder catalog) {
+        List<String> entries = new ArrayList<>();
+        for (TicketProductView product : ticketAdminRepository.findProducts(null, null, null, null, 1, 200).list()) {
+            String skuNames = safeList(product.skuRules()).stream()
+                    .map(TicketProductView.SkuRule::name)
+                    .collect(Collectors.joining("、"));
+            entries.add(product.title() + "(编码" + product.productCode()
+                    + (skuNames.isEmpty() ? "" : "，票种：" + skuNames) + ")");
+        }
+        if (!entries.isEmpty()) {
+            catalog.append("门票目录：").append(String.join("；", entries)).append("\n");
+        }
+    }
+
+    private void appendHotelCatalog(StringBuilder catalog) {
+        Map<String, String> hotelNames = hotelNameMap();
+        Map<String, List<String>> roomsByHotel = new LinkedHashMap<>();
+        for (HotelRoomView room : hotelAdminRepository.findRooms(null, null, null, 1, 100).list()) {
+            String planNames = safeList(room.ratePlans()).stream()
+                    .map(HotelSharedRecords.RatePlan::title)
+                    .collect(Collectors.joining("、"));
+            roomsByHotel.computeIfAbsent(hotelNames.getOrDefault(room.hotelId(), room.hotelId()), key -> new ArrayList<>())
+                    .add(room.titleTemplate() + (planNames.isEmpty() ? "" : "(计划：" + planNames + ")"));
+        }
+        if (!roomsByHotel.isEmpty()) {
+            List<String> entries = new ArrayList<>();
+            roomsByHotel.forEach((hotelName, rooms) -> entries.add(hotelName + "：" + String.join("、", rooms)));
+            catalog.append("酒店目录：").append(String.join("；", entries)).append("\n");
+        }
+    }
+
+    private void appendMallCatalog(StringBuilder catalog) {
+        List<String> entries = new ArrayList<>();
+        for (MallAdminRecords.ProductView product : mallAdminRepository.findProducts(
+                null, null, null, null, null, null, null, null, null, null, null, null, 1, 200).list()) {
+            String skuTexts = safeList(product.skus()).stream()
+                    .map(MallAdminRecords.Sku::skuText)
+                    .collect(Collectors.joining("、"));
+            entries.add(product.title() + "(编码" + product.productCode()
+                    + (skuTexts.isEmpty() ? "" : "，规格：" + skuTexts) + ")");
+        }
+        if (!entries.isEmpty()) {
+            catalog.append("商城目录：").append(String.join("；", entries)).append("\n");
+        }
     }
 
     private String buildSummary(List<AiConfigRecords.DraftItemView> items) {
