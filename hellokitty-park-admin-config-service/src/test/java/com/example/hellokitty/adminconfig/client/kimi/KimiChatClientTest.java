@@ -37,6 +37,19 @@ class KimiChatClientTest {
     }
 
     @Test
+    void chatCompletionsUrlUsesDefaultPathAndNormalizesLeadingSlash() {
+        KimiApiProperties properties = new KimiApiProperties();
+        properties.setBaseUrl("https://open.bigmodel.cn/api/paas/v4");
+
+        assertThat(new KimiChatClient(properties).chatCompletionsUrl())
+                .isEqualTo("https://open.bigmodel.cn/api/paas/v4/v1/chat/completions");
+
+        properties.setChatPath("chat/completions");
+        assertThat(new KimiChatClient(properties).chatCompletionsUrl())
+                .isEqualTo("https://open.bigmodel.cn/api/paas/v4/chat/completions");
+    }
+
+    @Test
     void readParseToleratesMarkdownCodeFence() throws Exception {
         KimiChatClient client = new KimiChatClient(new KimiApiProperties());
         String parseJson = "{\"supported\":true,\"summary\":\"十一期间成人票调整为128元\",\"reason\":null,"

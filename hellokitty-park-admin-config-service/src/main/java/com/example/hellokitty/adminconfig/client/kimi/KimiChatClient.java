@@ -48,7 +48,7 @@ public class KimiChatClient {
         if (!properties.isEnabled() || !StringUtils.hasText(properties.getApiKey())) {
             throw new BizException("ADMIN_AI_DISABLED", "AI 智能配置未启用或未配置 Kimi API Key");
         }
-        String url = StringUtils.trimTrailingWhitespace(properties.getBaseUrl()) + CHAT_COMPLETIONS_PATH;
+        String url = chatCompletionsUrl();
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", properties.getModel());
         if (properties.getTemperature() != null) {
@@ -84,6 +84,19 @@ public class KimiChatClient {
         log.info("admin.ai.kimi.success supported={} operations={}",
                 parse.supported(), parse.safeOperations().size());
         return parse;
+    }
+
+    /**
+     * 组装聊天补全接口地址：chat-path 为空回退默认路径，无前导斜杠时补上。
+     */
+    String chatCompletionsUrl() {
+        String chatPath = StringUtils.hasText(properties.getChatPath())
+                ? properties.getChatPath().trim()
+                : CHAT_COMPLETIONS_PATH;
+        if (!chatPath.startsWith("/")) {
+            chatPath = "/" + chatPath;
+        }
+        return StringUtils.trimTrailingWhitespace(properties.getBaseUrl()) + chatPath;
     }
 
     KimiPriceChangeParse readParse(String responseBody) {
