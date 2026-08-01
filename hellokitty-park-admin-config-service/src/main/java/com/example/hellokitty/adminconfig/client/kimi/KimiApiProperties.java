@@ -21,6 +21,11 @@ public class KimiApiProperties {
     private String model = "kimi-k2-0905-preview";
 
     /**
+     * 聊天补全接口路径，拼在 base-url 后；智谱等 OpenAI 兼容端点可配 /chat/completions。
+     */
+    private String chatPath = "/v1/chat/completions";
+
+    /**
      * 采样温度；部分端点/模型（如 k3）仅允许 1，可用环境变量覆盖。
      */
     private Double temperature = 1.0;
@@ -59,6 +64,14 @@ public class KimiApiProperties {
 
     public void setModel(String model) {
         this.model = model;
+    }
+
+    public String getChatPath() {
+        return chatPath;
+    }
+
+    public void setChatPath(String chatPath) {
+        this.chatPath = chatPath;
     }
 
     public Double getTemperature() {
