@@ -21,6 +21,11 @@ public class KimiApiProperties {
     private String model = "kimi-k2-0905-preview";
 
     /**
+     * 带图片解析时使用的视觉模型，默认智谱 glm-4v-plus。
+     */
+    private String visionModel = "glm-4v-plus";
+
+    /**
      * 聊天补全接口路径，拼在 base-url 后；智谱等 OpenAI 兼容端点可配 /chat/completions。
      */
     private String chatPath = "/v1/chat/completions";
@@ -64,6 +69,14 @@ public class KimiApiProperties {
 
     public void setModel(String model) {
         this.model = model;
+    }
+
+    public String getVisionModel() {
+        return visionModel;
+    }
+
+    public void setVisionModel(String visionModel) {
+        this.visionModel = visionModel;
     }
 
     public String getChatPath() {

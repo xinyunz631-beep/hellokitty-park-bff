@@ -25,6 +25,7 @@ import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -90,10 +91,10 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftFailsWhenInstructionIsNotPriceChange() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(false, null, "仅支持门票、酒店和商城商品的价格变更", List.of()));
 
-        assertThatThrownBy(() -> service.createDraft(new AiConfigRecords.CreateDraftRequest("把今天天气调成晴天"), user()))
+        assertThatThrownBy(() -> service.createDraft(new AiConfigRecords.CreateDraftRequest("把今天天气调成晴天", null, null), user()))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_AI_PARSE_FAILED");
@@ -102,7 +103,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftResolvesTicketSkuAndConvertsYuanToCent() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "十一期间成人票调整为128元", null, List.of(
                         operation("TICKET", "成人票", null, null, null, null, null,
                                 "2026-10-01", "2026-10-07", null, "128")
@@ -115,7 +116,7 @@ class AdminAiConfigServiceTest {
         )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(9900L))));
         stubCreateDraftEcho();
 
-        service.createDraft(new AiConfigRecords.CreateDraftRequest("十一期间成人票涨到128"), user());
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("十一期间成人票涨到128", null, null), user());
 
         ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
         verify(draftRepository).createDraft(
@@ -140,7 +141,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftReturnsAmbiguousWhenTicketTargetMatchesMultipleSkus() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "成人票调整为128元", null, List.of(
                         operation("TICKET", "成人票", null, null, null, null, null,
                                 "2026-10-01", "2026-10-07", null, "128")
@@ -155,7 +156,7 @@ class AdminAiConfigServiceTest {
         )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(9900L))));
 
         AiConfigRecords.CreateDraftResult result = service.createDraft(
-                new AiConfigRecords.CreateDraftRequest("成人票涨到128"), user());
+                new AiConfigRecords.CreateDraftRequest("成人票涨到128", null, null), user());
 
         assertThat(result).isInstanceOf(AiConfigRecords.AmbiguousDraftResult.class);
         AiConfigRecords.AmbiguousDraftResult ambiguous = (AiConfigRecords.AmbiguousDraftResult) result;
@@ -182,7 +183,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftResolvesTicketByProductWhenSkuNameHoldsProductTitle() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "夜公园票今天调整为181元", null, List.of(
                         operation("TICKET", "夜公园票", null, "夜公园票", null, null, null,
                                 "2026-10-01", "2026-10-01", null, "181")
@@ -195,7 +196,7 @@ class AdminAiConfigServiceTest {
         )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(15100L))));
         stubCreateDraftEcho();
 
-        service.createDraft(new AiConfigRecords.CreateDraftRequest("夜公园票 今天的价格改成 181"), user());
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("夜公园票 今天的价格改成 181", null, null), user());
 
         ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
         verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
@@ -212,7 +213,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftReturnsAmbiguousWithProductCodesWhenSameTitleTicketProducts() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "夜公园票今天调整为181元", null, List.of(
                         operation("TICKET", "夜公园票", null, "夜公园票", null, null, null,
                                 "2026-10-01", "2026-10-01", null, "181")
@@ -227,7 +228,7 @@ class AdminAiConfigServiceTest {
         )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
 
         AiConfigRecords.CreateDraftResult result = service.createDraft(
-                new AiConfigRecords.CreateDraftRequest("夜公园票 今天的价格改成 181"), user());
+                new AiConfigRecords.CreateDraftRequest("夜公园票 今天的价格改成 181", null, null), user());
 
         assertThat(result).isInstanceOf(AiConfigRecords.AmbiguousDraftResult.class);
         AiConfigRecords.AmbiguousDraftResult ambiguous = (AiConfigRecords.AmbiguousDraftResult) result;
@@ -261,7 +262,7 @@ class AdminAiConfigServiceTest {
         AiConfigRecords.DraftView draft = service.resolveDraft(new AiConfigRecords.ResolveDraftRequest(
                 "夜公园票 今天的价格改成 181", operation, "10822|sku_hkp_standard"), user());
 
-        verify(kimiChatClient, never()).extractPriceChanges(anyString(), any(), anyString());
+        verify(kimiChatClient, never()).extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull());
         ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
         verify(draftRepository).createDraft(
                 anyString(), eq("夜公园票 今天的价格改成 181"), anyString(), captor.capture(),
@@ -302,7 +303,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftAnswersQueryWhenIntentIsQuery() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, null, null, "QUERY", "夜公园票", null, List.of()));
         when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
                 .thenReturn(new PageResult<>(2, List.of(
@@ -314,7 +315,7 @@ class AdminAiConfigServiceTest {
         )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
 
         AiConfigRecords.CreateDraftResult result = service.createDraft(
-                new AiConfigRecords.CreateDraftRequest("夜公园票有几个"), user());
+                new AiConfigRecords.CreateDraftRequest("夜公园票有几个", null, null), user());
 
         assertThat(result).isInstanceOf(AiConfigRecords.AnswerResult.class);
         AiConfigRecords.AnswerResult answer = (AiConfigRecords.AnswerResult) result;
@@ -329,7 +330,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftReturnsAmbiguousWhenMallProductHasMultipleSkus() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "保温杯售价改成39.9", null, List.of(
                         operation("MALL", "保温杯", null, null, null, null, null,
                                 null, null, null, "39.9")
@@ -340,7 +341,7 @@ class AdminAiConfigServiceTest {
         )).thenReturn(new PageResult<>(1, List.of(mallProduct())));
 
         AiConfigRecords.CreateDraftResult result = service.createDraft(
-                new AiConfigRecords.CreateDraftRequest("把保温杯售价改成39.9"), user());
+                new AiConfigRecords.CreateDraftRequest("把保温杯售价改成39.9", null, null), user());
 
         assertThat(result).isInstanceOf(AiConfigRecords.AmbiguousDraftResult.class);
         AiConfigRecords.AmbiguousDraftResult ambiguous = (AiConfigRecords.AmbiguousDraftResult) result;
@@ -360,8 +361,83 @@ class AdminAiConfigServiceTest {
     }
 
     @Test
+    void createDraftFailsWhenBothInstructionAndImageBlank() {
+        assertThatThrownBy(() -> service.createDraft(
+                new AiConfigRecords.CreateDraftRequest(" ", null, null), user()))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("调价需求不能为空")
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_AI_PARSE_FAILED");
+        verify(kimiChatClient, never()).extractPriceChanges(anyString(), any(), anyString(), any(), any());
+    }
+
+    @Test
+    void createDraftRejectsOversizeImage() {
+        String oversizeImage = Base64.getEncoder().encodeToString(new byte[5 * 1024 * 1024 + 1]);
+
+        assertThatThrownBy(() -> service.createDraft(
+                new AiConfigRecords.CreateDraftRequest(null, oversizeImage, "image/png"), user()))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("5MB")
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ADMIN_AI_IMAGE_TOO_LARGE");
+        verify(kimiChatClient, never()).extractPriceChanges(anyString(), any(), anyString(), any(), any());
+    }
+
+    @Test
+    void createDraftAllowsImageWithoutInstruction() {
+        String imageBase64 = Base64.getEncoder().encodeToString("HKP-AI-IMAGE".getBytes());
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), anyString(), anyString()))
+                .thenReturn(new KimiPriceChangeParse(true, "把夜公园票今天的价格改成181元", null, List.of(
+                        operation("TICKET", "夜公园票", null, null, null, null, null,
+                                "2026-10-01", "2026-10-01", null, "181")
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(nightParkTicketProduct("10734"))));
+        when(ticketAdminRepository.findInventoryDays(
+                eq("10734"), eq("sku_hkp_standard"), eq("2026-10-01"), eq("2026-10-01"),
+                isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest(null, imageBase64, "image/png"), user());
+
+        verify(kimiChatClient).extractPriceChanges(
+                eq("识别图片中的调价需求并解析"), any(), anyString(), eq(imageBase64), eq("image/png"));
+    }
+
+    @Test
+    void createDraftMatchesExactProductCodeWithoutAmbiguity() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(new KimiPriceChangeParse(true, "10822今天调整为181元", null, List.of(
+                        operation("TICKET", "10822", null, null, null, null, null,
+                                "2026-10-01", "2026-10-01", null, "181")
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(2, List.of(
+                        nightParkTicketProduct("10734"),
+                        nightParkTicketProduct("10822")
+                )));
+        when(ticketAdminRepository.findInventoryDays(
+                anyString(), anyString(), anyString(), anyString(), isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
+        stubCreateDraftEcho();
+
+        AiConfigRecords.CreateDraftResult result = service.createDraft(
+                new AiConfigRecords.CreateDraftRequest("10822 今天的价格改成181", null, null), user());
+
+        assertThat(result).isInstanceOf(AiConfigRecords.DraftView.class);
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        assertThat(captor.getValue()).hasSize(1);
+        assertThat(captor.getValue().get(0).detail())
+                .containsEntry("productCode", "10822")
+                .containsEntry("skuId", "sku_hkp_standard");
+    }
+
+    @Test
     void createDraftFuzzyMatchesDecoratedTicketTitle() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "暑期夜公园畅玩票今天调整为181元", null, List.of(
                         operation("TICKET", "暑期夜公园畅玩票", null, null, null, null, null,
                                 "2026-10-01", "2026-10-01", null, "181")
@@ -378,7 +454,7 @@ class AdminAiConfigServiceTest {
         )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(15100L))));
         stubCreateDraftEcho();
 
-        service.createDraft(new AiConfigRecords.CreateDraftRequest("暑期夜公园畅玩票 今天改成 181"), user());
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("暑期夜公园畅玩票 今天改成 181", null, null), user());
 
         ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
         verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
@@ -395,7 +471,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftSuggestsNearMissWhenTicketNotFound() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "暑期夜公园畅玩票今天调整为181元", null, List.of(
                         operation("TICKET", "暑期夜公园畅玩票", null, null, null, null, null,
                                 "2026-10-01", "2026-10-01", null, "181")
@@ -408,7 +484,7 @@ class AdminAiConfigServiceTest {
                 ))));
 
         assertThatThrownBy(() -> service.createDraft(
-                new AiConfigRecords.CreateDraftRequest("暑期夜公园畅玩票 今天改成 181"), user()))
+                new AiConfigRecords.CreateDraftRequest("暑期夜公园畅玩票 今天改成 181", null, null), user()))
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("你是不是指：夜公园门票(编码HKP-T-010)")
                 .hasMessageContaining("请到对应控制台核对准确名称后重试")
@@ -418,7 +494,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftPassesCatalogTextToKimiClient() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "把夜公园票今天的价格改成22元", null, List.of(
                         operation("TICKET", "夜公园票", null, null, null, null, null,
                                 "2026-10-01", "2026-10-01", null, "22")
@@ -440,11 +516,12 @@ class AdminAiConfigServiceTest {
         stubCreateDraftEcho();
 
         service.createDraft(new AiConfigRecords.CreateDraftRequest(
-                "夜公园票 票有几个 帮我查询下 我要改价 22 今天的价格改掉"), user());
+                "夜公园票 票有几个 帮我查询下 我要改价 22 今天的价格改掉", null, null), user());
 
         ArgumentCaptor<String> catalogCaptor = ArgumentCaptor.forClass(String.class);
         verify(kimiChatClient).extractPriceChanges(
-                eq("夜公园票 票有几个 帮我查询下 我要改价 22 今天的价格改掉"), any(), catalogCaptor.capture());
+                eq("夜公园票 票有几个 帮我查询下 我要改价 22 今天的价格改掉"), any(), catalogCaptor.capture(),
+                isNull(), isNull());
         assertThat(catalogCaptor.getValue())
                 .contains("门票目录：")
                 .contains("夜公园票(编码10734，票种：标准票)")
@@ -456,7 +533,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftResolvesHotelRoomAndRoundsPrice() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "10月1日到7日大床房房价调到688", null, List.of(
                         operation("HOTEL", "大床房", null, null, null, "大床房", null,
                                 "2026-10-01", "2026-10-07", null, "688")
@@ -471,7 +548,7 @@ class AdminAiConfigServiceTest {
         )).thenReturn(new PageResult<>(1, List.of(hotelInventoryDay(59900L))));
         stubCreateDraftEcho();
 
-        service.createDraft(new AiConfigRecords.CreateDraftRequest("10月1日到7日大床房房价调到688"), user());
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("10月1日到7日大床房房价调到688", null, null), user());
 
         ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
         verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
@@ -489,7 +566,7 @@ class AdminAiConfigServiceTest {
 
     @Test
     void createDraftRoundsMallPriceHalfUp() {
-        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString()))
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
                 .thenReturn(new KimiPriceChangeParse(true, "保温杯售价改成39.995", null, List.of(
                         operation("MALL", "保温杯", null, null, null, null, null,
                                 null, null, null, "39.995")
@@ -500,7 +577,7 @@ class AdminAiConfigServiceTest {
         )).thenReturn(new PageResult<>(1, List.of(mallProduct(List.of(mallSku("SKU-HKP-CUP-01", "红色", 2990L))))));
         stubCreateDraftEcho();
 
-        service.createDraft(new AiConfigRecords.CreateDraftRequest("把保温杯售价改成39.995"), user());
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("把保温杯售价改成39.995", null, null), user());
 
         ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
         verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());

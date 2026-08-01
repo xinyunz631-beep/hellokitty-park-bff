@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -17,7 +19,7 @@ class KimiChatClientTest {
         KimiApiProperties properties = new KimiApiProperties();
         KimiChatClient client = new KimiChatClient(properties);
 
-        assertThatThrownBy(() -> client.extractPriceChanges("十一期间成人票涨到128", LocalDate.parse("2026-07-31"), ""))
+        assertThatThrownBy(() -> client.extractPriceChanges("十一期间成人票涨到128", LocalDate.parse("2026-07-31"), "", null, null))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_AI_DISABLED");
@@ -30,7 +32,7 @@ class KimiChatClientTest {
         properties.setApiKey(" ");
         KimiChatClient client = new KimiChatClient(properties);
 
-        assertThatThrownBy(() -> client.extractPriceChanges("十一期间成人票涨到128", LocalDate.parse("2026-07-31"), ""))
+        assertThatThrownBy(() -> client.extractPriceChanges("十一期间成人票涨到128", LocalDate.parse("2026-07-31"), "", null, null))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_AI_DISABLED");
@@ -65,6 +67,36 @@ class KimiChatClientTest {
                 .contains("今天/今晚/明天")
                 .contains("帮我查询下")
                 .contains("startDate\":\"2026-07-31");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void buildPayloadUsesVisionModelAndContentArrayWhenImagePresent() {
+        KimiChatClient client = new KimiChatClient(new KimiApiProperties());
+
+        Map<String, Object> payload = client.buildPayload(
+                "改成181", LocalDate.parse("2026-07-31"), "目录", "aGVsbG8=", "image/png");
+
+        assertThat(payload.get("model")).isEqualTo("glm-4v-plus");
+        assertThat(payload.get("response_format")).isEqualTo(Map.of("type", "json_object"));
+        List<Map<String, Object>> messages = (List<Map<String, Object>>) payload.get("messages");
+        assertThat(messages).hasSize(2);
+        Object content = messages.get(1).get("content");
+        assertThat(content).isInstanceOf(List.class);
+        List<Map<String, Object>> parts = (List<Map<String, Object>>) content;
+        assertThat(parts).hasSize(2);
+        assertThat(parts.get(0).get("type")).isEqualTo("image_url");
+        assertThat((Map<String, Object>) parts.get(0).get("image_url"))
+                .containsEntry("url", "data:image/png;base64,aGVsbG8=");
+        assertThat(parts.get(1))
+                .containsEntry("type", "text")
+                .containsEntry("text", "改成181");
+
+        Map<String, Object> textOnlyPayload = client.buildPayload(
+                "改成181", LocalDate.parse("2026-07-31"), "目录", null, null);
+        assertThat(textOnlyPayload.get("model")).isEqualTo("kimi-k2-0905-preview");
+        List<Map<String, Object>> textOnlyMessages = (List<Map<String, Object>>) textOnlyPayload.get("messages");
+        assertThat(textOnlyMessages.get(1).get("content")).isEqualTo("改成181");
     }
 
     @Test

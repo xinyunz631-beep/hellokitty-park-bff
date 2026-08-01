@@ -17,15 +17,16 @@ public final class AiConfigRecords {
     }
 
     /**
-     * 创建调价指令解析的三态响应：DRAFT 草案、AMBIGUOUS 多候选、ANSWER 查询答案。
+     * 创建调价需求解析的三态响应：DRAFT 草案、AMBIGUOUS 多候选、ANSWER 查询答案。
      */
     public interface CreateDraftResult {
     }
 
     public record CreateDraftRequest(
-            @NotBlank(message = "instruction 不能为空")
             @Size(max = 1000, message = "instruction 最长 1000 字")
-            String instruction
+            String instruction,
+            String imageBase64,
+            String imageMediaType
     ) {
     }
 
