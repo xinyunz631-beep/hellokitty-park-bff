@@ -43,6 +43,7 @@ final class AdminDisplayLabels {
             case "refundStatus" -> refundStatus(value);
             case "riskStatus" -> riskStatus(value);
             case "reconciliationStatus" -> reconciliationStatus(value);
+            case "entryType" -> entryType(value);
             case "aftersaleType" -> aftersaleType(value);
             case "aftersaleStatus" -> aftersaleStatus(value);
             case "logisticsStatus" -> logisticsStatus(value);
@@ -147,10 +148,10 @@ final class AdminDisplayLabels {
 
     static String paymentStatus(String value) {
         return switch (key(value)) {
-            case "pending", "pendingpayment", "unpaid", "paying" -> "待支付";
+            case "pending", "pendingpayment", "unpaid", "paying" -> "未支付";
             case "paid", "success", "succeeded" -> "已支付";
             case "refunding" -> "退款中";
-            case "refunded" -> "已退款";
+            case "refunded" -> "退款成功";
             case "closed", "cancelled", "canceled" -> "已关闭";
             case "failed" -> "支付失败";
             default -> fallback(value);
@@ -162,11 +163,11 @@ final class AdminDisplayLabels {
             case "pending", "pendingpayment", "unpaid", "paying" -> "待支付";
             case "paid" -> "已支付";
             case "fulfilling", "waituse", "shipping" -> "履约中";
-            case "fulfilled", "completed", "received" -> "已完成";
+            case "fulfilled", "completed", "received" -> "已履约";
             case "used" -> "已使用";
             case "partused", "partlyused" -> "部分使用";
             case "refunding" -> "退款中";
-            case "refunded" -> "已退款";
+            case "refunded" -> "退款成功";
             case "cancelled", "canceled" -> "已取消";
             case "closed" -> "已关闭";
             default -> fallback(value);
@@ -176,12 +177,14 @@ final class AdminDisplayLabels {
     static String fulfillmentStatus(String value) {
         return switch (key(value)) {
             case "pending", "todo", "waituse" -> "待履约";
+            case "ticketready" -> "待核销";
             case "fulfilling" -> "履约中";
             case "shipping", "intransit" -> "配送中";
             case "fulfilled", "completed", "received" -> "已完成";
-            case "used" -> "已使用";
-            case "partused", "partlyused" -> "部分使用";
-            case "exception" -> "异常";
+            case "used" -> "已核销";
+            case "partused", "partlyused" -> "部分核销";
+            case "reserved" -> "已预约";
+            case "exception" -> "履约异常";
             case "cancelled", "canceled", "closed" -> "已关闭";
             default -> fallback(value);
         };
@@ -189,9 +192,10 @@ final class AdminDisplayLabels {
 
     static String refundStatus(String value) {
         return switch (key(value)) {
-            case "none", "norefund" -> "未退款";
-            case "pending", "processing", "refunding" -> "退款中";
-            case "success", "succeeded", "refunded" -> "已退款";
+            case "none", "norefund" -> "无退款";
+            case "pending" -> "待提交";
+            case "processing", "refunding" -> "退款中";
+            case "success", "succeeded", "refunded" -> "退款成功";
             case "failed" -> "退款失败";
             default -> fallback(value);
         };
@@ -201,7 +205,16 @@ final class AdminDisplayLabels {
         return switch (key(value)) {
             case "matched", "balanced", "success" -> "已平账";
             case "pending", "waiting" -> "待对账";
+            case "refund" -> "有退款";
             case "exception", "mismatch", "failed" -> "异常";
+            default -> fallback(value);
+        };
+    }
+
+    static String entryType(String value) {
+        return switch (key(value)) {
+            case "payment", "pay", "income" -> "收款";
+            case "refund", "expense" -> "退款";
             default -> fallback(value);
         };
     }

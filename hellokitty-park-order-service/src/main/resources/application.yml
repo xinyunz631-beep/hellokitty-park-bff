@@ -64,6 +64,8 @@ hellokitty:
     shenda:
       default-location-code: ${ORDER_SHENDA_DEFAULT_LOCATION_CODE:PARK}
       default-storage-code: ${ORDER_SHENDA_DEFAULT_STORAGE_CODE:PARK}
+      # 可选：深大运费商品编码。配置后净运费单独成行；未配置时并入最后一行商品 PaySum，避免收款与实际收入差运费。
+      freight-goods-code: ${ORDER_SHENDA_FREIGHT_GOODS_CODE:}
     mq:
       exchange: ${ORDER_PAYMENT_EXCHANGE:hellokitty.order.exchange}
       payment-paid-routing-key: ${ORDER_PAYMENT_PAID_ROUTING_KEY:order.payment.paid}

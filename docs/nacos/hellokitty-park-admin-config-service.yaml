@@ -1,0 +1,21 @@
+# Copy this block into Nacos Data ID: hellokitty-park-admin-config-service.yaml
+# Keep real values in Nacos or environment variables; do not commit secrets.
+
+hellokitty:
+  admin:
+    ai:
+      kimi:
+        enabled: ${KIMI_ENABLED:false}
+        # Kimi(Moonshot) 开放平台接口地址；真实地址只配置在 Nacos 或环境变量。
+        base-url: ${KIMI_BASE_URL:https://api.moonshot.cn}
+        # API Key 只放 Nacos/环境变量，不写入代码仓库。
+        api-key: ${KIMI_API_KEY:}
+        # 调价指令解析使用的模型。
+        model: ${KIMI_MODEL:kimi-k2-0905-preview}
+        # 聊天补全接口路径，拼在 base-url 后；智谱场景配 base-url=https://open.bigmodel.cn/api/paas/v4、chat-path=/chat/completions。
+        chat-path: ${KIMI_CHAT_PATH:/v1/chat/completions}
+        # 采样温度；部分端点/模型（如 k3）仅允许 1，按所用模型调整。
+        temperature: ${KIMI_TEMPERATURE:1.0}
+        connect-timeout: ${KIMI_CONNECT_TIMEOUT:5s}
+        # AI 解析耗时较长，读超时默认 60 秒。
+        read-timeout: ${KIMI_READ_TIMEOUT:60s}

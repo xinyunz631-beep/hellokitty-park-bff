@@ -195,7 +195,7 @@ public class BffOrderController {
                     result.promotionLock(),
                     prepay
             ));
-        } catch (FeignException exception) {
+        } catch (RuntimeException exception) {
             return upstreamFailure(exception, "ORDER_CREATE_FAILED", "订单创建失败");
         }
     }
@@ -268,7 +268,7 @@ public class BffOrderController {
                     result.confirmation(),
                     result.promotionLock()
             ));
-        } catch (FeignException exception) {
+        } catch (RuntimeException exception) {
             return upstreamFailure(exception, "ORDER_CREATE_FAILED", "订单创建失败");
         }
     }
@@ -300,7 +300,7 @@ public class BffOrderController {
                     new OrderPaymentStartedRequest(payNo, paymentChannel, order.payableAmountCent())
             ), "ORDER_PAYMENT_STARTED_FAILED");
             return ApiResponse.ok(new BffOrderPaymentResponse(BffOrderViews.order(paidOrder), prepay));
-        } catch (FeignException exception) {
+        } catch (RuntimeException exception) {
             return upstreamFailure(exception, "ORDER_PAY_FAILED", "发起支付失败");
         }
     }
@@ -378,7 +378,7 @@ public class BffOrderController {
                     detailSupplier
             );
             return mapOrderResponse(response, user.externalUserId());
-        } catch (FeignException exception) {
+        } catch (RuntimeException exception) {
             return upstreamFailure(exception, "ORDER_DETAIL_FAILED", "订单详情查询失败");
         }
     }
@@ -395,7 +395,7 @@ public class BffOrderController {
             Supplier<ApiResponse<OrderStatusSnapshotView>> snapshotSupplier =
                     () -> orderClient.statusSnapshot(orderNo, user.externalUserId());
             return refreshZhiyoubaoTicketSnapshot(orderNo, snapshotSupplier.get(), snapshotSupplier);
-        } catch (FeignException exception) {
+        } catch (RuntimeException exception) {
             return upstreamFailure(exception, "ORDER_STATUS_SNAPSHOT_FAILED", "订单状态快照查询失败");
         }
     }
@@ -414,7 +414,7 @@ public class BffOrderController {
             String normalizedSceneType = normalizeUpperDefault(sceneType, "TICKET");
             MemberOrderScope orderScope = currentMemberOrderScope(user);
             return ApiResponse.ok(BffOrderViews.orders(loadOrders(user.externalUserId(), orderScope, normalizedSceneType, startAt, endAt)));
-        } catch (FeignException exception) {
+        } catch (RuntimeException exception) {
             return upstreamFailure(exception, "ORDER_LIST_FAILED", "订单列表查询失败");
         }
     }
@@ -471,7 +471,7 @@ public class BffOrderController {
             );
             return ApiResponse.ok(new BffOrderPageResponse(
                     pageOrders,
-                    pageOrders,
+                    List.of(),
                     result == null ? 0L : result.total(),
                     normalizedPage,
                     normalizedPage,
@@ -482,7 +482,7 @@ public class BffOrderController {
                     counts.sceneCounts(),
                     bffTabs(counts)
             ));
-        } catch (FeignException exception) {
+        } catch (RuntimeException exception) {
             return upstreamFailure(exception, "ORDER_PAGE_FAILED", "订单分页查询失败");
         }
     }
@@ -519,7 +519,7 @@ public class BffOrderController {
                     reviewedMallItemKeys
             );
             return ApiResponse.ok(bffStatusCounts(counts));
-        } catch (FeignException exception) {
+        } catch (RuntimeException exception) {
             return upstreamFailure(exception, "ORDER_STATUS_COUNTS_FAILED", "订单状态计数查询失败");
         }
     }
@@ -682,13 +682,35 @@ public class BffOrderController {
     ) {
         try {
             return supplier.get();
-        } catch (FeignException exception) {
+        } catch (RuntimeException exception) {
             return upstreamFailure(exception, fallbackCode, fallbackMessage);
         }
     }
 
-    private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {
-        String body = exception.contentUTF8();
+    /**
+     * Feign 开启 circuitbreaker 后，下游 4xx 常被包成 NoFallbackAvailableException；
+     * 需解包后才能把 order 业务码/中文提示透传给小程序。
+     */
+    private FeignException findFeignException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof FeignException feignException) {
+                return feignException;
+            }
+            current = current.getCause();
+        }
+        return null;
+    }
+
+    private <T> ApiResponse<T> upstreamFailure(Throwable exception, String fallbackCode, String fallbackMessage) {
+        FeignException feignException = findFeignException(exception);
+        if (feignException == null) {
+            if (exception instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw new IllegalStateException(exception);
+        }
+        String body = feignException.contentUTF8();
         if (!StringUtils.hasText(body)) {
             return ApiResponse.failure(fallbackCode, fallbackMessage);
         }

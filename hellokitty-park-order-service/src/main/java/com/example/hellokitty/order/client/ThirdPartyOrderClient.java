@@ -7,6 +7,7 @@ import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssu
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCodeImagesResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
@@ -84,6 +85,12 @@ public interface ThirdPartyOrderClient {
      */
     @GetMapping("/zhiyoubao/orders/{orderCode}/code-image")
     ApiResponse<ZhiyoubaoGatewayResponse> queryZhiyoubaoCodeImage(@PathVariable("orderCode") String orderCode);
+
+    /**
+     * 解析智游宝短链/长链展示页，返回订单下全部入园二维码图片。
+     */
+    @GetMapping("/zhiyoubao/orders/{orderCode}/code-images")
+    ApiResponse<ZhiyoubaoCodeImagesResponse> queryZhiyoubaoCodeImages(@PathVariable("orderCode") String orderCode);
 
     /**
      * 查询智游宝订单详情，供订单链路补偿或状态确认。

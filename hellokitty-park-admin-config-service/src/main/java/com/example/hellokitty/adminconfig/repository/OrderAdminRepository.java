@@ -32,6 +32,7 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredE
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderRefundItemRequest;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import feign.FeignException;
 import org.apache.poi.ss.usermodel.Row;
@@ -70,6 +71,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 管理后台订单中心仓库。
@@ -221,39 +223,40 @@ public class OrderAdminRepository {
         TimeWindow timeWindow = orderListTimeWindow(startAt, endAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedProductType = normalizeProductType(productType);
-        String normalizedOrderStatus = normalizeOptional(orderStatus, ORDER_STATUSES, "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
+        List<String> normalizedOrderStatuses = normalizeOrderStatuses(orderStatus);
         String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
         List<String> normalizedBusinessTypes = normalizeBusinessTypes(businessTypes);
         long total = orderAdminMapper.countOrders(
                 trimToNull(keyword),
                 normalizedBusinessType,
                 normalizedProductType,
-                normalizedOrderStatus,
+                normalizedOrderStatuses,
                 normalizedChannel,
                 timeWindow.startAt(),
                 timeWindow.endExclusive(),
                 normalizedBusinessTypes
         );
-        List<Map<String, Object>> list = orderAdminMapper.findOrders(
-                        trimToNull(keyword),
-                        normalizedBusinessType,
-                        normalizedProductType,
-                        normalizedOrderStatus,
-                        normalizedChannel,
-                        timeWindow.startAt(),
-                        timeWindow.endExclusive(),
-                        window.limit(),
-                        window.offset(),
-                        normalizedBusinessTypes
-                )
-                .stream()
-                .map(this::toOrder)
+        List<OrderRow> orderRows = orderAdminMapper.findOrders(
+                trimToNull(keyword),
+                normalizedBusinessType,
+                normalizedProductType,
+                normalizedOrderStatuses,
+                normalizedChannel,
+                timeWindow.startAt(),
+                timeWindow.endExclusive(),
+                window.limit(),
+                window.offset(),
+                normalizedBusinessTypes
+        );
+        Map<String, OrderRiskRow> activeRisks = activeRisksByOrderNo(orderRows);
+        List<Map<String, Object>> list = orderRows.stream()
+                .map(row -> toOrder(row, activeRisks.get(row.orderNo())))
                 .toList();
         OrderListSummaryRow summaryRow = orderAdminMapper.orderListSummary(
                 trimToNull(keyword),
                 normalizedBusinessType,
                 normalizedProductType,
-                normalizedOrderStatus,
+                normalizedOrderStatuses,
                 normalizedChannel,
                 timeWindow.startAt(),
                 timeWindow.endExclusive(),
@@ -347,8 +350,10 @@ public class OrderAdminRepository {
         } else {
             payload.put("progress", persistedProgress);
         }
-        String status = normalizeRequired(text(payload.get("aftersaleStatus")), AFTERSALE_STATUSES,
+        String requestedStatus = normalizeRequired(text(payload.get("aftersaleStatus")), AFTERSALE_STATUSES,
                 "ADMIN_ORDER_AFTERSALE_STATUS_INVALID", "售后状态不合法");
+        // 后台同意即视为售后完结；退款仍按 completed 触发，避免停在 approved 导致订单列表长期显示「退款中」
+        String status = "approved".equals(requestedStatus) ? "completed" : requestedStatus;
         String remark = requireText(payload.get("remark"), "ADMIN_ORDER_REMARK_REQUIRED", "处理备注不能为空");
         validateApprovedAmount(payload);
         validateApprovedQuantity(payload);
@@ -368,7 +373,7 @@ public class OrderAdminRepository {
         payload.put("processor", operator);
         payload.put("reviewedBy", operator);
         payload.put("updatedAt", formatTime(now));
-        appendLog(payload, "progress", statusAction(status), operator, remark, now);
+        appendLog(payload, "progress", statusAction(requestedStatus), operator, remark, now);
         applyAftersaleRefund(row, payload, status, remark);
         int affected = orderAdminMapper.updateAftersale(row.recordId(), status, writeJson(payload), operator, now);
         if (affected <= 0) {
@@ -401,6 +406,13 @@ public class OrderAdminRepository {
         }
         payload.put("approvedAmount", amountCent);
         payload.put("amountCent", amountCent);
+        List<OrderRefundItemRequest> refundItems = parseRefundItems(payload.get("refundItems"));
+        if (refundItems.isEmpty()) {
+            refundItems = parseRefundItems(payload.get("requestedItems"));
+        }
+        List<String> lineNos = refundItems.isEmpty()
+                ? List.of()
+                : refundItems.stream().map(OrderRefundItemRequest::lineNo).filter(StringUtils::hasText).distinct().toList();
 
         ApiResponse<Map<String, Object>> response;
         try {
@@ -409,7 +421,12 @@ public class OrderAdminRepository {
                     order.userId(),
                     "ADMIN",
                     firstText(text(payload.get("processor")), "admin-config"),
-                    new OrderRefundRequest(amountCent, null, firstText(remark, text(payload.get("reason")), "ADMIN_AFTERSALE_APPROVED"))
+                    new OrderRefundRequest(
+                            amountCent,
+                            lineNos.isEmpty() ? null : lineNos,
+                            firstText(remark, text(payload.get("reason")), "ADMIN_AFTERSALE_APPROVED"),
+                            refundItems.isEmpty() ? null : refundItems
+                    )
             );
         } catch (FeignException exception) {
             throw new BizException("ADMIN_ORDER_REFUND_FAILED", orderRefundFailureMessage(exception));
@@ -990,6 +1007,30 @@ public class OrderAdminRepository {
         }
         String reason = requireText(payload.get("reason"), "ADMIN_ORDER_REFUND_REASON_REQUIRED", "退款原因不能为空");
         String operator = operator(payload);
+        List<OrderRefundItemRequest> refundItems = parseRefundItems(payload.get("refundItems"));
+        List<String> lineNos = refundItems.isEmpty()
+                ? List.of()
+                : refundItems.stream().map(OrderRefundItemRequest::lineNo).filter(StringUtils::hasText).distinct().toList();
+        // 门票退单申请走订单服务：登记售后并同步申请智游宝退票。
+        if ("ticket".equalsIgnoreCase(order.businessType())) {
+            ApiResponse<Map<String, Object>> response;
+            try {
+                response = orderClient.createRefundApplication(
+                        order.orderNo(),
+                        order.userId(),
+                        "admin-manual-refund",
+                        new OrderRefundRequest(amountCent, lineNos.isEmpty() ? null : lineNos, reason, refundItems.isEmpty() ? null : refundItems)
+                );
+            } catch (FeignException exception) {
+                throw new BizException("ADMIN_ORDER_REFUND_APPLICATION_FAILED", orderRefundFailureMessage(exception));
+            }
+            Map<String, Object> operation = requireOk(response, "ADMIN_ORDER_REFUND_APPLICATION_FAILED");
+            String recordId = aftersaleRecordIdFromRefundApplication(operation);
+            if (!StringUtils.hasText(recordId)) {
+                throw new BizException("ADMIN_ORDER_REFUND_APPLICATION_FAILED", "门票退款申请未返回售后单号");
+            }
+            return toAftersale(resolveAftersale(recordId));
+        }
         String recordId = "AFTERSALE_" + LocalDateTime.now(DEFAULT_ZONE).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
                 + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
@@ -1004,8 +1045,79 @@ public class OrderAdminRepository {
         payload.put("operator", operator);
         payload.put("createdAt", formatTime(now));
         payload.put("updatedAt", formatTime(now));
+        if (!refundItems.isEmpty()) {
+            payload.put("refundItems", refundItems.stream()
+                    .map(item -> {
+                        LinkedHashMap<String, Object> view = new LinkedHashMap<>();
+                        view.put("lineNo", item.lineNo());
+                        view.put("quantity", item.quantity());
+                        return view;
+                    })
+                    .toList());
+            payload.put("requestedItems", payload.get("refundItems"));
+            payload.put("lineNos", lineNos);
+            payload.put("requestedQuantity", refundItems.stream()
+                    .mapToInt(item -> item.quantity() == null ? 0 : item.quantity())
+                    .sum());
+        }
         orderAdminMapper.insertAftersale(recordId, order.orderNo(), order.businessType(), "refund", "pendingReview", writeJson(payload), operator, now);
         return toAftersale(resolveAftersale(recordId));
+    }
+
+
+    /** @return int[]{refundedQuantity, refundableQuantity} */
+    private int[] refundQuantityCountsForLine(String orderNo, String lineNo, int itemQuantity) {
+        int safeQuantity = Math.max(itemQuantity, 0);
+        if (!StringUtils.hasText(orderNo) || !StringUtils.hasText(lineNo)) {
+            return new int[]{0, safeQuantity};
+        }
+        int openCount = orderAdminMapper.countOpenFulfillmentsByLine(orderNo, lineNo);
+        int refundedCount = orderAdminMapper.countRefundedFulfillmentsByLine(orderNo, lineNo);
+        if (openCount + refundedCount <= 0) {
+            return new int[]{0, safeQuantity};
+        }
+        return new int[]{
+                Math.min(safeQuantity, Math.max(refundedCount, 0)),
+                Math.min(safeQuantity, Math.max(openCount, 0))
+        };
+    }
+
+    private List<OrderRefundItemRequest> parseRefundItems(Object raw) {
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            return List.of();
+        }
+        List<OrderRefundItemRequest> items = new ArrayList<>();
+        for (Object entry : list) {
+            if (!(entry instanceof Map<?, ?> map)) {
+                continue;
+            }
+            String lineNo = firstText(text(map.get("lineNo")));
+            Long quantity = optionalNonNegativeLong(map.get("quantity"), "ADMIN_ORDER_AMOUNT_INVALID", "退款数量不合法");
+            if (!StringUtils.hasText(lineNo) || quantity == null || quantity <= 0) {
+                continue;
+            }
+            items.add(new OrderRefundItemRequest(lineNo, quantity.intValue()));
+        }
+        return items;
+    }
+
+    private String aftersaleRecordIdFromRefundApplication(Map<String, Object> operation) {
+        if (operation == null || operation.isEmpty()) {
+            return "";
+        }
+        Object data = operation.get("data");
+        if (!(data instanceof Map<?, ?> dataMap)) {
+            return firstText(text(operation.get("recordId")), text(operation.get("aftersaleNo")));
+        }
+        Object aftersale = dataMap.get("aftersale");
+        if (aftersale instanceof Map<?, ?> aftersaleMap) {
+            return firstText(
+                    text(aftersaleMap.get("recordId")),
+                    text(aftersaleMap.get("aftersaleNo")),
+                    text(aftersaleMap.get("id"))
+            );
+        }
+        return firstText(text(dataMap.get("recordId")), text(dataMap.get("aftersaleNo")));
     }
 
     public Map<String, Object> orderCoupons(String identity) {
@@ -1236,8 +1348,7 @@ public class OrderAdminRepository {
         String productType = normalizeProductType(text(filters.get("productType")));
         String channel = normalizeOptional(text(filters.get("channel")), CHANNELS,
                 "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
-        String orderStatus = normalizeOptional(text(filters.get("orderStatus")), ORDER_STATUSES,
-                "ADMIN_ORDER_STATUS_INVALID", "订单状态不合法");
+        List<String> orderStatuses = normalizeOrderStatuses(text(filters.get("orderStatus")));
         String paymentStatus = normalizeOptional(text(filters.get("paymentStatus")), PAYMENT_STATUSES,
                 "ADMIN_ORDER_PAYMENT_STATUS_INVALID", "支付状态不合法");
         String refundStatus = normalizeOptional(text(filters.get("refundStatus")), REFUND_STATUSES,
@@ -1252,7 +1363,7 @@ public class OrderAdminRepository {
                         trimToNull(text(filters.get("keyword"))),
                         businessType,
                         productType,
-                        orderStatus,
+                        orderStatuses,
                         channel,
                         timeWindow.startAt(),
                         timeWindow.endExclusive(),
@@ -1299,7 +1410,7 @@ public class OrderAdminRepository {
                 businessType,
                 productType,
                 channel,
-                orderStatus,
+                orderStatuses,
                 paymentStatus,
                 refundStatus,
                 reconciliationStatus,
@@ -1327,7 +1438,7 @@ public class OrderAdminRepository {
             String businessType,
             String productType,
             String channel,
-            String orderStatus,
+            List<String> orderStatuses,
             String paymentStatus,
             String refundStatus,
             String reconciliationStatus,
@@ -1343,7 +1454,7 @@ public class OrderAdminRepository {
                             trimToNull(text(filters.get("keyword"))),
                             businessType,
                             productType,
-                            orderStatus,
+                            orderStatuses,
                             channel,
                             timeWindow.startAt(),
                             timeWindow.endExclusive(),
@@ -1771,6 +1882,7 @@ public class OrderAdminRepository {
         view.put("orderNo", row.orderNo());
         view.put("businessType", row.businessType());
         view.put("channel", row.channel());
+        view.put("entryType", StringUtils.hasText(row.entryType()) ? row.entryType() : "payment");
         view.put("paymentTradeNo", row.paymentTradeNo());
         view.put("refundTradeNo", row.refundTradeNo());
         view.put("paidAmountCent", row.paidAmountCent());
@@ -1784,7 +1896,7 @@ public class OrderAdminRepository {
         view.put("exceptionReason", row.exceptionReason());
         view.put("paidAt", formatTime(row.paidAt()));
         view.put("refundedAt", formatTime(row.refundedAt()));
-        AdminDisplayLabels.addDisplayFields(view, "businessType", "channel", "paymentStatus", "refundStatus", "reconciliationStatus");
+        AdminDisplayLabels.addDisplayFields(view, "businessType", "channel", "paymentStatus", "refundStatus", "reconciliationStatus", "entryType");
         return view;
     }
 
@@ -1825,6 +1937,7 @@ public class OrderAdminRepository {
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.put("remark", row.remark());
         AdminDisplayLabels.addDisplayFields(view, "businessType", "sceneType", "orderStatus", "frontendOrderStatus", "paymentStatus", "fulfillmentStatus", "channel");
+        applyLegacyTicketFulfillmentDisplay(view, row);
         return view;
     }
 
@@ -1869,6 +1982,10 @@ public class OrderAdminRepository {
     }
 
     private Map<String, Object> toOrder(OrderRow row) {
+        return toOrder(row, orderAdminMapper.findActiveOrderRiskByOrderNo(row.orderNo()));
+    }
+
+    private Map<String, Object> toOrder(OrderRow row, OrderRiskRow activeRisk) {
         List<OrderItemRow> itemRows = orderAdminMapper.findOrderItems(row.orderNo());
         List<Map<String, Object>> items = itemRows
                 .stream()
@@ -1920,10 +2037,11 @@ public class OrderAdminRepository {
         view.put("createdAt", formatTime(row.createdAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.put("operator", operatorByBusiness(row.businessType()));
-        view.put("riskFlags", riskFlags(row));
+        view.put("riskFlags", riskFlags(row, activeRisk));
         view.put("operationLogs", operationLogs(row));
         AdminDisplayLabels.addDisplayFields(view, "businessType", "sceneType", "orderStatus", "paymentStatus", "fulfillmentStatus", "channel");
         AdminDisplayLabels.addDisplayFields(paymentSnapshot, "refundStatus");
+        applyLegacyTicketFulfillmentDisplay(view, row);
         if ("mall".equals(row.businessType())) {
             view.put("items", items.stream().map(MallRuntimeSanitizer::sanitizeObjectMap).toList());
         }
@@ -1949,20 +2067,49 @@ public class OrderAdminRepository {
         view.put("id", row.id());
         view.put("itemId", row.id());
         view.put("bizObjectId", row.itemId());
+        view.put("lineNo", firstText(row.lineNo(), row.id()));
         view.put("title", sanitizeSensitiveText(row.itemName()));
         view.put("skuName", sanitizeSensitiveText(firstText(text(attributes.get("skuName")), text(attributes.get("specName")), row.itemType())));
         view.put("imageUrl", sanitizeSensitiveText(text(attributes.get("imageUrl"))));
         view.put("quantity", row.quantity());
+        int[] refundCounts = refundQuantityCountsForLine(order.orderNo(), row.lineNo(), row.quantity());
+        view.put("refundedQuantity", refundCounts[0]);
+        view.put("refundableQuantity", refundCounts[1]);
+        int refundableQuantity = refundCounts[1];
         view.put("unitPrice", row.unitPriceCent());
         view.put("totalAmount", row.amountCent());
         view.put("fulfillmentStatus", order.fulfillmentStatus());
-        view.put("canRefund", "paid".equals(order.paymentStatus()));
-        view.put("canAfterSale", "paid".equals(order.paymentStatus()));
+        String normalizedOrderStatus = firstText(order.orderStatus(), "").replace("-", "_").toUpperCase(Locale.ROOT);
+        view.put("canRefund", (Set.of("paid", "refunding").contains(firstText(order.paymentStatus(), "").toLowerCase(Locale.ROOT))
+                || Set.of("PART_REFUNDED", "WAIT_USE", "PAID", "FULFILLING", "FULFILLED", "PART_USED", "USED")
+                .contains(normalizedOrderStatus))
+                && refundableQuantity > 0);
+        view.put("canAfterSale", Boolean.TRUE.equals(view.get("canRefund")));
         view.put("giftText", sanitizeSensitiveText(text(attributes.get("giftText"))));
         view.put("couponSnapshots", List.of());
         view.put("contextFields", contextFields(row, attributes));
         AdminDisplayLabels.addDisplayFields(view, "fulfillmentStatus");
+        applyLegacyTicketFulfillmentDisplay(view, order);
         return "mall".equals(order.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
+    }
+
+    /**
+     * 历史导入门票本地核销状态不可靠，管理端履约状态统一提示去智游宝查询。
+     */
+    private void applyLegacyTicketFulfillmentDisplay(Map<String, Object> view, OrderRow row) {
+        if (view == null || row == null || !legacyImportedTicketOrder(row)) {
+            return;
+        }
+        view.put("legacyImported", true);
+        view.put("fulfillmentStatusDisplay", "请查询智游宝核销状态");
+    }
+
+    private boolean legacyImportedTicketOrder(OrderRow row) {
+        if (row == null || !"ticket".equalsIgnoreCase(firstText(row.businessType(), ""))) {
+            return false;
+        }
+        Map<String, Object> context = payload(row.contextPayload());
+        return "true".equalsIgnoreCase(firstText(text(context.get("legacyImported")), ""));
     }
 
     private List<Map<String, Object>> amountFields(OrderRow row) {
@@ -2562,6 +2709,7 @@ public class OrderAdminRepository {
         }
         return List.of(
                 "orderNo",
+                "entryType",
                 "businessType",
                 "channel",
                 "paymentTradeNo",
@@ -2588,6 +2736,7 @@ public class OrderAdminRepository {
         boolean orderAmountInYuan = "orders".equals(exportType);
         return switch (key) {
             case "orderNo" -> "订单号";
+            case "entryType" -> "收支类型";
             case "businessType" -> "业态";
             case "sceneType" -> "场景类型";
             case "frontendOrderStatus" -> "订单状态";
@@ -2601,7 +2750,7 @@ public class OrderAdminRepository {
             case "contactPhone" -> "联系电话";
             case "productSummary" -> "商品明细";
             case "payableAmountCent" -> orderAmountInYuan ? "应付金额(元)" : "应付金额(分)";
-            case "paidAmountCent" -> orderAmountInYuan ? "实付金额(元)" : "实付金额(分)";
+            case "paidAmountCent" -> orderAmountInYuan ? "实付金额(元)" : "实收金额(分)";
             case "discountAmountCent" -> orderAmountInYuan ? "优惠金额(元)" : "优惠金额(分)";
             case "refundAmountCent" -> orderAmountInYuan ? "退款金额(元)" : "退款金额(分)";
             case "freightAmountCent" -> orderAmountInYuan ? "运费金额(元)" : "运费金额(分)";
@@ -2821,7 +2970,21 @@ public class OrderAdminRepository {
     }
 
     private List<String> riskFlags(OrderRow row) {
+        return riskFlags(row, null);
+    }
+
+    private List<String> riskFlags(OrderRow row, OrderRiskRow activeRisk) {
         List<String> flags = new ArrayList<>();
+        if (activeRisk != null) {
+            flags.add(switch (firstText(activeRisk.riskLevel(), "medium").toLowerCase(Locale.ROOT)) {
+                case "high" -> "高风险";
+                case "low" -> "低风险";
+                default -> "中风险";
+            });
+            if (StringUtils.hasText(activeRisk.riskTitle()) && !flags.contains(activeRisk.riskTitle())) {
+                flags.add(activeRisk.riskTitle());
+            }
+        }
         if ("pendingPayment".equals(row.frontendOrderStatus())) {
             flags.add("待支付");
         }
@@ -2835,6 +2998,27 @@ public class OrderAdminRepository {
             flags.add("已退款");
         }
         return flags;
+    }
+
+    private Map<String, OrderRiskRow> activeRisksByOrderNo(List<OrderRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        List<String> orderNos = rows.stream()
+                .map(OrderRow::orderNo)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .toList();
+        if (orderNos.isEmpty()) {
+            return Map.of();
+        }
+        return orderAdminMapper.findActiveOrderRisksByOrderNos(orderNos).stream()
+                .collect(Collectors.toMap(
+                        OrderRiskRow::orderNo,
+                        row -> row,
+                        (left, right) -> left,
+                        LinkedHashMap::new
+                ));
     }
 
     private String orderRiskId(String orderNo) {
@@ -3326,6 +3510,26 @@ public class OrderAdminRepository {
             }
         }
         return List.copyOf(normalizedValues);
+    }
+
+    private List<String> normalizeOrderStatuses(String value) {
+        if (!StringUtils.hasText(value) || "all".equalsIgnoreCase(value.trim())) {
+            return null;
+        }
+        LinkedHashSet<String> normalizedValues = new LinkedHashSet<>();
+        for (String part : value.split(",")) {
+            String trimmed = part == null ? "" : part.trim();
+            if (!StringUtils.hasText(trimmed) || "all".equalsIgnoreCase(trimmed)) {
+                continue;
+            }
+            normalizedValues.add(normalizeRequired(
+                    trimmed,
+                    ORDER_STATUSES,
+                    "ADMIN_ORDER_STATUS_INVALID",
+                    "订单状态不合法"
+            ));
+        }
+        return normalizedValues.isEmpty() ? null : List.copyOf(normalizedValues);
     }
 
     private String normalizeRequired(String value, Set<String> allowed, String code, String message) {

@@ -432,6 +432,67 @@ class BffOrderAftersaleServiceTest {
     }
 
     @Test
+    void submitShouldRejectMallOrderWhenLogisticsAlreadyInTransit() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class));
+        AuthenticatedUser user = authenticatedUser();
+        OrderView mallOrder = buildOrder(
+                "MAL202607151759128619J222C",
+                "MALL",
+                "FULFILLING",
+                OffsetDateTime.parse("2026-07-15T17:59:12+08:00"),
+                Map.of(
+                        "merchantName", "Hello Kitty Park",
+                        "logisticsStatus", "inTransit",
+                        "logisticsStatusText", "发货中"
+                )
+        );
+        when(orderClient.detail("MAL202607151759128619J222C", "external-user-1"))
+                .thenReturn(ApiResponse.ok(mallOrder));
+
+        assertThatThrownBy(() -> service.submit(
+                user,
+                "MAL202607151759128619J222C",
+                new AftersaleSubmitRequest("申请退款", "不想要了", "测试", List.of())
+        ))
+                .isInstanceOf(BizException.class)
+                .satisfies(exception -> {
+                    BizException bizException = (BizException) exception;
+                    assertThat(bizException.code()).isEqualTo("BFF_ORDER_AFTERSALE_SHIPPING_CONTACT_CS");
+                    assertThat(bizException.getMessage()).isEqualTo("请联系客服申请退款");
+                });
+        verify(orderClient, never()).createRefundApplication(any(), any(), any(), any());
+    }
+
+    @Test
+    void typeShouldTipContactCustomerServiceWhenLogisticsAlreadyInTransit() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class));
+        AuthenticatedUser user = authenticatedUser();
+        OrderView mallOrder = buildOrder(
+                "MAL202607151759128619J222C",
+                "MALL",
+                "FULFILLING",
+                OffsetDateTime.parse("2026-07-15T17:59:12+08:00"),
+                Map.of(
+                        "merchantName", "Hello Kitty Park",
+                        "logisticsStatus", "inTransit",
+                        "logisticsStatusText", "发货中"
+                )
+        );
+        when(orderClient.detail("MAL202607151759128619J222C", "external-user-1"))
+                .thenReturn(ApiResponse.ok(mallOrder));
+
+        var data = service.type(user, "MAL202607151759128619J222C");
+
+        assertThat(data.tipText()).isEqualTo("请联系客服申请退款");
+        assertThat(data.types()).singleElement().satisfies(option -> {
+            assertThat(option.desc()).isEqualTo("请联系客服申请退款");
+            assertThat(option.tagText()).isEqualTo("以审核结果为准");
+        });
+    }
+
+    @Test
     void submitShouldWrapAftersaleApplicationFeignFailureAsBusinessError() {
         OrderClient orderClient = mock(OrderClient.class);
         BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class));

@@ -20,6 +20,7 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredE
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.order.OrderRefundRequest;
 import feign.FeignException;
 import feign.Request;
 import feign.Response;
@@ -101,6 +102,27 @@ class OrderAdminRepositoryTest {
         assertThat(paymentSnapshot.get("refundChannel")).isEqualTo("微信支付");
         assertThat(paymentSnapshot.get("refundStatus")).isEqualTo("processing");
         assertThat(riskFlags).contains("退款中");
+    }
+
+    @Test
+    void orderShouldPreferActiveRiskFlagsFromRiskTable() {
+        when(mapper.findOrderByIdentity("ORD-RISK")).thenReturn(orderRow(
+                "WAIT_USE",
+                "fulfilling",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of());
+        when(mapper.findActiveOrderRiskByOrderNo("ORD-1")).thenReturn(orderRiskRow("pending"));
+
+        Map<String, Object> response = repository.order("ORD-RISK");
+
+        @SuppressWarnings("unchecked")
+        List<String> riskFlags = (List<String>) response.get("riskFlags");
+        assertThat(riskFlags).contains("高风险", "高额退款风险");
     }
 
     @Test
@@ -414,9 +436,9 @@ class OrderAdminRepositoryTest {
 
     @Test
     void ordersShouldReturnSummaryForWholeFilteredResult() {
-        when(mapper.countOrders(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), isNull())).thenReturn(12L);
-        when(mapper.findOrders(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), eq(10), eq(0), isNull())).thenReturn(List.of());
-        when(mapper.orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
+        when(mapper.countOrders(eq("HKP"), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull())).thenReturn(12L);
+        when(mapper.findOrders(eq("HKP"), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), eq(10), eq(0), isNull())).thenReturn(List.of());
+        when(mapper.orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull()))
                 .thenReturn(new OrderListSummaryRow(12L, 4800L, 2L, 5L, 3L));
 
         var response = repository.orders("HKP", "ticket", null, "paid", "miniProgram", "2026-07-08 00:00", "2026-07-08 23:59", 1, 10);
@@ -429,7 +451,7 @@ class OrderAdminRepositoryTest {
         assertThat(response.summary().refundingCount()).isEqualTo(2L);
         assertThat(response.summary().riskCount()).isEqualTo(5L);
         assertThat(response.summary().fulfilledCount()).isEqualTo(3L);
-        verify(mapper).orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+        verify(mapper).orderListSummary(eq("HKP"), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull());
     }
 
     @Test
@@ -576,6 +598,60 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void manualRefundForTicketShouldCreateApplicationViaOrderService() {
+        when(mapper.findOrderByIdentity("TKT-MANUAL-1")).thenReturn(ticketOrderRow(
+                "TKT-MANUAL-1",
+                "{}",
+                "13800000000",
+                "13800000000",
+                ""
+        ));
+        when(orderClient.createRefundApplication(
+                eq("TKT-MANUAL-1"),
+                eq("member-openid-ticket-001"),
+                eq("admin-manual-refund"),
+                any(OrderRefundRequest.class)
+        )).thenReturn(ApiResponse.ok(Map.of(
+                "orderNo", "TKT-MANUAL-1",
+                "operation", "REFUND_APPLY",
+                "status", "PENDING_REVIEW",
+                "message", "退款申请已提交，等待后台审核",
+                "data", Map.of(
+                        "refundAmountCent", 10000L,
+                        "aftersale", Map.of(
+                                "recordId", "AFTERSALE_TICKET_ADMIN_001",
+                                "aftersaleStatus", "pendingReview"
+                        )
+                )
+        )));
+        when(mapper.findAftersaleByIdentity("AFTERSALE_TICKET_ADMIN_001")).thenReturn(new AftersaleRow(
+                "AFTERSALE_TICKET_ADMIN_001",
+                "TKT-MANUAL-1",
+                "ticket",
+                "refund",
+                "pendingReview",
+                "{\"requestedAmount\":10000,\"aftersaleStatus\":\"pendingReview\",\"refundSource\":\"ADMIN\"}",
+                "admin",
+                OffsetDateTime.parse("2026-07-24T13:00:00+08:00")
+        ));
+
+        Map<String, Object> response = repository.manualRefund("TKT-MANUAL-1", Map.of(
+                "amountCent", 10000,
+                "reason", "后台发起门票退单"
+        ));
+
+        assertThat(response.get("aftersaleNo")).isEqualTo("AFTERSALE_TICKET_ADMIN_001");
+        assertThat(response.get("aftersaleStatus")).isEqualTo("pendingReview");
+        verify(orderClient).createRefundApplication(
+                eq("TKT-MANUAL-1"),
+                eq("member-openid-ticket-001"),
+                eq("admin-manual-refund"),
+                any(OrderRefundRequest.class)
+        );
+        verify(mapper, never()).insertAftersale(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void auditAftersalePersistsZhiyoubaoWarningWhenPaymentRefundContinues() {
         AftersaleRow aftersale = aftersaleRow("{\"requestedAmount\":10000,\"requestedQuantity\":1}");
         when(mapper.findAftersaleByIdentity("AS-1")).thenReturn(aftersale, aftersale);
@@ -604,7 +680,7 @@ class OrderAdminRepositoryTest {
                                 "thirdpartyRefundWarning", "智游宝退票失败，支付退款已继续；请人工处理智游宝退票"
                         )
                 )));
-        when(mapper.updateAftersale(eq("AS-1"), eq("approved"), anyString(), eq(HKP_ADMIN_OPERATOR), any()))
+        when(mapper.updateAftersale(eq("AS-1"), eq("completed"), anyString(), eq(HKP_ADMIN_OPERATOR), any()))
                 .thenReturn(1);
 
         repository.auditAftersale("AS-1", Map.of(
@@ -617,12 +693,13 @@ class OrderAdminRepositoryTest {
         ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
         verify(mapper).updateAftersale(
                 eq("AS-1"),
-                eq("approved"),
+                eq("completed"),
                 payloadCaptor.capture(),
                 eq(HKP_ADMIN_OPERATOR),
                 any()
         );
         assertThat(payloadCaptor.getValue())
+                .contains("\"aftersaleStatus\":\"completed\"")
                 .contains("\"operator\":\"" + HKP_ADMIN_OPERATOR + "\"")
                 .contains("\"processor\":\"" + HKP_ADMIN_OPERATOR + "\"")
                 .contains("\"reviewedBy\":\"" + HKP_ADMIN_OPERATOR + "\"")
@@ -630,7 +707,8 @@ class OrderAdminRepositoryTest {
                 .contains("\"thirdpartyRefundStatus\":\"pendingCompensation\"")
                 .contains("智游宝退票失败，支付退款已继续")
                 .contains("智游宝退票待人工处理")
-                .contains("PFR-HKP-001");
+                .contains("PFR-HKP-001")
+                .contains("审核通过");
     }
 
     @Test
@@ -995,7 +1073,7 @@ class OrderAdminRepositoryTest {
 
     @Test
     void createReconciliationExportSupportsOrderDetailType() {
-        when(mapper.countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"), any(), any(), isNull()))
+        when(mapper.countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull()))
                 .thenReturn(12L);
 
         repository.createReconciliationExport(Map.of(
@@ -1030,12 +1108,12 @@ class OrderAdminRepositoryTest {
                 anyString(),
                 any()
         );
-        verify(mapper).countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"), any(), any(), isNull());
+        verify(mapper).countOrders(eq("HKP-ORD"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"), any(), any(), isNull());
     }
 
     @Test
     void orderDetailExportPassesProductTypeToAsyncFind() {
-        when(mapper.findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"),
+        when(mapper.findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"),
                 any(), any(), eq(50000), eq(0), eq(List.of("ticket")))).thenReturn(List.of());
         when(exportFileStorage.write(eq("order-exports"), anyString(), eq("csv"), any()))
                 .thenReturn(new StoredExport(
@@ -1065,9 +1143,9 @@ class OrderAdminRepositoryTest {
         verify(exportTaskDispatcher).dispatchAfterCommit(anyString(), taskCaptor.capture());
         taskCaptor.getValue().run();
 
-        verify(mapper).countOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"),
+        verify(mapper).countOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"),
                 any(), any(), eq(List.of("ticket")));
-        verify(mapper).findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq("paid"), eq("miniProgram"),
+        verify(mapper).findOrders(eq("HKP-ORDER"), eq("ticket"), eq("fastPass"), eq(List.of("paid")), eq("miniProgram"),
                 any(), any(), eq(50000), eq(0), eq(List.of("ticket")));
     }
 
@@ -1107,7 +1185,7 @@ class OrderAdminRepositoryTest {
             invocation.<Runnable>getArgument(1).run();
             return null;
         }).when(exportTaskDispatcher).dispatchAfterCommit(anyString(), any(Runnable.class));
-        when(mapper.findOrders(anyString(), eq("ticket"), isNull(), eq("paid"), eq("miniProgram"), any(), any(), eq(50000), eq(0), isNull()))
+        when(mapper.findOrders(anyString(), eq("ticket"), isNull(), eq(List.of("paid")), eq("miniProgram"), any(), any(), eq(50000), eq(0), isNull()))
                 .thenReturn(List.of(orderRow(
                         "PAID", "paid", "paid", "NONE", 175L, null, null,
                         "M001", "会员", "15366055126", "张三", "13800138000"

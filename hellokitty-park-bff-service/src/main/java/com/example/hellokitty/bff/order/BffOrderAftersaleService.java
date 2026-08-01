@@ -75,6 +75,18 @@ public class BffOrderAftersaleService {
 
     private static final List<String> MALL_REFUNDABLE_STATUSES = List.of("PAID", "WAIT_USE", "FULFILLING");
 
+    /**
+     * 物流已进入发货中：小程序暂未隐藏售后入口，后端统一拦截并引导联系客服。
+     */
+    private static final Set<String> MALL_SHIPPING_IN_TRANSIT_STATUSES = Set.of(
+            "INTRANSIT",
+            "IN_TRANSIT",
+            "SHIPPING",
+            "SHIPPED"
+    );
+
+    private static final String MALL_SHIPPING_CONTACT_CS_MESSAGE = "请联系客服申请退款";
+
     private final OrderClient orderClient;
     private final MemberClient memberClient;
     private final MiniProgramAuthService miniProgramAuthService;
@@ -100,13 +112,13 @@ public class BffOrderAftersaleService {
         boolean canRefund = canApplyMallRefund(order);
         return new AftersaleTypeData(
                 toOrderSummary(order),
-                canRefund
-                        ? "当前仅支持申请退款，最终退款金额和处理结果以审核结果为准。"
-                        : "当前订单已进入退款处理流程或暂不支持再次申请，退货或换货请联系商家客服协助。",
+                resolveMallAftersaleTipText(order, canRefund),
                 List.of(new AftersaleTypeOptionData(
                         "refund-request",
                         "FULFILLING".equalsIgnoreCase(firstText(order.orderStatus())) ? "申请退款" : "仅退款",
-                        "当前仅开放退款申请入口，其他售后方式请联系商家客服。",
+                        isMallShippingInTransit(order)
+                                ? MALL_SHIPPING_CONTACT_CS_MESSAGE
+                                : "当前仅开放退款申请入口，其他售后方式请联系商家客服。",
                         "预计退款 " + resolveMallAftersaleAmountText(order),
                         canRefund ? "当前支持" : "以审核结果为准"
                 ))
@@ -140,6 +152,9 @@ public class BffOrderAftersaleService {
      */
     public OrderOperationResponse submit(AuthenticatedUser user, String orderNo, AftersaleSubmitRequest request) {
         OrderView order = loadMallOrder(user, orderNo);
+        if (isMallShippingInTransit(order)) {
+            throw new BizException("BFF_ORDER_AFTERSALE_SHIPPING_CONTACT_CS", MALL_SHIPPING_CONTACT_CS_MESSAGE);
+        }
         if (!canApplyMallRefund(order)) {
             throw new BizException("BFF_ORDER_AFTERSALE_SUBMIT_NOT_ALLOWED", "当前订单暂不支持再次申请退款");
         }
@@ -408,10 +423,47 @@ public class BffOrderAftersaleService {
         if (order == null || !"MALL".equalsIgnoreCase(firstText(order.sceneType()))) {
             return false;
         }
+        if (isMallShippingInTransit(order)) {
+            return false;
+        }
         if (hasActiveAftersale(order)) {
             return false;
         }
         return MALL_REFUNDABLE_STATUSES.contains(firstText(order.orderStatus()).toUpperCase(Locale.ROOT));
+    }
+
+    private String resolveMallAftersaleTipText(OrderView order, boolean canRefund) {
+        if (isMallShippingInTransit(order)) {
+            return MALL_SHIPPING_CONTACT_CS_MESSAGE;
+        }
+        return canRefund
+                ? "当前仅支持申请退款，最终退款金额和处理结果以审核结果为准。"
+                : "当前订单已进入退款处理流程或暂不支持再次申请，退货或换货请联系商家客服协助。";
+    }
+
+    /**
+     * 判断商城订单是否已进入「发货中」物流态（含文案口径）。
+     */
+    private boolean isMallShippingInTransit(OrderView order) {
+        if (order == null || !"MALL".equalsIgnoreCase(firstText(order.sceneType()))) {
+            return false;
+        }
+        Map<String, String> context = order.context();
+        String statusText = firstText(
+                context == null ? null : context.get("logisticsStatusText"),
+                context == null ? null : context.get("deliveryStatusText"),
+                context == null ? null : context.get("shipmentStatusText"),
+                context == null ? null : context.get("trackingStatusText")
+        );
+        if (statusText.contains("发货中")) {
+            return true;
+        }
+        String logisticsStatus = firstText(
+                context == null ? null : context.get("logisticsStatus"),
+                context == null ? null : context.get("deliveryStatus"),
+                context == null ? null : context.get("shipmentStatus")
+        ).replace("-", "_").replace(" ", "").toUpperCase(Locale.ROOT);
+        return MALL_SHIPPING_IN_TRANSIT_STATUSES.contains(logisticsStatus);
     }
 
     private boolean hasActiveAftersale(OrderView order) {

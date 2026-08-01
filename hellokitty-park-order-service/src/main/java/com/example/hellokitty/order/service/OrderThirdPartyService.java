@@ -9,6 +9,7 @@ import com.example.hellokitty.order.dto.thirdparty.chuanglan.ChuanglanTicketIssu
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.order.dto.thirdparty.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoCodeImagesResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoReturnTicketRequest;
@@ -87,6 +88,12 @@ public class OrderThirdPartyService {
         return callThirdParty("zhiyoubao.queryCodeImage",
                 () -> thirdPartyOrderClient.queryZhiyoubaoCodeImage(orderCode),
                 "ORDER_ZHIYOUBAO_CODE_IMAGE_FAILED");
+    }
+
+    public ZhiyoubaoCodeImagesResponse queryZhiyoubaoCodeImages(String orderCode) {
+        return callThirdParty("zhiyoubao.queryCodeImages",
+                () -> thirdPartyOrderClient.queryZhiyoubaoCodeImages(orderCode),
+                "ORDER_ZHIYOUBAO_CODE_IMAGES_FAILED");
     }
 
     public ZhiyoubaoGatewayResponse queryZhiyoubaoOrder(String orderCode) {

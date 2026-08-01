@@ -16,7 +16,7 @@ public interface OrderAdminMapper {
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
             @Param("productType") String productType,
-            @Param("orderStatus") String orderStatus,
+            @Param("orderStatuses") List<String> orderStatuses,
             @Param("channel") String channel,
             @Param("startAt") OffsetDateTime startAt,
             @Param("endExclusive") OffsetDateTime endExclusive,
@@ -27,7 +27,7 @@ public interface OrderAdminMapper {
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
             @Param("productType") String productType,
-            @Param("orderStatus") String orderStatus,
+            @Param("orderStatuses") List<String> orderStatuses,
             @Param("channel") String channel,
             @Param("startAt") OffsetDateTime startAt,
             @Param("endExclusive") OffsetDateTime endExclusive,
@@ -40,7 +40,7 @@ public interface OrderAdminMapper {
             @Param("keyword") String keyword,
             @Param("businessType") String businessType,
             @Param("productType") String productType,
-            @Param("orderStatus") String orderStatus,
+            @Param("orderStatuses") List<String> orderStatuses,
             @Param("channel") String channel,
             @Param("startAt") OffsetDateTime startAt,
             @Param("endExclusive") OffsetDateTime endExclusive,
@@ -50,6 +50,16 @@ public interface OrderAdminMapper {
     OrderRow findOrderByIdentity(@Param("identity") String identity);
 
     List<OrderItemRow> findOrderItems(@Param("orderNo") String orderNo);
+
+    int countRefundedFulfillmentsByLine(
+            @Param("orderNo") String orderNo,
+            @Param("lineNo") String lineNo
+    );
+
+    int countOpenFulfillmentsByLine(
+            @Param("orderNo") String orderNo,
+            @Param("lineNo") String lineNo
+    );
 
     String findOrderAnnualCardIdCard(@Param("orderNo") String orderNo);
 
@@ -316,6 +326,10 @@ public interface OrderAdminMapper {
     );
 
     OrderRiskRow findOrderRiskByIdentity(@Param("identity") String identity);
+
+    OrderRiskRow findActiveOrderRiskByOrderNo(@Param("orderNo") String orderNo);
+
+    List<OrderRiskRow> findActiveOrderRisksByOrderNos(@Param("orderNos") List<String> orderNos);
 
     int upsertOrderRiskCandidates(
             @Param("businessType") String businessType,
@@ -720,7 +734,8 @@ public interface OrderAdminMapper {
             String reconciliationStatus,
             String exceptionReason,
             OffsetDateTime paidAt,
-            OffsetDateTime refundedAt
+            OffsetDateTime refundedAt,
+            String entryType
     ) {
     }
 

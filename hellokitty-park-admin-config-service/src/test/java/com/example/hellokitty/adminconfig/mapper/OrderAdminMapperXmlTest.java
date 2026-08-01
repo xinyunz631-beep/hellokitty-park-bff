@@ -66,9 +66,20 @@ class OrderAdminMapperXmlTest {
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
 
             assertThat(xml).contains("<select id=\"orderListSummary\" resultMap=\"OrderListSummaryRowMap\">");
+            assertThat(xml).contains("<sql id=\"FrontendOrderStatusExpression\">");
+            assertThat(xml).contains("<sql id=\"ActiveRefundAftersaleExistsExpression\">");
+            assertThat(xml).contains("<sql id=\"ActiveOrderRiskExistsExpression\">");
+            assertThat(xml).contains("active_refund_aftersale.aftersale_status IN ('pendingReview', 'processing', 'approved')");
+            assertThat(xml.split("ActiveRefundAftersaleExistsExpression").length - 1).isGreaterThanOrEqualTo(3);
+            assertThat(xml).contains("WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'");
             assertThat(xml).contains("summary_rows.payment_status IN ('paid', 'refunding', 'refunded')");
             assertThat(xml).contains("summary_rows.frontend_order_status = 'refunding'");
+            assertThat(xml).contains("summary_rows.has_active_risk");
             assertThat(xml).contains("summary_rows.frontend_order_status = 'fulfilled'");
+            assertThat(xml).contains("<if test=\"orderStatuses != null and orderStatuses.size() &gt; 0\">");
+            assertThat(xml).contains("collection=\"orderStatuses\"");
+            assertThat(xml).contains("<select id=\"findActiveOrderRiskByOrderNo\" resultMap=\"OrderRiskRowMap\">");
+            assertThat(xml).contains("<select id=\"findActiveOrderRisksByOrderNos\" resultMap=\"OrderRiskRowMap\">");
         }
     }
 
@@ -95,6 +106,30 @@ class OrderAdminMapperXmlTest {
             assertThat(productTypeFilter).contains("FROM park_order_fulfillment f");
             assertThat(productTypeFilter).contains("f.fulfillment_type = 'LOCAL_FAST_PASS_VOUCHER'");
             assertThat(productTypeFilter).doesNotContain("f.line_no", "item_name", "ILIKE");
+        }
+    }
+
+    @Test
+    void reconciliationQueryShouldAvoidCoalescePaidAtScanAndReuseAftersaleJoin() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            int start = xml.indexOf("<sql id=\"ReconciliationBaseCte\">");
+            int end = xml.indexOf("</sql>", start);
+            assertThat(start).isGreaterThanOrEqualTo(0);
+            assertThat(end).isGreaterThan(start);
+            String cte = xml.substring(start, end);
+            assertThat(cte).contains("WITH active_refund_aftersale AS");
+            assertThat(cte).contains("LEFT JOIN active_refund_aftersale aa ON aa.order_no = o.order_no");
+            assertThat(cte).contains("o.paid_at IS NOT NULL");
+            assertThat(cte).contains("o.paid_at IS NULL");
+            assertThat(cte).doesNotContain("COALESCE(o.paid_at, o.created_at)");
+            assertThat(cte).contains("\"refunding\".equals(paymentStatus)");
+            assertThat(cte).contains("OR payment_status IN ('refunding', 'refunded')");
+            assertThat(cte).contains("ledger AS");
+            assertThat(cte).contains("'payment' AS entry_type");
+            assertThat(cte).contains("'refund' AS entry_type");
+            assertThat(cte).contains("-refund_amount_cent AS net_amount_cent");
         }
     }
 }

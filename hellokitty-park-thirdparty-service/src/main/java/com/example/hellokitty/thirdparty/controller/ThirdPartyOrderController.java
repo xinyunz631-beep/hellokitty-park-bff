@@ -8,8 +8,10 @@ import com.example.hellokitty.thirdparty.dto.chuanglan.ChuanglanSmsSendResponse;
 import com.example.hellokitty.thirdparty.dto.chuanglan.ChuanglanTicketIssueFailedSmsRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.thirdparty.client.zhiyoubao.ZhiyoubaoGatewayClient;
+import com.example.hellokitty.thirdparty.client.zhiyoubao.ZhiyoubaoShortLinkCodeImageService;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMethodCallRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMobileApiResponse;
+import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoCodeImagesResponse;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoGatewayResponse;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketItem;
 import com.example.hellokitty.thirdparty.dto.zhiyoubao.ZhiyoubaoReturnTicketRequest;
@@ -47,12 +49,16 @@ public class ThirdPartyOrderController {
 
     private final ZhiyoubaoGatewayClient zhiyoubaoGatewayClient;
 
+    private final ZhiyoubaoShortLinkCodeImageService zhiyoubaoShortLinkCodeImageService;
+
     public ThirdPartyOrderController(ChuanglanSmsClient chuanglanSmsClient,
                                      ShendaMobileApiClient shendaMobileApiClient,
-                                     ZhiyoubaoGatewayClient zhiyoubaoGatewayClient) {
+                                     ZhiyoubaoGatewayClient zhiyoubaoGatewayClient,
+                                     ZhiyoubaoShortLinkCodeImageService zhiyoubaoShortLinkCodeImageService) {
         this.chuanglanSmsClient = chuanglanSmsClient;
         this.shendaMobileApiClient = shendaMobileApiClient;
         this.zhiyoubaoGatewayClient = zhiyoubaoGatewayClient;
+        this.zhiyoubaoShortLinkCodeImageService = zhiyoubaoShortLinkCodeImageService;
     }
 
     /**
@@ -156,6 +162,21 @@ public class ThirdPartyOrderController {
             @PathVariable("orderCode") String orderCode
     ) {
         return callVendor("zhiyoubao.queryCodeImage", () -> zhiyoubaoGatewayClient.queryCodeImage(orderCode));
+    }
+
+    /**
+     * 解析智游宝短链/长链展示页，返回订单下全部入园二维码图片。
+     */
+    @GetMapping("/zhiyoubao/orders/{orderCode}/code-images")
+    @Operation(
+            summary = "查询智游宝全部入园二维码图片",
+            description = "按主订单号查询短链/长链展示页并解析全部入园码图片，供订单详情一码多图展示。"
+    )
+    public ApiResponse<ZhiyoubaoCodeImagesResponse> queryZhiyoubaoCodeImages(
+            @PathVariable("orderCode") String orderCode
+    ) {
+        return callVendor("zhiyoubao.queryCodeImages",
+                () -> zhiyoubaoShortLinkCodeImageService.queryCodeImages(orderCode));
     }
 
     /**
