@@ -125,15 +125,40 @@ class KimiChatClientTest {
     void readParseMapsQueryIntentFields() throws Exception {
         KimiChatClient client = new KimiChatClient(new KimiApiProperties());
         String parseJson = "{\"supported\":true,\"intent\":\"QUERY\",\"summary\":null,\"reason\":null,"
-                + "\"queryTargetName\":\"夜公园票\",\"queryDate\":\"2026-07-31\",\"operations\":[]}";
+                + "\"queryTargetName\":\"夜公园票\",\"queryDate\":\"2026-07-31\",\"queryKind\":\"SOLD_OUT\","
+                + "\"queryStartDate\":\"2026-10-01\",\"queryEndDate\":\"2026-10-07\",\"operations\":[]}";
         String responseBody = "{\"choices\":[{\"message\":{\"content\":"
                 + new ObjectMapper().writeValueAsString(parseJson) + "}}]}";
 
         KimiPriceChangeParse parse = client.readParse(responseBody);
 
         assertThat(parse.queryIntent()).isTrue();
+        assertThat(parse.soldOutQuery()).isTrue();
         assertThat(parse.queryTargetName()).isEqualTo("夜公园票");
         assertThat(parse.queryDate()).isEqualTo("2026-07-31");
+        assertThat(parse.queryStartDate()).isEqualTo("2026-10-01");
+        assertThat(parse.queryEndDate()).isEqualTo("2026-10-07");
         assertThat(parse.safeOperations()).isEmpty();
+    }
+
+    @Test
+    void readParseMapsActionOperationFields() throws Exception {
+        KimiChatClient client = new KimiChatClient(new KimiApiProperties());
+        String parseJson = "{\"supported\":true,\"intent\":\"PRICE_CHANGE\",\"summary\":\"大床房十一停售\",\"reason\":null,"
+                + "\"queryTargetName\":null,\"queryDate\":null,\"operations\":[{\"domain\":\"HOTEL\",\"action\":\"SET_SALE_STATUS\","
+                + "\"targetName\":\"大床房\",\"roomTypeName\":\"大床房\",\"startDate\":\"2026-10-01\",\"endDate\":\"2026-10-07\","
+                + "\"saleStatus\":\"OFF_SALE\",\"stockQuantity\":null,\"minLos\":2,\"maxLos\":5,"
+                + "\"copyFromStartDate\":null,\"copyFromEndDate\":null}]}";
+        String responseBody = "{\"choices\":[{\"message\":{\"content\":"
+                + new ObjectMapper().writeValueAsString(parseJson) + "}}]}";
+
+        KimiPriceChangeParse parse = client.readParse(responseBody);
+
+        assertThat(parse.safeOperations()).hasSize(1);
+        KimiPriceChangeParse.KimiPriceChangeOperation operation = parse.safeOperations().get(0);
+        assertThat(operation.action()).isEqualTo("SET_SALE_STATUS");
+        assertThat(operation.saleStatus()).isEqualTo("OFF_SALE");
+        assertThat(operation.minLos()).isEqualTo(2);
+        assertThat(operation.maxLos()).isEqualTo(5);
     }
 }

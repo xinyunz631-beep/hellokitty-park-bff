@@ -42,10 +42,14 @@ public final class AiConfigRecords {
     }
 
     public record DraftItemView(
-            String domain,
-            String targetLabel,
+            String action,
+            String actionLabel,
+            String currentText,
+            String valueText,
             Long currentPriceCent,
             Long priceCent,
+            String domain,
+            String targetLabel,
             Map<String, Object> detail
     ) {
     }
