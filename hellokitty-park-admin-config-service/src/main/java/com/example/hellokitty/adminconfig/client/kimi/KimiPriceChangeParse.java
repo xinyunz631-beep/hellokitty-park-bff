@@ -16,6 +16,9 @@ public record KimiPriceChangeParse(
         String intent,
         String queryTargetName,
         String queryDate,
+        String queryKind,
+        String queryStartDate,
+        String queryEndDate,
         List<KimiPriceChangeOperation> operations
 ) {
 
@@ -26,6 +29,18 @@ public record KimiPriceChangeParse(
             List<KimiPriceChangeOperation> operations
     ) {
         this(supported, summary, reason, null, null, null, operations);
+    }
+
+    public KimiPriceChangeParse(
+            Boolean supported,
+            String summary,
+            String reason,
+            String intent,
+            String queryTargetName,
+            String queryDate,
+            List<KimiPriceChangeOperation> operations
+    ) {
+        this(supported, summary, reason, intent, queryTargetName, queryDate, null, null, null, operations);
     }
 
     public List<KimiPriceChangeOperation> safeOperations() {
@@ -40,11 +55,19 @@ public record KimiPriceChangeParse(
     }
 
     /**
-     * 单条调价操作，金额为元。
+     * 售罄问答意图，缺省按 GENERAL 处理。
+     */
+    public boolean soldOutQuery() {
+        return "SOLD_OUT".equalsIgnoreCase(queryKind);
+    }
+
+    /**
+     * 单条配置操作，金额为元；action 缺省为 SET_PRICE。
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record KimiPriceChangeOperation(
             String domain,
+            String action,
             String targetName,
             String productName,
             String skuName,
@@ -54,7 +77,33 @@ public record KimiPriceChangeParse(
             String startDate,
             String endDate,
             List<Integer> weekdays,
-            BigDecimal priceYuan
+            BigDecimal priceYuan,
+            Integer stockQuantity,
+            Integer safetyStockQuantity,
+            String saleStatus,
+            Integer minLos,
+            Integer maxLos,
+            BigDecimal freightYuan,
+            Integer maxQuantityPerOrder,
+            String copyFromStartDate,
+            String copyFromEndDate
     ) {
+
+        public KimiPriceChangeOperation(
+                String domain,
+                String targetName,
+                String productName,
+                String skuName,
+                String hotelName,
+                String roomTypeName,
+                String ratePlanName,
+                String startDate,
+                String endDate,
+                List<Integer> weekdays,
+                BigDecimal priceYuan
+        ) {
+            this(domain, null, targetName, productName, skuName, hotelName, roomTypeName, ratePlanName,
+                    startDate, endDate, weekdays, priceYuan, null, null, null, null, null, null, null, null, null);
+        }
     }
 }

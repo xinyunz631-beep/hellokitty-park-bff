@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.service;
 import com.example.hellokitty.adminconfig.client.kimi.KimiChatClient;
 import com.example.hellokitty.adminconfig.client.kimi.KimiPriceChangeParse;
 import com.example.hellokitty.adminconfig.dto.ai.AiConfigRecords;
+import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryBatchUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelProfileView;
 import com.example.hellokitty.adminconfig.dto.hotel.HotelRoomView;
@@ -11,6 +12,7 @@ import com.example.hellokitty.adminconfig.dto.mall.MallAdminRecords;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
 import com.example.hellokitty.adminconfig.repository.AdminAiConfigDraftRepository;
 import com.example.hellokitty.adminconfig.repository.HotelAdminRepository;
@@ -611,7 +613,7 @@ class AdminAiConfigServiceTest {
                 "endDate", "2026-10-03"
         );
         when(draftRepository.findRequired("draft-hkp-2")).thenReturn(draftView("draft-hkp-2", "DRAFT", List.of(
-                new AiConfigRecords.DraftItemView("TICKET", "成人票 2026-10-01~2026-10-03", 9900L, 12800L, detail)
+                new AiConfigRecords.DraftItemView("SET_PRICE", "调整售价", null, null, 9900L, 12800L, "TICKET", "成人票 2026-10-01~2026-10-03", detail)
         )));
         when(ticketAdminService.updateInventoryBatch(any()))
                 .thenReturn(new TicketInventoryBatchUpdateResponse(3, 0, List.of()));
@@ -644,7 +646,7 @@ class AdminAiConfigServiceTest {
                 "skuId", "SKU-HKP-CUP-01"
         );
         when(draftRepository.findRequired("draft-hkp-3")).thenReturn(draftView("draft-hkp-3", "DRAFT", List.of(
-                new AiConfigRecords.DraftItemView("MALL", "保温杯/标准规格", 2990L, 3990L, detail)
+                new AiConfigRecords.DraftItemView("SET_PRICE", "调整售价", null, null, 2990L, 3990L, "MALL", "保温杯/标准规格", detail)
         )));
         when(mallAdminService.product("SPU-HKP-CUP")).thenReturn(mallProduct());
         when(mallAdminService.updateProduct(anyString(), any()))
@@ -666,7 +668,7 @@ class AdminAiConfigServiceTest {
                 "skuId", "SKU-HKP-CUP-01"
         );
         when(draftRepository.findRequired("draft-hkp-4")).thenReturn(draftView("draft-hkp-4", "DRAFT", List.of(
-                new AiConfigRecords.DraftItemView("MALL", "保温杯/红色", 2990L, 3990L, detail)
+                new AiConfigRecords.DraftItemView("SET_PRICE", "调整售价", null, null, 2990L, 3990L, "MALL", "保温杯/红色", detail)
         )));
         when(mallAdminService.product("SPU-HKP-CUP")).thenReturn(mallProduct());
         when(mallAdminService.updateProduct(anyString(), any())).thenReturn(mallProduct());
@@ -692,6 +694,316 @@ class AdminAiConfigServiceTest {
         assertThat(request.maxPrice()).isEqualTo(3990L);
         assertThat(request.operator()).isEqualTo("ACC_HKP_AI_UAT/hkp_ai_admin");
         assertThat(response.status()).isEqualTo("APPLIED");
+    }
+
+    @Test
+    void ticketSetMarketPriceDraftAndApplyUpdatesSkuRule() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(new KimiPriceChangeParse(true, "夜公园票划线价改成200", null, List.of(
+                        actionOperation("TICKET", "SET_MARKET_PRICE", "夜公园票", null,
+                                null, null, "200", null, null, null, null, null, null, null, null, null)
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(nightParkTicketProduct("10734"))));
+        stubCreateDraftEcho();
+
+        AiConfigRecords.CreateDraftResult result = service.createDraft(
+                new AiConfigRecords.CreateDraftRequest("夜公园票划线价改成200", null, null), user());
+
+        assertThat(result).isInstanceOf(AiConfigRecords.DraftView.class);
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.action()).isEqualTo("SET_MARKET_PRICE");
+        assertThat(item.actionLabel()).isEqualTo("调整划线价");
+        assertThat(item.valueText()).isEqualTo("200 元");
+        assertThat(item.priceCent()).isEqualTo(20000L);
+
+        when(draftRepository.findRequired("draft-hkp-mkt")).thenReturn(draftView("draft-hkp-mkt", "DRAFT", List.of(item)));
+        when(ticketAdminService.product("10734")).thenReturn(nightParkTicketProduct("10734"));
+        when(ticketAdminService.updateProduct(anyString(), any())).thenReturn(null);
+
+        AiConfigRecords.ApplyDraftResponse apply = service.applyDraft("draft-hkp-mkt", user());
+
+        ArgumentCaptor<TicketProductUpsertRequest> upsertCaptor = ArgumentCaptor.forClass(TicketProductUpsertRequest.class);
+        verify(ticketAdminService).updateProduct(eq("10734"), upsertCaptor.capture());
+        TicketProductView.SkuRule savedSku = upsertCaptor.getValue().skuRules().get(0);
+        assertThat(savedSku.marketPrice()).isEqualTo(20000L);
+        assertThat(savedSku.basePrice()).isEqualTo(15100L);
+        assertThat(savedSku.maxQuantity()).isEqualTo(4);
+        assertThat(upsertCaptor.getValue().operator()).isEqualTo("ACC_HKP_AI_UAT/hkp_ai_admin");
+        assertThat(apply.status()).isEqualTo("APPLIED");
+        verify(ticketAdminService, never()).updateInventoryBatch(any());
+    }
+
+    @Test
+    void ticketSetStockDraftAndApplyUpdatesPerDayStock() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(new KimiPriceChangeParse(true, "夜公园票10月1日到2日库存改成500", null, List.of(
+                        actionOperation("TICKET", "SET_STOCK", "夜公园票", null,
+                                "2026-10-01", "2026-10-02", null, 500, 20, null, null, null, null, null, null, null)
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(nightParkTicketProduct("10734"))));
+        when(ticketAdminRepository.findInventoryDays(
+                eq("10734"), eq("sku_hkp_standard"), eq("2026-10-01"), eq("2026-10-02"),
+                isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("夜公园票10月1日到2日库存改成500", null, null), user());
+
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.action()).isEqualTo("SET_STOCK");
+        assertThat(item.actionLabel()).isEqualTo("调整库存");
+        assertThat(item.valueText()).isEqualTo("库存 500，安全库存 20");
+        assertThat(item.currentText()).isEqualTo("库存 100");
+        assertThat(item.priceCent()).isNull();
+
+        when(draftRepository.findRequired("draft-hkp-stock")).thenReturn(draftView("draft-hkp-stock", "DRAFT", List.of(item)));
+        when(ticketAdminService.updateInventoryBatch(any()))
+                .thenReturn(new TicketInventoryBatchUpdateResponse(2, 0, List.of()));
+
+        service.applyDraft("draft-hkp-stock", user());
+
+        ArgumentCaptor<TicketInventoryBatchUpdateRequest> batchCaptor =
+                ArgumentCaptor.forClass(TicketInventoryBatchUpdateRequest.class);
+        verify(ticketAdminService).updateInventoryBatch(batchCaptor.capture());
+        assertThat(batchCaptor.getValue().safeItems()).hasSize(2);
+        assertThat(batchCaptor.getValue().safeItems()).allSatisfy(batchItem -> {
+            assertThat(batchItem.totalStock()).isEqualTo(500);
+            assertThat(batchItem.safetyStock()).isEqualTo(20);
+            assertThat(batchItem.price()).isNull();
+        });
+    }
+
+    @Test
+    void hotelSetSaleStatusDraftAndApplyStopsSell() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(new KimiPriceChangeParse(true, "大床房10月1日到7日停售", null, List.of(
+                        actionOperation("HOTEL", "SET_SALE_STATUS", "大床房", "大床房",
+                                "2026-10-01", "2026-10-07", null, null, null, "OFF_SALE", null, null, null, null, null, null)
+                )));
+        when(hotelAdminRepository.findProfiles(isNull(), isNull(), eq(1), eq(100)))
+                .thenReturn(new PageResult<>(1, List.of(hotelProfile())));
+        when(hotelAdminRepository.findRooms(isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(hotelRoom())));
+        when(hotelAdminRepository.findInventoryDays(
+                eq("HTL-HKP-001"), eq("RT-HKP-KING"), eq("RP-HKP-STD"),
+                eq("2026-10-01"), eq("2026-10-07"), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(hotelInventoryDay(59900L))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("大床房10月1日到7日停售", null, null), user());
+
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.action()).isEqualTo("SET_SALE_STATUS");
+        assertThat(item.actionLabel()).isEqualTo("停售");
+        assertThat(item.valueText()).isEqualTo("停售");
+        assertThat(item.currentText()).isEqualTo("在售");
+        assertThat(item.priceCent()).isNull();
+
+        when(draftRepository.findRequired("draft-hkp-stop")).thenReturn(draftView("draft-hkp-stop", "DRAFT", List.of(item)));
+        service.applyDraft("draft-hkp-stop", user());
+
+        ArgumentCaptor<HotelInventoryBatchUpdateRequest> batchCaptor =
+                ArgumentCaptor.forClass(HotelInventoryBatchUpdateRequest.class);
+        verify(hotelAdminService).updateInventoryBatch(batchCaptor.capture());
+        assertThat(batchCaptor.getValue().stopSell()).isTrue();
+        assertThat(batchCaptor.getValue().priceMode()).isEqualTo("keep");
+        assertThat(batchCaptor.getValue().operator()).isEqualTo("ACC_HKP_AI_UAT/hkp_ai_admin");
+    }
+
+    @Test
+    void hotelSetRulesDraftAndApplyUpdatesLos() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(new KimiPriceChangeParse(true, "大床房十一最少连住2晚最多5晚", null, List.of(
+                        actionOperation("HOTEL", "SET_HOTEL_RULES", "大床房", "大床房",
+                                "2026-10-01", "2026-10-07", null, null, null, null, 2, 5, null, null, null, null)
+                )));
+        when(hotelAdminRepository.findProfiles(isNull(), isNull(), eq(1), eq(100)))
+                .thenReturn(new PageResult<>(1, List.of(hotelProfile())));
+        when(hotelAdminRepository.findRooms(isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(hotelRoom())));
+        when(hotelAdminRepository.findInventoryDays(
+                eq("HTL-HKP-001"), eq("RT-HKP-KING"), eq("RP-HKP-STD"),
+                eq("2026-10-01"), eq("2026-10-07"), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(hotelInventoryDay(59900L))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("大床房十一最少连住2晚最多5晚", null, null), user());
+
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.action()).isEqualTo("SET_HOTEL_RULES");
+        assertThat(item.actionLabel()).isEqualTo("设置连住限制");
+        assertThat(item.valueText()).isEqualTo("最少连住 2 晚，最多连住 5 晚");
+
+        when(draftRepository.findRequired("draft-hkp-los")).thenReturn(draftView("draft-hkp-los", "DRAFT", List.of(item)));
+        service.applyDraft("draft-hkp-los", user());
+
+        ArgumentCaptor<HotelInventoryBatchUpdateRequest> batchCaptor =
+                ArgumentCaptor.forClass(HotelInventoryBatchUpdateRequest.class);
+        verify(hotelAdminService).updateInventoryBatch(batchCaptor.capture());
+        assertThat(batchCaptor.getValue().minLos()).isEqualTo(2);
+        assertThat(batchCaptor.getValue().maxLos()).isEqualTo(5);
+        assertThat(batchCaptor.getValue().stopSell()).isNull();
+    }
+
+    @Test
+    void mallSetFreightDraftAndApplyUpdatesInventory() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(new KimiPriceChangeParse(true, "保温杯运费改成8块", null, List.of(
+                        actionOperation("MALL", "SET_FREIGHT", "保温杯", null,
+                                null, null, null, null, null, null, null, null, "8", null, null, null)
+                )));
+        when(mallAdminRepository.findProducts(
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)
+        )).thenReturn(new PageResult<>(1, List.of(mallProduct(List.of(mallSku("SKU-HKP-CUP-01", "红色", 2990L))))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("保温杯运费改成8块", null, null), user());
+
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.action()).isEqualTo("SET_FREIGHT");
+        assertThat(item.actionLabel()).isEqualTo("调整运费");
+        assertThat(item.valueText()).isEqualTo("运费 8 元");
+        assertThat(item.detail()).containsEntry("freightCent", 800L);
+
+        when(draftRepository.findRequired("draft-hkp-freight")).thenReturn(draftView("draft-hkp-freight", "DRAFT", List.of(item)));
+        service.applyDraft("draft-hkp-freight", user());
+
+        ArgumentCaptor<MallAdminRecords.InventoryUpdateRequest> inventoryCaptor =
+                ArgumentCaptor.forClass(MallAdminRecords.InventoryUpdateRequest.class);
+        verify(mallAdminService).updateInventory(eq("SPU-HKP-CUP_SKU-HKP-CUP-01"), inventoryCaptor.capture());
+        assertThat(inventoryCaptor.getValue().freightAmount()).isEqualTo(800L);
+        assertThat(inventoryCaptor.getValue().operator()).isEqualTo("ACC_HKP_AI_UAT/hkp_ai_admin");
+    }
+
+    @Test
+    void ticketPurchaseLimitDraftAndApplyUpdatesMaxQuantity() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(new KimiPriceChangeParse(true, "夜公园票每人限购2张", null, List.of(
+                        actionOperation("TICKET", "SET_PURCHASE_LIMIT", "夜公园票", null,
+                                null, null, null, null, null, null, null, null, null, 2, null, null)
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(nightParkTicketProduct("10734"))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("夜公园票每人限购2张", null, null), user());
+
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.action()).isEqualTo("SET_PURCHASE_LIMIT");
+        assertThat(item.actionLabel()).isEqualTo("调整限购");
+        assertThat(item.valueText()).isEqualTo("每人限 2 张");
+        assertThat(item.currentText()).isEqualTo("每人限 4 张");
+
+        when(draftRepository.findRequired("draft-hkp-limit")).thenReturn(draftView("draft-hkp-limit", "DRAFT", List.of(item)));
+        when(ticketAdminService.product("10734")).thenReturn(nightParkTicketProduct("10734"));
+        when(ticketAdminService.updateProduct(anyString(), any())).thenReturn(null);
+
+        service.applyDraft("draft-hkp-limit", user());
+
+        ArgumentCaptor<TicketProductUpsertRequest> upsertCaptor = ArgumentCaptor.forClass(TicketProductUpsertRequest.class);
+        verify(ticketAdminService).updateProduct(eq("10734"), upsertCaptor.capture());
+        TicketProductView.SkuRule savedSku = upsertCaptor.getValue().skuRules().get(0);
+        assertThat(savedSku.maxQuantity()).isEqualTo(2);
+        assertThat(savedSku.minQuantity()).isEqualTo(1);
+        assertThat(savedSku.basePrice()).isEqualTo(15100L);
+    }
+
+    @Test
+    void ticketCopyPriceDraftAndApplyCopiesSourceDayPrice() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(new KimiPriceChangeParse(true, "把10月1日的价格复制到10月2日到3日", null, List.of(
+                        actionOperation("TICKET", "COPY_PRICE", "夜公园票", null,
+                                "2026-10-02", "2026-10-03", null, null, null, null, null, null, null, null,
+                                "2026-10-01", "2026-10-01")
+                )));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(nightParkTicketProduct("10734"))));
+        when(ticketAdminRepository.findInventoryDays(
+                eq("10734"), eq("sku_hkp_standard"), eq("2026-10-02"), eq("2026-10-03"),
+                isNull(), isNull(), eq(1), eq(1)
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
+        when(ticketAdminRepository.findInventoryDays(
+                eq("10734"), eq("sku_hkp_standard"), eq("2026-10-01"), eq("2026-10-01"),
+                isNull(), isNull(), anyInt(), anyInt()
+        )).thenReturn(new PageResult<>(1, List.of(ticketInventoryDay(18000L))));
+        stubCreateDraftEcho();
+
+        service.createDraft(new AiConfigRecords.CreateDraftRequest("把10月1日的价格复制到10月2日到3日", null, null), user());
+
+        ArgumentCaptor<List<AiConfigRecords.DraftItemView>> captor = ArgumentCaptor.forClass(List.class);
+        verify(draftRepository).createDraft(anyString(), anyString(), anyString(), captor.capture(), anyString());
+        AiConfigRecords.DraftItemView item = captor.getValue().get(0);
+        assertThat(item.action()).isEqualTo("COPY_PRICE");
+        assertThat(item.actionLabel()).isEqualTo("复制价格");
+        assertThat(item.valueText()).isEqualTo("复制 2026-10-01 的价格");
+        assertThat(item.currentText()).isEqualTo("源 2026-10-01 售价 180 元");
+        assertThat(item.detail().get("dailyPrices")).isEqualTo(Map.of(
+                "2026-10-02", 18000L,
+                "2026-10-03", 18000L
+        ));
+
+        when(draftRepository.findRequired("draft-hkp-copy")).thenReturn(draftView("draft-hkp-copy", "DRAFT", List.of(item)));
+        when(ticketAdminService.updateInventoryBatch(any()))
+                .thenReturn(new TicketInventoryBatchUpdateResponse(2, 0, List.of()));
+
+        service.applyDraft("draft-hkp-copy", user());
+
+        ArgumentCaptor<TicketInventoryBatchUpdateRequest> batchCaptor =
+                ArgumentCaptor.forClass(TicketInventoryBatchUpdateRequest.class);
+        verify(ticketAdminService).updateInventoryBatch(batchCaptor.capture());
+        assertThat(batchCaptor.getValue().safeItems()).hasSize(2);
+        assertThat(batchCaptor.getValue().safeItems())
+                .extracting(TicketInventoryBatchUpdateRequest.Item::date)
+                .containsExactlyInAnyOrder("2026-10-02", "2026-10-03");
+        assertThat(batchCaptor.getValue().safeItems())
+                .allSatisfy(batchItem -> assertThat(batchItem.price()).isEqualTo(18000L));
+    }
+
+    @Test
+    void createDraftAnswersSoldOutQuery() {
+        when(kimiChatClient.extractPriceChanges(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(new KimiPriceChangeParse(true, null, null, "QUERY", "夜公园票", null,
+                        "SOLD_OUT", "2026-10-01", "2026-10-07", List.of()));
+        when(ticketAdminRepository.findProducts(isNull(), isNull(), isNull(), isNull(), eq(1), eq(200)))
+                .thenReturn(new PageResult<>(1, List.of(nightParkTicketProduct("10822"))));
+        List<TicketInventoryDayView> days = List.of(
+                ticketInventoryDay("2026-10-01", 18000L, 12),
+                ticketInventoryDay("2026-10-02", 18000L, 20),
+                ticketInventoryDay("2026-10-03", 18000L, 0),
+                ticketInventoryDay("2026-10-04", 18000L, 0),
+                ticketInventoryDay("2026-10-05", 18000L, 30),
+                ticketInventoryDay("2026-10-06", 18000L, 15),
+                ticketInventoryDay("2026-10-07", 18000L, 40)
+        );
+        when(ticketAdminRepository.findInventoryDays(
+                anyString(), anyString(), eq("2026-10-01"), eq("2026-10-07"), isNull(), isNull(), anyInt(), anyInt()
+        )).thenReturn(new PageResult<>(7, days));
+
+        AiConfigRecords.CreateDraftResult result = service.createDraft(
+                new AiConfigRecords.CreateDraftRequest("十一哪天夜公园票卖完了", null, null), user());
+
+        assertThat(result).isInstanceOf(AiConfigRecords.AnswerResult.class);
+        AiConfigRecords.AnswerResult answer = (AiConfigRecords.AnswerResult) result;
+        assertThat(answer.answer())
+                .contains("夜公园票(编码10822)/标准票 2026-10-01~2026-10-07 期间")
+                .contains("10-03、10-04 已售罄")
+                .contains("最低余量 12 张");
+        verify(draftRepository, never()).createDraft(anyString(), anyString(), anyString(), any(), anyString());
     }
 
     private void stubCreateDraftEcho() {
@@ -722,6 +1034,49 @@ class AdminAiConfigServiceTest {
                 null,
                 null,
                 null
+        );
+    }
+
+    private KimiPriceChangeParse.KimiPriceChangeOperation actionOperation(
+            String domain,
+            String action,
+            String targetName,
+            String roomTypeName,
+            String startDate,
+            String endDate,
+            String priceYuan,
+            Integer stockQuantity,
+            Integer safetyStockQuantity,
+            String saleStatus,
+            Integer minLos,
+            Integer maxLos,
+            String freightYuan,
+            Integer maxQuantityPerOrder,
+            String copyFromStartDate,
+            String copyFromEndDate
+    ) {
+        return new KimiPriceChangeParse.KimiPriceChangeOperation(
+                domain,
+                action,
+                targetName,
+                null,
+                null,
+                null,
+                roomTypeName,
+                null,
+                startDate,
+                endDate,
+                null,
+                priceYuan == null ? null : new BigDecimal(priceYuan),
+                stockQuantity,
+                safetyStockQuantity,
+                saleStatus,
+                minLos,
+                maxLos,
+                freightYuan == null ? null : new BigDecimal(freightYuan),
+                maxQuantityPerOrder,
+                copyFromStartDate,
+                copyFromEndDate
         );
     }
 
@@ -867,20 +1222,24 @@ class AdminAiConfigServiceTest {
     }
 
     private TicketInventoryDayView ticketInventoryDay(long price) {
+        return ticketInventoryDay("2026-10-01", price, 100);
+    }
+
+    private TicketInventoryDayView ticketInventoryDay(String date, long price, int availableStock) {
         return new TicketInventoryDayView(
                 "inv-1",
                 "HKP-T-001",
                 "sku_hkp_adult",
-                "2026-10-01",
+                date,
                 price,
                 100,
                 0,
                 0,
-                100,
+                availableStock,
                 0,
                 "published",
                 null,
-                "onSale",
+                availableStock <= 0 ? "soldOut" : "onSale",
                 null,
                 "system",
                 null
