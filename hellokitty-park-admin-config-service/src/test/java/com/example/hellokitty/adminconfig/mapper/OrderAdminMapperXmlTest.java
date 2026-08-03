@@ -19,6 +19,8 @@ class OrderAdminMapperXmlTest {
             assertThat(xml).contains("<sql id=\"AftersaleRowsCte\">");
             assertThat(xml).contains("FROM park_order_refund r");
             assertThat(xml).contains("CONCAT('REFUND_', r.refund_no)");
+            assertThat(xml).contains("同单已有售后申请时，不再用退款流水合成第二行");
+            assertThat(xml).contains("order_created_at");
             assertThat(xml).contains("<sql id=\"LogisticsRowsCte\">");
             assertThat(xml).contains("f.fulfillment_type = 'MALL_DELIVERY'");
             assertThat(xml).contains("<insert id=\"insertLogistics\">");

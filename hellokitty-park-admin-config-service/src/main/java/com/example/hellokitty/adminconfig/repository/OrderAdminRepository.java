@@ -2168,8 +2168,15 @@ public class OrderAdminRepository {
         view.putIfAbsent("approvedAmount", 0);
         view.putIfAbsent("evidenceCount", 0);
         view.putIfAbsent("processor", row.operator());
-        view.putIfAbsent("appliedAt", formatTime(row.updatedAt()));
-        view.put("updatedAt", formatTime(row.updatedAt()));
+        String appliedAt = formatTime(row.createdAt() != null ? row.createdAt() : row.updatedAt());
+        String updatedAt = formatTime(row.updatedAt());
+        view.put("appliedAt", appliedAt);
+        view.put("updatedAt", updatedAt);
+        if (row.orderCreatedAt() != null) {
+            view.put("orderCreatedAt", formatTime(row.orderCreatedAt()));
+        } else {
+            view.putIfAbsent("orderCreatedAt", "");
+        }
         view.putIfAbsent("progress", List.of());
         normalizeAftersaleOperatorDisplays(view);
         AdminDisplayLabels.addDisplayFields(view, "businessType", "aftersaleType", "aftersaleStatus");
