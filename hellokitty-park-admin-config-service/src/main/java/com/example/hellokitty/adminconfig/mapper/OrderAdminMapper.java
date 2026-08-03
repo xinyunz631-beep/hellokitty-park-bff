@@ -546,7 +546,9 @@ public interface OrderAdminMapper {
             String aftersaleStatus,
             String payload,
             String operator,
-            OffsetDateTime updatedAt
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            OffsetDateTime orderCreatedAt
     ) {
     }
 

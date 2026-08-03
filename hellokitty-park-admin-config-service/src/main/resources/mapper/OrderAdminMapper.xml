@@ -82,7 +82,9 @@
             <arg column="aftersale_status" javaType="java.lang.String"/>
             <arg column="payload" javaType="java.lang.String"/>
             <arg column="operator" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="order_created_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
     </resultMap>
 
@@ -845,18 +847,20 @@
 
     <sql id="AftersaleRowsCte">
         WITH rows AS (
-            SELECT record_id,
-                   order_no,
-                   business_type,
-                   aftersale_type,
-                   aftersale_status,
-                   payload,
-                   operator_name AS operator,
-                   created_at,
-                   updated_at,
+            SELECT a.record_id,
+                   a.order_no,
+                   a.business_type,
+                   a.aftersale_type,
+                   a.aftersale_status,
+                   a.payload,
+                   a.operator_name AS operator,
+                   a.created_at,
+                   a.updated_at,
+                   o.created_at AS order_created_at,
                    0 AS source_rank
-              FROM admin_order_aftersale
-             WHERE deleted = FALSE
+              FROM admin_order_aftersale a
+              LEFT JOIN park_order o ON o.order_no = a.order_no AND o.deleted = FALSE
+             WHERE a.deleted = FALSE
             UNION ALL
             SELECT CONCAT('REFUND_', r.refund_no) AS record_id,
                    r.order_no,
@@ -907,6 +911,7 @@
                        END,
                        'processor', 'order-service',
                        'appliedAt', to_char(r.requested_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
+                       'orderCreatedAt', to_char(o.created_at AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI'),
                        'progress', jsonb_build_array(
                            jsonb_build_object(
                                'action', '提交退款申请',
@@ -929,6 +934,7 @@
                    'order-service' AS operator,
                    r.requested_at AS created_at,
                    r.updated_at,
+                   o.created_at AS order_created_at,
                    1 AS source_rank
               FROM park_order_refund r
               JOIN park_order o ON o.order_no = r.order_no AND o.deleted = FALSE
@@ -939,16 +945,11 @@
                    WHERE i.order_no = r.order_no
               ) item_summary ON TRUE
              WHERE NOT EXISTS (
+                   -- 同单已有售后申请时，不再用退款流水合成第二行，避免售后金额看起来像退了两次。
                    SELECT 1
                      FROM admin_order_aftersale a
                     WHERE a.deleted = FALSE
                       AND a.order_no = r.order_no
-                      AND (
-                          a.record_id = CONCAT('REFUND_', r.refund_no)
-                          OR a.payload-&gt;&gt;'refundNo' = r.refund_no
-                          OR a.payload-&gt;&gt;'backendRefundNo' = r.refund_no
-                          OR a.payload-&gt;&gt;'orderRefundNo' = r.refund_no
-                      )
              )
         )
     </sql>
@@ -993,7 +994,9 @@
                aftersale_status,
                payload::text AS payload,
                operator AS operator,
-               updated_at
+               created_at,
+               updated_at,
+               order_created_at
           FROM rows
         <include refid="AftersaleRowsFilters"/>
          ORDER BY updated_at DESC, source_rank ASC, record_id DESC
@@ -1001,17 +1004,20 @@
     </select>
 
     <select id="findAftersaleByIdentity" resultMap="AftersaleRowMap">
-        SELECT record_id,
-               order_no,
-               business_type,
-               aftersale_type,
-               aftersale_status,
-               payload::text AS payload,
-               operator_name AS operator,
-               updated_at
-          FROM admin_order_aftersale
-         WHERE deleted = FALSE
-           AND (record_id = #{identity} OR id::text = #{identity})
+        SELECT a.record_id,
+               a.order_no,
+               a.business_type,
+               a.aftersale_type,
+               a.aftersale_status,
+               a.payload::text AS payload,
+               a.operator_name AS operator,
+               a.created_at,
+               a.updated_at,
+               o.created_at AS order_created_at
+          FROM admin_order_aftersale a
+          LEFT JOIN park_order o ON o.order_no = a.order_no AND o.deleted = FALSE
+         WHERE a.deleted = FALSE
+           AND (a.record_id = #{identity} OR a.id::text = #{identity})
          LIMIT 1
     </select>
 

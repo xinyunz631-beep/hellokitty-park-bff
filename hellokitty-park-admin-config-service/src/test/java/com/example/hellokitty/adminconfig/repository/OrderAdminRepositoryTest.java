@@ -632,7 +632,9 @@ class OrderAdminRepositoryTest {
                 "pendingReview",
                 "{\"requestedAmount\":10000,\"aftersaleStatus\":\"pendingReview\",\"refundSource\":\"ADMIN\"}",
                 "admin",
-                OffsetDateTime.parse("2026-07-24T13:00:00+08:00")
+                OffsetDateTime.parse("2026-07-24T12:00:00+08:00"),
+                OffsetDateTime.parse("2026-07-24T13:00:00+08:00"),
+                OffsetDateTime.parse("2026-07-24T11:00:00+08:00")
         ));
 
         Map<String, Object> response = repository.manualRefund("TKT-MANUAL-1", Map.of(
@@ -726,7 +728,9 @@ class OrderAdminRepositoryTest {
                         "{\"processor\":\"zhiyoubao-callback\",\"reviewedBy\":\"zhiyoubao-callback\","
                                 + "\"progress\":[{\"action\":\"审核通过\",\"operator\":\"zhiyoubao-callback\"}]}",
                         "zhiyoubao-callback",
-                        updatedAt
+                        updatedAt.minusHours(1),
+                        updatedAt,
+                        updatedAt.minusDays(1)
                 )));
 
         Map<String, Object> aftersale = repository
@@ -1684,6 +1688,7 @@ class OrderAdminRepositoryTest {
     }
 
     private AftersaleRow aftersaleRow(String payload) {
+        OffsetDateTime now = OffsetDateTime.now();
         return new AftersaleRow(
                 "AS-1",
                 "ORD-1",
@@ -1692,7 +1697,9 @@ class OrderAdminRepositoryTest {
                 "pendingReview",
                 payload,
                 "客服运营",
-                OffsetDateTime.now()
+                now.minusHours(1),
+                now,
+                now.minusDays(1)
         );
     }
 
