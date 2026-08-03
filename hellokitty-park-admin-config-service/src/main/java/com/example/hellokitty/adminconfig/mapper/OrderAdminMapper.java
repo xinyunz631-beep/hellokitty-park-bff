@@ -548,7 +548,9 @@ public interface OrderAdminMapper {
             String operator,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt,
-            OffsetDateTime orderCreatedAt
+            OffsetDateTime orderCreatedAt,
+            String contactName,
+            String contactPhone
     ) {
     }
 

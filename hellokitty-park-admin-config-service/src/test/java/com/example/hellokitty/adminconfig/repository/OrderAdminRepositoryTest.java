@@ -634,7 +634,9 @@ class OrderAdminRepositoryTest {
                 "admin",
                 OffsetDateTime.parse("2026-07-24T12:00:00+08:00"),
                 OffsetDateTime.parse("2026-07-24T13:00:00+08:00"),
-                OffsetDateTime.parse("2026-07-24T11:00:00+08:00")
+                OffsetDateTime.parse("2026-07-24T11:00:00+08:00"),
+                "测试会员",
+                "13800000000"
         ));
 
         Map<String, Object> response = repository.manualRefund("TKT-MANUAL-1", Map.of(
@@ -730,7 +732,9 @@ class OrderAdminRepositoryTest {
                         "zhiyoubao-callback",
                         updatedAt.minusHours(1),
                         updatedAt,
-                        updatedAt.minusDays(1)
+                        updatedAt.minusDays(1),
+                        "测试会员",
+                        "13800000000"
                 )));
 
         Map<String, Object> aftersale = repository
@@ -1699,7 +1703,9 @@ class OrderAdminRepositoryTest {
                 "客服运营",
                 now.minusHours(1),
                 now,
-                now.minusDays(1)
+                now.minusDays(1),
+                "测试会员",
+                "13800000000"
         );
     }
 
