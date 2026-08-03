@@ -6366,7 +6366,7 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
-    void zhiyoubaoReturnCallbackShouldRefundLocalFastPassWhenZybFulfillmentAlreadyRefunded() {
+    void zhiyoubaoReturnCallbackShouldOnlyRefundTicketWhenMixedWithLocalFastPass() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
@@ -6490,10 +6490,10 @@ class UnifiedOrderServiceTest {
                 .thenReturn(List.of(fastPassInstance));
         when(lifecycleMapper.sumSuccessfulRefundAmountCent("TKT202607301017408729J222Q")).thenReturn(0L);
         when(lifecycleMapper.updateAftersaleApplication(
-                eq("AFTERSALE_20260730101805_8f2d4baa"),
-                eq("completed"),
                 any(String.class),
-                eq("zhiyoubao-callback"),
+                any(String.class),
+                any(String.class),
+                any(String.class),
                 any(OffsetDateTime.class)
         )).thenReturn(1);
         when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
@@ -6520,29 +6520,39 @@ class UnifiedOrderServiceTest {
                 )
         );
 
-        assertThat(response.status()).isEqualTo("REFUNDED");
-        assertThat(response.message()).isEqualTo("智游宝退票回调已自动审核并退款");
+        assertThat(response.status()).isEqualTo("PART_REFUNDED");
+        assertThat(response.message()).contains("部分退款");
+        assertThat(response.data()).containsEntry("aftersaleStatus", "pendingReview");
         verify(payClient).refund(argThat(request ->
-                Long.valueOf(37000L).equals(request.get("amountCent"))
+                Long.valueOf(29000L).equals(request.get("amountCent"))
         ));
-        verify(lifecycleMapper).updateFulfillmentFromCallback(
+        verify(lifecycleMapper, never()).updateFulfillmentFromCallback(
                 eq("FF-FP-1"),
                 eq("REFUNDED"),
                 any(),
                 any(String.class),
                 eq(null)
         );
-        verify(lifecycleMapper).updateTicketInstanceRefunded(
+        verify(lifecycleMapper, never()).updateTicketInstanceRefunded(
                 eq("TK202607301017474899J222J"),
                 eq("order-service"),
                 any(OffsetDateTime.class)
         );
         verify(lifecycleMapper).updateAftersaleApplication(
                 eq("AFTERSALE_20260730101805_8f2d4baa"),
-                eq("completed"),
-                any(String.class),
+                eq("pendingReview"),
+                argThat(payload -> payload.contains("\"ticketRefundAmountCent\":29000")
+                        && payload.contains("本地快速通待另行退款")),
                 eq("zhiyoubao-callback"),
                 any(OffsetDateTime.class)
+        );
+        verify(lifecycleMapper).updateStatus(
+                eq("TKT202607301017408729J222Q"),
+                any(),
+                eq("PART_REFUNDED"),
+                eq("REFUNDED"),
+                eq("PART_REFUNDED"),
+                eq(null)
         );
     }
 

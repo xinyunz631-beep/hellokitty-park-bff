@@ -969,7 +969,7 @@ public class UnifiedOrderService {
         if (shouldBlockAnnualCardRefund(operatorType) && containsAnnualCardRefundBlockedItem(row, items)) {
             throw new BizException("ORDER_ANNUAL_CARD_REFUND_NOT_SUPPORTED", "年卡类订单暂不支持在线退款，请联系客服");
         }
-        Map<String, Integer> refundLineQty = validateAndNormalizeRefundItems(row, items, request);
+        Map<String, Integer> refundLineQty = validateAndNormalizeRefundItems(row, items, request, false);
         long amountCent = refundApplicationAmount(row, request, null, items);
         long refundableAmount = Math.max(row.payableAmountCent() - Math.max(alreadyRefundedAmountCent(row), 0L), 0L);
         if (amountCent <= 0 || amountCent > refundableAmount) {
@@ -1235,7 +1235,12 @@ public class UnifiedOrderService {
             linkedTicketOrder = lifecycleMapper.findLinkedChildOrderForUpdate(row.orderNo(), "TICKET");
             ensureHotelPackageChildRefundable(linkedTicketOrder);
         }
-        Map<String, Integer> refundLineQty = validateAndNormalizeRefundItems(row, items, request);
+        Map<String, Integer> refundLineQty = validateAndNormalizeRefundItems(
+                row,
+                items,
+                request,
+                OrderRefundSource.ZHIYOUBAO.code().equalsIgnoreCase(operatorType)
+        );
         long refundableAmount = Math.max(row.payableAmountCent() - Math.max(alreadyRefundedAmountCent(row), 0L), 0L);
         long refundAmount = request.refundAmountCent() == null || request.refundAmountCent() == 0
                 ? (refundLineQty.isEmpty() ? refundableAmount : calculateRefundAmountByItems(items, refundLineQty))
@@ -1953,12 +1958,10 @@ public class UnifiedOrderService {
                 effectiveReturnNum
         );
         String voucherCode = firstNonBlank(ticketCode, request.voucherCode(), fulfillment.voucherCode());
-        // 智游宝履约已 REFUNDED 时：核销类回调仍忽略；退票回调若本地尚未完成资金退款，继续走自动退款收口
-        // （混合单含本地快速通时，主动查询常先把 ZYB 履约标成 REFUNDED，真实退票回调若被误判为部分退会直接忽略，导致快速通与资金漏退）。
+        // 智游宝履约已 REFUNDED 时：核销类回调仍忽略；退票回调若门票资金尚未退到账，只补退门票（不含本地快速通）。
         if (zhiyoubaoRefundedTerminal(row, fulfillment)) {
             if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                     && !isZhiyoubaoActiveQuery(callbackFields)) {
-                // 资金未退：继续自动退款；资金已退：走幂等已处理，避免重复发起支付退款。
                 return autoApproveAndRefundZhiyoubaoReturn(
                         row,
                         callbackFields,
@@ -2531,27 +2534,15 @@ public class UnifiedOrderService {
             List<String> lineNos,
             Map<String, Object> callbackData
     ) {
-        if (isRefundingOrRefunded(row)) {
-            // 已在退款中时补一次支付终态同步，避免微信已 SUCCESS 但订单长期卡在 REFUNDING。
-            if (shouldSyncProcessingRefund(row)) {
-                OrderLifecycleMapper.OrderRow synced = syncProcessingRefundStatus(row);
-                if (synced != null && isOrderRefundMoneySettled(synced)) {
-                    return new OrderOperationResponse(
-                            synced.orderNo(),
-                            "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
-                            synced.orderStatus(),
-                            "智游宝退票回调已处理，退款状态已同步",
-                            jsonPayload(
-                                    "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
-                                    "refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName(),
-                                    "alreadyProcessed", true,
-                                    "refundStatusSynced", true,
-                                    "callback", callbackData
-                            ),
-                            OffsetDateTime.now(DEFAULT_ZONE)
-                    );
-                }
+        // REFUNDING 补同步；已整单退完才幂等返回。PART_REFUNDED 且仍有可退金额时允许继续退后续智游宝行。
+        if (shouldSyncProcessingRefund(row)) {
+            OrderLifecycleMapper.OrderRow synced = syncProcessingRefundStatus(row);
+            if (synced != null) {
+                row = synced;
             }
+        }
+        if (remainingRefundableAmountCent(row) <= 0
+                || "REFUNDED".equalsIgnoreCase(firstNonBlank(row.orderStatus()))) {
             return new OrderOperationResponse(
                     row.orderNo(),
                     "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
@@ -2566,25 +2557,52 @@ public class UnifiedOrderService {
                     OffsetDateTime.now(DEFAULT_ZONE)
             );
         }
+        if ("REFUNDING".equalsIgnoreCase(firstNonBlank(row.orderStatus()))
+                && "PROCESSING".equalsIgnoreCase(firstNonBlank(row.refundStatus()))) {
+            return new OrderOperationResponse(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
+                    row.orderStatus(),
+                    "智游宝退票回调已处理，退款处理中",
+                    jsonPayload(
+                            "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
+                            "refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName(),
+                            "alreadyProcessed", true,
+                            "callback", callbackData
+                    ),
+                    OffsetDateTime.now(DEFAULT_ZONE)
+            );
+        }
 
         OrderLifecycleMapper.AftersaleApplicationRow application =
                 lifecycleMapper.findLatestRefundApplication(row.orderNo());
         List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
-        long refundAmount = zhiyoubaoReturnRefundAmount(row, application, returnNum, totalNum);
-        List<String> resolvedLineNos = lineNos == null ? List.of() : new ArrayList<>(lineNos.stream()
+        List<String> resolvedLineNos = lineNos == null ? List.of() : lineNos.stream()
                 .filter(StringUtils::hasText)
                 .distinct()
-                .toList());
-        resolvedLineNos = expandZhiyoubaoRefundLineNosWithLocalFastPass(items, resolvedLineNos, refundAmount, row);
-        if (!resolvedLineNos.isEmpty() && refundAmount < remainingRefundableAmountCent(row)
-                && containsLocalFastPassLine(items, resolvedLineNos)) {
-            // 智游宝行已退且带本地快速通时，按剩余可退金额整单收口，避免只退门票金额留下快速通。
-            refundAmount = remainingRefundableAmountCent(row);
-        }
-        // 主动查询可能已把智游宝履约标成 REFUNDED；退款行只保留仍开放履约，避免“无可退数量”。
-        resolvedLineNos = resolvedLineNos.stream()
-                .filter(lineNo -> openFulfillmentCount(row.orderNo(), lineNo) > 0)
+                .filter(lineNo -> {
+                    OrderLifecycleMapper.OrderItemRow item = findOrderItemByLineNo(items, lineNo);
+                    // 智游宝回调只退智游宝门票行，绝不带上本地快速通。
+                    return item != null && !isLocalFastPassItem(item);
+                })
                 .toList();
+        long refundAmount = zhiyoubaoReturnRefundAmount(row, application, items, resolvedLineNos, returnNum, totalNum);
+        if (refundAmount <= 0L) {
+            return new OrderOperationResponse(
+                    row.orderNo(),
+                    "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
+                    row.orderStatus(),
+                    "智游宝退票回调已处理",
+                    jsonPayload(
+                            "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
+                            "refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName(),
+                            "alreadyProcessed", true,
+                            "skipped", "NO_REFUNDABLE_TICKET_AMOUNT",
+                            "callback", callbackData
+                    ),
+                    OffsetDateTime.now(DEFAULT_ZONE)
+            );
+        }
         String refundNo = zhiyoubaoCallbackRefundNo(row, callbackFields);
         Map<String, Object> thirdpartyPayload = new LinkedHashMap<>(callbackData);
         thirdpartyPayload.put("vendor", "ZHIYOUBAO");
@@ -2602,27 +2620,34 @@ public class UnifiedOrderService {
                 refundNo,
                 thirdpartyPayload
         );
-        String aftersaleNo = approveZhiyoubaoAftersale(
+        ZhiyoubaoAftersaleResult aftersaleResult = approveZhiyoubaoAftersale(
                 row,
                 application,
+                items,
                 refundAmount,
                 returnNum,
                 callbackFields,
                 refundResponse
         );
         log.info("order.zhiyoubao.return.auto-refund.success orderNo={} aftersaleNo={} refundNo={} status={}",
-                row.orderNo(), aftersaleNo, refundNo, refundResponse.status());
+                row.orderNo(), aftersaleResult.recordId(), refundNo, refundResponse.status());
 
+        String message;
+        if ("REFUNDED".equals(refundResponse.status())) {
+            message = "智游宝退票回调已自动审核并退款";
+        } else if ("PART_REFUNDED".equals(refundResponse.status())) {
+            message = "智游宝退票回调已自动退门票，订单部分退款（本地快速通需另行退款）";
+        } else {
+            message = "智游宝退票回调已自动审核，退款处理中";
+        }
         return new OrderOperationResponse(
                 row.orderNo(),
                 "ZHIYOUBAO_ORDER_STATUS_CALLBACK",
                 refundResponse.status(),
-                "REFUNDED".equals(refundResponse.status())
-                        ? "智游宝退票回调已自动审核并退款"
-                        : "智游宝退票回调已自动审核，退款处理中",
+                message,
                 jsonPayload(
-                        "aftersaleNo", aftersaleNo,
-                        "aftersaleStatus", "completed",
+                        "aftersaleNo", aftersaleResult.recordId(),
+                        "aftersaleStatus", aftersaleResult.aftersaleStatus(),
                         "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
                         "refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName(),
                         "callback", callbackData,
@@ -2632,26 +2657,66 @@ public class UnifiedOrderService {
         );
     }
 
+    /**
+     * 智游宝退票只按门票行退款。混合单含本地快速通时，不能用售后整单申请金额或订单应付全额去退。
+     */
     private long zhiyoubaoReturnRefundAmount(
             OrderLifecycleMapper.OrderRow row,
             OrderLifecycleMapper.AftersaleApplicationRow application,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            List<String> lineNos,
             int returnNum,
             int totalNum
     ) {
+        long remaining = remainingRefundableAmountCent(row);
+        if (remaining <= 0L) {
+            return 0L;
+        }
+        if (lineNos != null && !lineNos.isEmpty()) {
+            Map<String, Integer> lineQty = new LinkedHashMap<>();
+            for (String lineNo : lineNos) {
+                OrderLifecycleMapper.OrderItemRow item = findOrderItemByLineNo(items, lineNo);
+                if (item == null || isLocalFastPassItem(item)) {
+                    continue;
+                }
+                lineQty.put(lineNo, Math.max(item.quantity(), 1));
+            }
+            long lineAmount = calculateRefundAmountByItems(items, lineQty);
+            return Math.min(Math.max(lineAmount, 0L), remaining);
+        }
+        boolean hasLocalFastPass = items != null && items.stream().anyMatch(this::isLocalFastPassItem);
+        if (hasLocalFastPass) {
+            Map<String, Integer> ticketQty = new LinkedHashMap<>();
+            for (OrderLifecycleMapper.OrderItemRow item : items) {
+                if (item == null || isLocalFastPassItem(item) || !StringUtils.hasText(item.lineNo())) {
+                    continue;
+                }
+                ticketQty.put(item.lineNo(), Math.max(item.quantity(), 1));
+            }
+            long ticketAmount = calculateRefundAmountByItems(items, ticketQty);
+            if (returnNum > 0 && totalNum > 0 && returnNum < totalNum && ticketAmount > 0) {
+                long proportionalTicket = BigDecimal.valueOf(ticketAmount)
+                        .multiply(BigDecimal.valueOf(returnNum))
+                        .divide(BigDecimal.valueOf(totalNum), 0, RoundingMode.DOWN)
+                        .longValue();
+                return Math.min(Math.max(proportionalTicket, 1L), remaining);
+            }
+            return Math.min(Math.max(ticketAmount, 0L), remaining);
+        }
         if (returnNum > 0 && totalNum > 0 && returnNum < totalNum) {
             long proportionalAmount = BigDecimal.valueOf(row.payableAmountCent())
                     .multiply(BigDecimal.valueOf(returnNum))
                     .divide(BigDecimal.valueOf(totalNum), 0, RoundingMode.DOWN)
                     .longValue();
-            return Math.max(proportionalAmount, 1L);
+            return Math.min(Math.max(proportionalAmount, 1L), remaining);
         }
         Long requestedAmount = application == null
                 ? null
                 : longValue(payloadMapOf(application.payload()).get("requestedAmount"));
         if (requestedAmount != null && requestedAmount > 0) {
-            return Math.min(requestedAmount, row.payableAmountCent());
+            return Math.min(requestedAmount, remaining);
         }
-        return row.payableAmountCent();
+        return remaining;
     }
 
     private String zhiyoubaoCallbackRefundNo(
@@ -2669,9 +2734,10 @@ public class UnifiedOrderService {
         return "RFZ" + normalized;
     }
 
-    private String approveZhiyoubaoAftersale(
+    private ZhiyoubaoAftersaleResult approveZhiyoubaoAftersale(
             OrderLifecycleMapper.OrderRow row,
             OrderLifecycleMapper.AftersaleApplicationRow application,
+            List<OrderLifecycleMapper.OrderItemRow> items,
             long refundAmount,
             int returnNum,
             Map<String, String> callbackFields,
@@ -2682,17 +2748,28 @@ public class UnifiedOrderService {
         Map<String, Object> payload = application == null
                 ? new LinkedHashMap<>()
                 : payloadMapOf(application.payload());
+        Long requestedRaw = longValue(payload.get("requestedAmount"));
+        long requestedAmount = requestedRaw == null ? refundAmount : Math.max(requestedRaw, 0L);
+        boolean hasOpenLocalFastPass = hasOpenLocalFastPassFulfillment(row.orderNo(), items);
+        boolean partialTicketOnly = hasOpenLocalFastPass
+                && (List.of("PART_REFUNDED", "REFUNDING").contains(firstNonBlank(refundResponse.status()))
+                || (requestedAmount > 0 && refundAmount < requestedAmount));
+        // 混合单仅退门票时：售后仍挂着快速通，保持待审，等快速通退完再完结。
+        String aftersaleStatus = partialTicketOnly ? "pendingReview" : "completed";
         payload.put("recordId", recordId);
         payload.put("aftersaleNo", recordId);
         payload.put("orderNo", row.orderNo());
         payload.put("businessType", businessType(row.sceneType()));
         payload.put("aftersaleType", "refund");
-        payload.put("aftersaleStatus", "completed");
-        payload.putIfAbsent("requestedAmount", refundAmount);
+        payload.put("aftersaleStatus", aftersaleStatus);
+        payload.putIfAbsent("requestedAmount", requestedAmount > 0 ? requestedAmount : refundAmount);
         payload.put("approvedAmount", refundAmount);
+        payload.put("ticketRefundAmountCent", refundAmount);
         payload.put("approvedQuantity", Math.max(returnNum, 1));
         payload.putIfAbsent("reason", "智游宝退票回调");
-        payload.put("remark", "智游宝退票回调自动审核通过并完结");
+        payload.put("remark", partialTicketOnly
+                ? "智游宝退票回调已退门票，本地快速通待另行退款"
+                : "智游宝退票回调自动审核通过并完结");
         payload.put("refundMethod", "zhiyoubao");
         payload.put("operator", "zhiyoubao-callback");
         payload.put("processor", "zhiyoubao-callback");
@@ -2715,7 +2792,7 @@ public class UnifiedOrderService {
                     row.orderNo(),
                     businessType(row.sceneType()),
                     "refund",
-                    "completed",
+                    aftersaleStatus,
                     toJson(payload),
                     "zhiyoubao-callback",
                     now
@@ -2723,7 +2800,7 @@ public class UnifiedOrderService {
         } else {
             int affected = lifecycleMapper.updateAftersaleApplication(
                     recordId,
-                    "completed",
+                    aftersaleStatus,
                     toJson(payload),
                     "zhiyoubao-callback",
                     now
@@ -2734,14 +2811,14 @@ public class UnifiedOrderService {
         }
         lifecycleMapper.insertStatusEvent(
                 row.orderNo(),
-                "REFUND_APPLICATION_AUTO_APPROVED",
+                partialTicketOnly ? "REFUND_APPLICATION_TICKET_PARTIAL_APPROVED" : "REFUND_APPLICATION_AUTO_APPROVED",
                 row.orderStatus(),
                 refundResponse.status(),
                 "THIRDPARTY",
                 "zhiyoubao",
                 toJson(jsonPayload(
                         "recordId", recordId,
-                        "aftersaleStatus", "completed",
+                        "aftersaleStatus", aftersaleStatus,
                         "refundAmountCent", refundAmount,
                         "eventName", OrderRefundSource.ZHIYOUBAO.displayName(),
                         "refundSource", OrderRefundSource.ZHIYOUBAO.code(),
@@ -2750,7 +2827,28 @@ public class UnifiedOrderService {
                         "refundNo", backendRefundNo
                 ))
         );
-        return recordId;
+        return new ZhiyoubaoAftersaleResult(recordId, aftersaleStatus);
+    }
+
+    private boolean hasOpenLocalFastPassFulfillment(
+            String orderNo,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        if (!StringUtils.hasText(orderNo) || items == null || items.stream().noneMatch(this::isLocalFastPassItem)) {
+            return false;
+        }
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
+                orderNo,
+                "TICKET",
+                null
+        );
+        if (fulfillments == null || fulfillments.isEmpty()) {
+            return items.stream().anyMatch(this::isLocalFastPassItem);
+        }
+        return fulfillments.stream().anyMatch(fulfillment ->
+                isLocalFastPassFulfillment(fulfillment)
+                        && !"REFUNDED".equalsIgnoreCase(firstNonBlank(fulfillment.fulfillmentStatus()))
+                        && !isFailedTicketFulfillment(fulfillment));
     }
 
     private StatusTransition aggregateZhiyoubaoUsageTransition(
@@ -2846,7 +2944,7 @@ public class UnifiedOrderService {
 
     /**
      * 智游宝回调 totalNum 有时会把本地快速通算进去，导致 returnNum&lt;totalNum 被当成部分退。
-     * 若订单含本地快速通且本次退票已覆盖全部仍未退的智游宝履约，按整单退票计数处理。
+     * 混合单下只把“智游宝履约是否退完”校正为满退计数，用于履约状态流转；资金仍只按门票行退。
      */
     private int[] effectiveZhiyoubaoReturnCounts(
             OrderLifecycleMapper.OrderRow row,
@@ -2865,17 +2963,17 @@ public class UnifiedOrderService {
                 "TICKET",
                 "ZHIYOUBAO"
         );
+        int zybTotal = zybFulfillments == null ? 0 : (int) zybFulfillments.stream()
+                .filter(fulfillment -> fulfillment != null && !isFailedTicketFulfillment(fulfillment))
+                .count();
         int openZyb = zybFulfillments == null ? 0 : (int) zybFulfillments.stream()
                 .filter(fulfillment -> fulfillment != null && !isFailedTicketFulfillment(fulfillment))
                 .filter(fulfillment -> !"REFUNDED".equalsIgnoreCase(firstNonBlank(fulfillment.fulfillmentStatus())))
                 .count();
-        int alreadyRefundedZyb = zybFulfillments == null ? 0 : (int) zybFulfillments.stream()
-                .filter(fulfillment -> fulfillment != null
-                        && "REFUNDED".equalsIgnoreCase(firstNonBlank(fulfillment.fulfillmentStatus())))
-                .count();
-        // openZyb==0 表示主动查询已把智游宝履约标退，仍应按整单收口快速通与资金。
-        if (openZyb == 0 || returnNum >= openZyb || returnNum + alreadyRefundedZyb >= Math.max(zybFulfillments.size(), 1)) {
-            return new int[]{Math.max(totalNum, returnNum), Math.max(totalNum, returnNum)};
+        int alreadyRefundedZyb = Math.max(zybTotal - openZyb, 0);
+        if (zybTotal > 0
+                && (openZyb == 0 || returnNum >= openZyb || returnNum + alreadyRefundedZyb >= zybTotal)) {
+            return new int[]{zybTotal, zybTotal};
         }
         return new int[]{returnNum, totalNum};
     }
@@ -2885,72 +2983,6 @@ public class UnifiedOrderService {
             return 0L;
         }
         return Math.max(row.payableAmountCent() - Math.max(alreadyRefundedAmountCent(row), 0L), 0L);
-    }
-
-    private List<String> expandZhiyoubaoRefundLineNosWithLocalFastPass(
-            List<OrderLifecycleMapper.OrderItemRow> items,
-            List<String> lineNos,
-            long refundAmount,
-            OrderLifecycleMapper.OrderRow row
-    ) {
-        LinkedHashSet<String> resolved = new LinkedHashSet<>();
-        if (lineNos != null) {
-            lineNos.stream().filter(StringUtils::hasText).forEach(resolved::add);
-        }
-        if (items == null || items.isEmpty() || row == null) {
-            return List.copyOf(resolved);
-        }
-        boolean hasLocalFastPass = items.stream().anyMatch(this::isLocalFastPassItem);
-        if (!hasLocalFastPass) {
-            return List.copyOf(resolved);
-        }
-        boolean fullAmount = refundAmount >= remainingRefundableAmountCent(row);
-        boolean coversAllZyb = items.stream()
-                .filter(item -> !isLocalFastPassItem(item))
-                .allMatch(item -> resolved.contains(item.lineNo())
-                        || openFulfillmentCount(row.orderNo(), item.lineNo()) <= 0);
-        if (!fullAmount && !coversAllZyb && !resolved.isEmpty()) {
-            return List.copyOf(resolved);
-        }
-        for (OrderLifecycleMapper.OrderItemRow item : items) {
-            if (item != null && isLocalFastPassItem(item) && StringUtils.hasText(item.lineNo())) {
-                resolved.add(item.lineNo());
-            }
-        }
-        return List.copyOf(resolved);
-    }
-
-    private boolean containsLocalFastPassLine(
-            List<OrderLifecycleMapper.OrderItemRow> items,
-            List<String> lineNos
-    ) {
-        if (items == null || lineNos == null || lineNos.isEmpty()) {
-            return false;
-        }
-        Set<String> selected = new LinkedHashSet<>(lineNos);
-        return items.stream()
-                .anyMatch(item -> item != null
-                        && selected.contains(item.lineNo())
-                        && isLocalFastPassItem(item));
-    }
-
-    private int openFulfillmentCount(String orderNo, String lineNo) {
-        if (!StringUtils.hasText(orderNo) || !StringUtils.hasText(lineNo)) {
-            return 0;
-        }
-        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
-                orderNo,
-                "TICKET",
-                null
-        );
-        if (fulfillments == null || fulfillments.isEmpty()) {
-            return 0;
-        }
-        return (int) fulfillments.stream()
-                .filter(fulfillment -> lineNo.equals(fulfillment.lineNo()))
-                .filter(fulfillment -> !isFailedTicketFulfillment(fulfillment))
-                .filter(fulfillment -> !"REFUNDED".equalsIgnoreCase(firstNonBlank(fulfillment.fulfillmentStatus())))
-                .count();
     }
 
     private boolean zhiyoubaoUsageRegression(
@@ -9247,7 +9279,8 @@ public class UnifiedOrderService {
     private Map<String, Integer> validateAndNormalizeRefundItems(
             OrderLifecycleMapper.OrderRow row,
             List<OrderLifecycleMapper.OrderItemRow> items,
-            OrderRefundRequest request
+            OrderRefundRequest request,
+            boolean allowAlreadyRefundedZhiyoubaoLines
     ) {
         Map<String, Integer> requested = refundLineQuantities(request, null);
         if (requested.isEmpty()) {
@@ -9262,6 +9295,17 @@ public class UnifiedOrderService {
                 throw new BizException("ORDER_REFUND_ITEM_INVALID", "退款商品行或数量不合法");
             }
             int refundable = refundableByLine.getOrDefault(lineNo, 0);
+            OrderLifecycleMapper.OrderItemRow item = findOrderItemByLineNo(items, lineNo);
+            if (refundable <= 0
+                    && allowAlreadyRefundedZhiyoubaoLines
+                    && item != null
+                    && !isLocalFastPassItem(item)
+                    && hasRefundedZhiyoubaoFulfillment(row.orderNo(), lineNo)) {
+                // 主动查询已先把智游宝履约标退时，仍允许按门票行补退资金。
+                int catchUpQty = quantity == Integer.MAX_VALUE ? Math.max(item.quantity(), 1) : quantity;
+                normalized.put(lineNo, Math.min(catchUpQty, Math.max(item.quantity(), 1)));
+                continue;
+            }
             if (refundable <= 0) {
                 throw new BizException("ORDER_REFUND_ITEM_INVALID", "商品行 " + lineNo + " 无可退数量");
             }
@@ -9274,6 +9318,20 @@ public class UnifiedOrderService {
             normalized.put(lineNo, quantity);
         }
         return normalized;
+    }
+
+    private boolean hasRefundedZhiyoubaoFulfillment(String orderNo, String lineNo) {
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
+                orderNo,
+                "TICKET",
+                "ZHIYOUBAO"
+        );
+        if (fulfillments == null || fulfillments.isEmpty()) {
+            return false;
+        }
+        return fulfillments.stream().anyMatch(fulfillment ->
+                lineNo.equals(fulfillment.lineNo())
+                        && "REFUNDED".equalsIgnoreCase(firstNonBlank(fulfillment.fulfillmentStatus())));
     }
 
     private Map<String, Integer> refundLineQuantities(
@@ -9792,6 +9850,12 @@ public class UnifiedOrderService {
             String orderFulfillmentStatus,
             String refundStatus,
             OffsetDateTime canceledAt
+    ) {
+    }
+
+    private record ZhiyoubaoAftersaleResult(
+            String recordId,
+            String aftersaleStatus
     ) {
     }
 }
