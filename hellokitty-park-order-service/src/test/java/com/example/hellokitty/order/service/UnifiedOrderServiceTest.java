@@ -6366,6 +6366,187 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void zhiyoubaoReturnCallbackShouldRefundLocalFastPassWhenZybFulfillmentAlreadyRefunded() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                promotionClient,
+                payClient,
+                mock(OrderThirdPartyService.class)
+        );
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 7, 31, 9, 14, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT202607301017408729J222Q",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                37000L,
+                0L,
+                0L,
+                0L,
+                37000L,
+                "quote-1",
+                "",
+                "[]",
+                "PAY202607301017406185f77546fc",
+                "REFUNDED",
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+        OrderLifecycleMapper.FulfillmentRow zybFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-1",
+                "TKT202607301017408729J222Q",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "REFUNDED",
+                "ZHIYOUBAO",
+                "TKT202607301017408729J222Q",
+                "TKT202607301017408729J222Q-1",
+                "{\"source\":\"ZHIYOUBAO\",\"fields\":{\"status\":\"RETREAT_SUCCESS\",\"returnNum\":\"1\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow fastPassFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-FP-1",
+                "TKT202607301017408729J222Q",
+                "2",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "LOCAL",
+                null,
+                "TK202607301017474899J222J",
+                "{\"source\":\"LOCAL_FAST_PASS\",\"fields\":{\"usedNum\":\"0\",\"totalNum\":\"1\"}}",
+                null
+        );
+        OrderLifecycleMapper.OrderItemRow ticketItem = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "PROD-TICKET",
+                "TICKET",
+                "当日成人票",
+                "ticket",
+                "brand",
+                29000L,
+                1,
+                29000L,
+                "{\"visitDate\":\"2026-07-30\"}"
+        );
+        OrderLifecycleMapper.OrderItemRow fastPassItem = new OrderLifecycleMapper.OrderItemRow(
+                "2",
+                "PROD-FP",
+                "TICKET",
+                "欢乐漂流天使速享卡",
+                "fastPass",
+                "brand",
+                8000L,
+                1,
+                8000L,
+                "{\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\",\"productType\":\"fastPass\",\"categorySection\":\"fastPass\"}"
+        );
+        OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
+                "AFTERSALE_20260730101805_8f2d4baa",
+                "pendingReview",
+                "{\"requestedAmount\":37000,\"aftersaleStatus\":\"pendingReview\",\"refundSource\":\"MINI_PROGRAM\"}",
+                updatedAt,
+                updatedAt
+        );
+        OrderLifecycleMapper.TicketInstanceRow fastPassInstance = new OrderLifecycleMapper.TicketInstanceRow(
+                "TK202607301017474899J222J",
+                "TKT202607301017408729J222Q",
+                "欢乐漂流天使速享卡",
+                "unused",
+                1,
+                1,
+                0,
+                "none"
+        );
+
+        when(lifecycleMapper.findTicketFulfillmentForCallback(
+                "TKT202607301017408729J222Q", null, "TKT202607301017408729J222Q-1"))
+                .thenReturn(zybFulfillment);
+        when(lifecycleMapper.findOrderForUpdate("TKT202607301017408729J222Q")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202607301017408729J222Q"))
+                .thenReturn(List.of(ticketItem, fastPassItem));
+        when(lifecycleMapper.findLatestRefundApplication("TKT202607301017408729J222Q")).thenReturn(application);
+        when(lifecycleMapper.findFulfillments("TKT202607301017408729J222Q", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(zybFulfillment));
+        when(lifecycleMapper.findFulfillments("TKT202607301017408729J222Q", "TICKET", null))
+                .thenReturn(List.of(zybFulfillment, fastPassFulfillment));
+        when(lifecycleMapper.findTicketInstancesByOrderNo("TKT202607301017408729J222Q"))
+                .thenReturn(List.of(fastPassInstance));
+        when(lifecycleMapper.sumSuccessfulRefundAmountCent("TKT202607301017408729J222Q")).thenReturn(0L);
+        when(lifecycleMapper.updateAftersaleApplication(
+                eq("AFTERSALE_20260730101805_8f2d4baa"),
+                eq("completed"),
+                any(String.class),
+                eq("zhiyoubao-callback"),
+                any(OffsetDateTime.class)
+        )).thenReturn(1);
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR20260731091400HKP001",
+                "refundStatus", "SUCCESS"
+        )));
+        when(promotionClient.refundReturnCoupons(any()))
+                .thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+
+        OrderOperationResponse response = service.handleZhiyoubaoOrderStatusCallback(
+                new ZhiyoubaoOrderStatusCallbackRequest(
+                        "TKT202607301017408729J222Q",
+                        null,
+                        "TKT202607301017408729J222Q-1",
+                        "TKT202607301017408729J222Q-1",
+                        "RETREAT_SUCCESS",
+                        "RETREAT_SUCCESS",
+                        "RETREAT_SUCCESS",
+                        0,
+                        2,
+                        1,
+                        ZhiyoubaoCallbackBusinessType.TICKET_RETURN,
+                        Map.of("status", "RETREAT_SUCCESS", "returnNum", "1", "totalNum", "2")
+                )
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        assertThat(response.message()).isEqualTo("智游宝退票回调已自动审核并退款");
+        verify(payClient).refund(argThat(request ->
+                Long.valueOf(37000L).equals(request.get("amountCent"))
+        ));
+        verify(lifecycleMapper).updateFulfillmentFromCallback(
+                eq("FF-FP-1"),
+                eq("REFUNDED"),
+                any(),
+                any(String.class),
+                eq(null)
+        );
+        verify(lifecycleMapper).updateTicketInstanceRefunded(
+                eq("TK202607301017474899J222J"),
+                eq("order-service"),
+                any(OffsetDateTime.class)
+        );
+        verify(lifecycleMapper).updateAftersaleApplication(
+                eq("AFTERSALE_20260730101805_8f2d4baa"),
+                eq("completed"),
+                any(String.class),
+                eq("zhiyoubao-callback"),
+                any(OffsetDateTime.class)
+        );
+    }
+
+    @Test
     void zhiyoubaoActiveQueryReturnShouldNotAutoRefund() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
