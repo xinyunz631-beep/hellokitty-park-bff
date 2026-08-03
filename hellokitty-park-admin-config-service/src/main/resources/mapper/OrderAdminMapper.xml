@@ -357,6 +357,8 @@
         CASE
             WHEN UPPER(o.channel) LIKE '%ADMIN%' THEN 'admin'
             WHEN UPPER(o.channel) LIKE '%OTA%' THEN 'ota'
+            <!-- 酒店历史导入渠道名含 OFFLINE，但业务上均为微信小程序下单，不能展示成线下POS -->
+            WHEN UPPER(o.channel) = 'OFFLINE_LEGACY_IMPORT' AND o.scene_type = 'HOTEL' THEN 'miniProgram'
             WHEN UPPER(o.channel) LIKE '%OFFLINE%' THEN 'offline'
             WHEN UPPER(o.channel) LIKE '%WECHAT_CHANNEL%' THEN 'wechat'
             ELSE 'miniProgram'
