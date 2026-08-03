@@ -85,6 +85,8 @@
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
             <arg column="order_created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="contact_name" javaType="java.lang.String"/>
+            <arg column="contact_phone" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -857,6 +859,8 @@
                    a.created_at,
                    a.updated_at,
                    o.created_at AS order_created_at,
+                   o.contact_name,
+                   o.contact_phone,
                    0 AS source_rank
               FROM admin_order_aftersale a
               LEFT JOIN park_order o ON o.order_no = a.order_no AND o.deleted = FALSE
@@ -935,6 +939,8 @@
                    r.requested_at AS created_at,
                    r.updated_at,
                    o.created_at AS order_created_at,
+                   o.contact_name,
+                   o.contact_phone,
                    1 AS source_rank
               FROM park_order_refund r
               JOIN park_order o ON o.order_no = r.order_no AND o.deleted = FALSE
@@ -996,7 +1002,9 @@
                operator AS operator,
                created_at,
                updated_at,
-               order_created_at
+               order_created_at,
+               contact_name,
+               contact_phone
           FROM rows
         <include refid="AftersaleRowsFilters"/>
          ORDER BY updated_at DESC, source_rank ASC, record_id DESC
@@ -1013,7 +1021,9 @@
                a.operator_name AS operator,
                a.created_at,
                a.updated_at,
-               o.created_at AS order_created_at
+               o.created_at AS order_created_at,
+               o.contact_name,
+               o.contact_phone
           FROM admin_order_aftersale a
           LEFT JOIN park_order o ON o.order_no = a.order_no AND o.deleted = FALSE
          WHERE a.deleted = FALSE

@@ -1115,6 +1115,8 @@ public class UnifiedOrderService {
         payload.put("userId", row.userId());
         payload.put("externalUserId", row.externalUserId());
         payload.put("appId", row.appId());
+        payload.put("memberName", firstNonBlank(row.contactName(), ""));
+        payload.put("memberPhone", firstNonBlank(row.contactPhone(), ""));
         payload.put("createdAt", now.toString());
         payload.put("updatedAt", now.toString());
         List<String> lineNos = refundLineQty == null || refundLineQty.isEmpty()

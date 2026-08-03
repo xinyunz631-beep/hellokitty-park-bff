@@ -2161,8 +2161,11 @@ public class OrderAdminRepository {
         view.put("businessType", row.businessType());
         view.put("aftersaleType", row.aftersaleType());
         view.put("aftersaleStatus", row.aftersaleStatus());
-        view.putIfAbsent("memberName", "");
-        view.putIfAbsent("memberPhone", "");
+        // 小程序售后 payload 常缺会员字段，回退订单联系人，避免列表会员列空白。
+        String memberName = firstText(text(view.get("memberName")), row.contactName());
+        String memberPhone = firstText(text(view.get("memberPhone")), row.contactPhone());
+        view.put("memberName", memberName == null ? "" : memberName);
+        view.put("memberPhone", memberPhone == null ? "" : memberPhone);
         view.putIfAbsent("reason", "");
         view.putIfAbsent("requestedAmount", 0);
         view.putIfAbsent("approvedAmount", 0);
