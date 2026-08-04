@@ -294,6 +294,16 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="ReconciliationSummaryRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$ReconciliationSummaryRow">
+        <constructor>
+            <arg column="paid_amount_cent" javaType="_long"/>
+            <arg column="refund_amount_cent" javaType="_long"/>
+            <arg column="net_amount_cent" javaType="_long"/>
+            <arg column="payment_entry_count" javaType="_long"/>
+            <arg column="refund_entry_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="ReconciliationExportTaskRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$ReconciliationExportTaskRow">
         <constructor>
             <arg column="task_id" javaType="java.lang.String"/>
@@ -2623,11 +2633,7 @@
         )
     </sql>
 
-    <select id="countReconciliationRows" resultType="long">
-        <include refid="ReconciliationBaseCte"/>
-        SELECT COUNT(1)
-          FROM ledger
-         WHERE 1 = 1
+    <sql id="ReconciliationLedgerFilters">
            <if test="paymentStatus != null">
              AND payment_status = #{paymentStatus}
            </if>
@@ -2637,6 +2643,26 @@
            <if test="reconciliationStatus != null">
              AND reconciliation_status = #{reconciliationStatus}
            </if>
+    </sql>
+
+    <select id="countReconciliationRows" resultType="long">
+        <include refid="ReconciliationBaseCte"/>
+        SELECT COUNT(1)
+          FROM ledger
+         WHERE 1 = 1
+           <include refid="ReconciliationLedgerFilters"/>
+    </select>
+
+    <select id="summarizeReconciliationRows" resultMap="ReconciliationSummaryRowMap">
+        <include refid="ReconciliationBaseCte"/>
+        SELECT COALESCE(SUM(CASE WHEN entry_type = 'payment' THEN paid_amount_cent ELSE 0 END), 0) AS paid_amount_cent,
+               COALESCE(SUM(CASE WHEN entry_type = 'refund' THEN refund_amount_cent ELSE 0 END), 0) AS refund_amount_cent,
+               COALESCE(SUM(net_amount_cent), 0) AS net_amount_cent,
+               COALESCE(SUM(CASE WHEN entry_type = 'payment' THEN 1 ELSE 0 END), 0) AS payment_entry_count,
+               COALESCE(SUM(CASE WHEN entry_type = 'refund' THEN 1 ELSE 0 END), 0) AS refund_entry_count
+          FROM ledger
+         WHERE 1 = 1
+           <include refid="ReconciliationLedgerFilters"/>
     </select>
 
     <select id="findReconciliationRows" resultMap="ReconciliationRowMap">
@@ -2662,15 +2688,7 @@
                COUNT(1) OVER() AS total_count
           FROM ledger
          WHERE 1 = 1
-           <if test="paymentStatus != null">
-             AND payment_status = #{paymentStatus}
-           </if>
-           <if test="refundStatus != null">
-             AND refund_status = #{refundStatus}
-           </if>
-           <if test="reconciliationStatus != null">
-             AND reconciliation_status = #{reconciliationStatus}
-           </if>
+           <include refid="ReconciliationLedgerFilters"/>
          ORDER BY COALESCE(paid_at, refunded_at) DESC NULLS LAST,
                   order_no DESC,
                   CASE entry_type WHEN 'payment' THEN 0 ELSE 1 END

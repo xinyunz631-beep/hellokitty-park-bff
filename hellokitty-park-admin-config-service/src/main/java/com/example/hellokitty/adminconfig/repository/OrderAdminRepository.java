@@ -3,6 +3,8 @@ package com.example.hellokitty.adminconfig.repository;
 import com.example.hellokitty.adminconfig.client.AdminOrderClient;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderListSummary;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
+import com.example.hellokitty.adminconfig.dto.order.AdminReconciliationListSummary;
+import com.example.hellokitty.adminconfig.dto.order.AdminReconciliationPageResult;
 import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
@@ -1273,7 +1275,7 @@ public class OrderAdminRepository {
         );
     }
 
-    public PageResult<Map<String, Object>> reconciliation(
+    public AdminReconciliationPageResult<Map<String, Object>> reconciliation(
             String keyword,
             String businessType,
             String channel,
@@ -1298,8 +1300,9 @@ public class OrderAdminRepository {
                 "ADMIN_ORDER_REFUND_STATUS_INVALID", "退款状态不合法");
         String normalizedReconciliationStatus = normalizeOptional(reconciliationStatus, RECONCILIATION_STATUSES,
                 "ADMIN_ORDER_RECONCILIATION_STATUS_INVALID", "对账状态不合法");
+        String normalizedKeyword = trimToNull(keyword);
         List<OrderAdminMapper.ReconciliationRow> rows = orderAdminMapper.findReconciliationRows(
-                trimToNull(keyword),
+                normalizedKeyword,
                 normalizedBusinessType,
                 normalizedChannel,
                 normalizedPaymentStatus,
@@ -1320,7 +1323,7 @@ public class OrderAdminRepository {
         } else {
             // 翻页越界时窗口计数拿不到，回退一次 count
             total = orderAdminMapper.countReconciliationRows(
-                    trimToNull(keyword),
+                    normalizedKeyword,
                     normalizedBusinessType,
                     normalizedChannel,
                     normalizedPaymentStatus,
@@ -1332,8 +1335,40 @@ public class OrderAdminRepository {
                     refundTimeWindow.endExclusive()
             );
         }
+        OrderAdminMapper.ReconciliationSummaryRow summaryRow = orderAdminMapper.summarizeReconciliationRows(
+                normalizedKeyword,
+                normalizedBusinessType,
+                normalizedChannel,
+                normalizedPaymentStatus,
+                normalizedRefundStatus,
+                normalizedReconciliationStatus,
+                timeWindow.startAt(),
+                timeWindow.endExclusive(),
+                refundTimeWindow.startAt(),
+                refundTimeWindow.endExclusive()
+        );
         List<Map<String, Object>> list = rows.stream().map(this::toReconciliation).toList();
-        return new PageResult<>(total, list);
+        return new AdminReconciliationPageResult<>(
+                total,
+                list,
+                window.page(),
+                window.page(),
+                window.size(),
+                toReconciliationSummary(summaryRow)
+        );
+    }
+
+    private AdminReconciliationListSummary toReconciliationSummary(OrderAdminMapper.ReconciliationSummaryRow row) {
+        if (row == null) {
+            return new AdminReconciliationListSummary(0, 0, 0, 0, 0);
+        }
+        return new AdminReconciliationListSummary(
+                row.paidAmountCent(),
+                row.refundAmountCent(),
+                row.netAmountCent(),
+                row.paymentEntryCount(),
+                row.refundEntryCount()
+        );
     }
 
     public Map<String, Object> createReconciliationExport(Map<String, Object> request) {

@@ -395,6 +395,19 @@ public interface OrderAdminMapper {
             @Param("offset") int offset
     );
 
+    ReconciliationSummaryRow summarizeReconciliationRows(
+            @Param("keyword") String keyword,
+            @Param("businessType") String businessType,
+            @Param("channel") String channel,
+            @Param("paymentStatus") String paymentStatus,
+            @Param("refundStatus") String refundStatus,
+            @Param("reconciliationStatus") String reconciliationStatus,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("refundStartAt") OffsetDateTime refundStartAt,
+            @Param("refundEndExclusive") OffsetDateTime refundEndExclusive
+    );
+
     int insertReconciliationExportTask(
             @Param("taskId") String taskId,
             @Param("taskName") String taskName,
@@ -750,6 +763,15 @@ public interface OrderAdminMapper {
             OffsetDateTime refundedAt,
             String entryType,
             Long totalCount
+    ) {
+    }
+
+    record ReconciliationSummaryRow(
+            long paidAmountCent,
+            long refundAmountCent,
+            long netAmountCent,
+            long paymentEntryCount,
+            long refundEntryCount
     ) {
     }
 
