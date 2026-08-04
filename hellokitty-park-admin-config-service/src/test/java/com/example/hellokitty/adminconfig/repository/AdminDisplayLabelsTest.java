@@ -27,6 +27,13 @@ class AdminDisplayLabelsTest {
         assertThat(AdminDisplayLabels.fulfillmentType("LOCAL_FAST_PASS_VOUCHER")).isEqualTo("快速通凭证");
         assertThat(AdminDisplayLabels.orderStatusEventName("FULFILLMENT", "订单状态变更")).isEqualTo("票务出票");
         assertThat(AdminDisplayLabels.orderStatusEventName("PAYMENT_PAID", "订单状态变更")).isEqualTo("支付成功");
+        assertThat(AdminDisplayLabels.orderStatusEventName("ZHIYOUBAO_TICKET_ISSUE_FAILED", "订单状态变更"))
+                .isEqualTo("智游宝出票失败");
+        assertThat(AdminDisplayLabels.orderStatusEventName("AUTO_REFUND_AFTER_TICKET_ISSUE_FAILED", "订单状态变更"))
+                .isEqualTo("出票失败自动退款完成");
+        assertThat(AdminDisplayLabels.operationRemark("ZHIYOUBAO_ISSUE_FAILED"))
+                .isEqualTo("智游宝出票失败，系统已自动退款");
+        assertThat(AdminDisplayLabels.refundStatus("SUCCESS")).isEqualTo("退款成功");
     }
 
     @Test

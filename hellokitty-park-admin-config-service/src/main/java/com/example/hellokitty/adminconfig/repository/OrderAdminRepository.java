@@ -1765,14 +1765,27 @@ public class OrderAdminRepository {
         view.put("eventId", eventId);
         view.put("eventType", eventType);
         view.put("eventName", eventName);
-        view.put("eventStatus", eventStatus);
+        // 退款事件状态走退款枚举；其余时间线状态走通用操作态
+        String normalizedEventStatus = firstText(eventStatus, "");
+        if ("refund".equalsIgnoreCase(firstText(eventType, ""))) {
+            view.put("eventStatus", normalizedEventStatus);
+            view.put("eventStatusCode", normalizedEventStatus);
+            view.put("eventStatusDisplay", AdminDisplayLabels.refundStatus(normalizedEventStatus));
+        } else {
+            view.put("eventStatus", normalizedEventStatus);
+        }
         view.put("occurredAt", formatTime(occurredAt));
         view.put("operatorType", operatorType);
         view.put("operatorName", operatorName);
         view.put("bizNo", bizNo);
         view.put("amountCent", amountCent);
-        view.put("remark", sanitizeSensitiveText(firstText(remark, "")));
-        AdminDisplayLabels.addDisplayFields(view, "eventType", "eventStatus", "operatorType");
+        String normalizedRemark = AdminDisplayLabels.operationRemark(firstText(remark, ""));
+        view.put("remark", sanitizeSensitiveText(normalizedRemark));
+        if ("refund".equalsIgnoreCase(firstText(eventType, ""))) {
+            AdminDisplayLabels.addDisplayFields(view, "eventType", "operatorType");
+        } else {
+            AdminDisplayLabels.addDisplayFields(view, "eventType", "eventStatus", "operatorType");
+        }
         return view;
     }
 
