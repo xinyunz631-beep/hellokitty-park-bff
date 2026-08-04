@@ -290,6 +290,7 @@
             <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
             <arg column="refunded_at" javaType="java.time.OffsetDateTime"/>
             <arg column="entry_type" javaType="java.lang.String"/>
+            <arg column="total_count" javaType="java.lang.Long"/>
         </constructor>
     </resultMap>
 
@@ -2354,12 +2355,93 @@
     </update>
 
     <sql id="ReconciliationBaseCte">
-        WITH active_refund_aftersale AS (
-            SELECT DISTINCT order_no
-              FROM admin_order_aftersale
-             WHERE deleted = FALSE
-               AND aftersale_type = 'refund'
-               AND aftersale_status IN ('pendingReview', 'processing', 'approved')
+        <!--
+          先用 UNION 拆支付时间 / 未支付创建时间 / 退款时间三条可走索引的路径，
+          避免 OR + COALESCE 导致 park_order 全表顺序扫描和 JIT 放大耗时。
+        -->
+        WITH candidate_order AS (
+            <choose>
+                <when test="(startAt != null or endExclusive != null) and (refundStartAt != null or refundEndExclusive != null)">
+                    SELECT o.order_no
+                      FROM park_order o
+                     WHERE o.deleted = FALSE
+                       AND o.paid_at IS NOT NULL
+                       <if test="startAt != null">
+                         AND o.paid_at &gt;= #{startAt}
+                       </if>
+                       <if test="endExclusive != null">
+                         AND o.paid_at &lt; #{endExclusive}
+                       </if>
+                    UNION
+                    SELECT o.order_no
+                      FROM park_order o
+                     WHERE o.deleted = FALSE
+                       AND o.paid_at IS NULL
+                       <if test="startAt != null">
+                         AND o.created_at &gt;= #{startAt}
+                       </if>
+                       <if test="endExclusive != null">
+                         AND o.created_at &lt; #{endExclusive}
+                       </if>
+                    UNION
+                    SELECT rf.order_no
+                      FROM park_order_refund rf
+                     WHERE 1 = 1
+                       <if test="refundStartAt != null">
+                         AND COALESCE(rf.completed_at, rf.updated_at, rf.created_at) &gt;= #{refundStartAt}
+                       </if>
+                       <if test="refundEndExclusive != null">
+                         AND COALESCE(rf.completed_at, rf.updated_at, rf.created_at) &lt; #{refundEndExclusive}
+                       </if>
+                </when>
+                <when test="startAt != null or endExclusive != null">
+                    SELECT o.order_no
+                      FROM park_order o
+                     WHERE o.deleted = FALSE
+                       AND o.paid_at IS NOT NULL
+                       <if test="startAt != null">
+                         AND o.paid_at &gt;= #{startAt}
+                       </if>
+                       <if test="endExclusive != null">
+                         AND o.paid_at &lt; #{endExclusive}
+                       </if>
+                    UNION
+                    SELECT o.order_no
+                      FROM park_order o
+                     WHERE o.deleted = FALSE
+                       AND o.paid_at IS NULL
+                       <if test="startAt != null">
+                         AND o.created_at &gt;= #{startAt}
+                       </if>
+                       <if test="endExclusive != null">
+                         AND o.created_at &lt; #{endExclusive}
+                       </if>
+                </when>
+                <when test="refundStartAt != null or refundEndExclusive != null">
+                    SELECT rf.order_no
+                      FROM park_order_refund rf
+                     WHERE 1 = 1
+                       <if test="refundStartAt != null">
+                         AND COALESCE(rf.completed_at, rf.updated_at, rf.created_at) &gt;= #{refundStartAt}
+                       </if>
+                       <if test="refundEndExclusive != null">
+                         AND COALESCE(rf.completed_at, rf.updated_at, rf.created_at) &lt; #{refundEndExclusive}
+                       </if>
+                </when>
+                <otherwise>
+                    SELECT o.order_no
+                      FROM park_order o
+                     WHERE o.deleted = FALSE
+                </otherwise>
+            </choose>
+        ),
+        active_refund_aftersale AS (
+            SELECT DISTINCT a.order_no
+              FROM admin_order_aftersale a
+              INNER JOIN candidate_order c ON c.order_no = a.order_no
+             WHERE a.deleted = FALSE
+               AND a.aftersale_type = 'refund'
+               AND a.aftersale_status IN ('pendingReview', 'processing', 'approved')
         ),
         base AS (
             SELECT o.id::text AS row_id,
@@ -2399,7 +2481,8 @@
                    refund_summary.refunded_at,
                    o.contact_name,
                    o.contact_phone
-              FROM park_order o
+              FROM candidate_order c
+              INNER JOIN park_order o ON o.order_no = c.order_no AND o.deleted = FALSE
               LEFT JOIN active_refund_aftersale aa ON aa.order_no = o.order_no
               LEFT JOIN LATERAL (
                   SELECT COALESCE(SUM(CASE WHEN r.refund_status NOT IN ('FAILED', 'REJECTED') THEN r.refund_amount_cent ELSE 0 END), 0) AS refund_amount_cent,
@@ -2411,7 +2494,7 @@
                     FROM park_order_refund r
                    WHERE r.order_no = o.order_no
               ) refund_summary ON TRUE
-             WHERE o.deleted = FALSE
+             WHERE 1 = 1
                <if test="keyword != null">
                  AND (
                      o.order_no ILIKE CONCAT('%', #{keyword}, '%')
@@ -2426,79 +2509,6 @@
                <if test="channel != null">
                  AND <include refid="FrontendChannelExpression"/> = #{channel}
                </if>
-               <!-- 支付时间 / 退款时间可独立筛选；同时有值时按 OR（支付落在区间或退款落在区间） -->
-               <choose>
-                 <when test="(startAt != null or endExclusive != null) and (refundStartAt != null or refundEndExclusive != null)">
-                   AND (
-                       (
-                           (
-                               o.paid_at IS NOT NULL
-                               <if test="startAt != null">
-                                 AND o.paid_at &gt;= #{startAt}
-                               </if>
-                               <if test="endExclusive != null">
-                                 AND o.paid_at &lt; #{endExclusive}
-                               </if>
-                           )
-                           OR (
-                               o.paid_at IS NULL
-                               <if test="startAt != null">
-                                 AND o.created_at &gt;= #{startAt}
-                               </if>
-                               <if test="endExclusive != null">
-                                 AND o.created_at &lt; #{endExclusive}
-                               </if>
-                           )
-                       )
-                       OR EXISTS (
-                           SELECT 1
-                             FROM park_order_refund rf
-                            WHERE rf.order_no = o.order_no
-                              <if test="refundStartAt != null">
-                                AND COALESCE(rf.completed_at, rf.updated_at, rf.created_at) &gt;= #{refundStartAt}
-                              </if>
-                              <if test="refundEndExclusive != null">
-                                AND COALESCE(rf.completed_at, rf.updated_at, rf.created_at) &lt; #{refundEndExclusive}
-                              </if>
-                       )
-                   )
-                 </when>
-                 <when test="startAt != null or endExclusive != null">
-                   AND (
-                       (
-                           o.paid_at IS NOT NULL
-                           <if test="startAt != null">
-                             AND o.paid_at &gt;= #{startAt}
-                           </if>
-                           <if test="endExclusive != null">
-                             AND o.paid_at &lt; #{endExclusive}
-                           </if>
-                       )
-                       OR (
-                           o.paid_at IS NULL
-                           <if test="startAt != null">
-                             AND o.created_at &gt;= #{startAt}
-                           </if>
-                           <if test="endExclusive != null">
-                             AND o.created_at &lt; #{endExclusive}
-                           </if>
-                       )
-                   )
-                 </when>
-                 <when test="refundStartAt != null or refundEndExclusive != null">
-                   AND EXISTS (
-                       SELECT 1
-                         FROM park_order_refund rf
-                        WHERE rf.order_no = o.order_no
-                          <if test="refundStartAt != null">
-                            AND COALESCE(rf.completed_at, rf.updated_at, rf.created_at) &gt;= #{refundStartAt}
-                          </if>
-                          <if test="refundEndExclusive != null">
-                            AND COALESCE(rf.completed_at, rf.updated_at, rf.created_at) &lt; #{refundEndExclusive}
-                          </if>
-                   )
-                 </when>
-               </choose>
                <!-- 支付/退款状态提前下推，避免先扫全日订单再外层过滤 -->
                <if test='paymentStatus != null and "refunding".equals(paymentStatus)'>
                  AND NOT (o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED')
@@ -2641,7 +2651,8 @@
                exception_reason,
                paid_at,
                refunded_at,
-               entry_type
+               entry_type,
+               COUNT(1) OVER() AS total_count
           FROM ledger
          WHERE 1 = 1
            <if test="paymentStatus != null">

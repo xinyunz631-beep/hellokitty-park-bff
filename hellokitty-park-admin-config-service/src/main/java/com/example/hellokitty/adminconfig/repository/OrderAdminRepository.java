@@ -1298,7 +1298,7 @@ public class OrderAdminRepository {
                 "ADMIN_ORDER_REFUND_STATUS_INVALID", "退款状态不合法");
         String normalizedReconciliationStatus = normalizeOptional(reconciliationStatus, RECONCILIATION_STATUSES,
                 "ADMIN_ORDER_RECONCILIATION_STATUS_INVALID", "对账状态不合法");
-        long total = orderAdminMapper.countReconciliationRows(
+        List<OrderAdminMapper.ReconciliationRow> rows = orderAdminMapper.findReconciliationRows(
                 trimToNull(keyword),
                 normalizedBusinessType,
                 normalizedChannel,
@@ -1308,25 +1308,31 @@ public class OrderAdminRepository {
                 timeWindow.startAt(),
                 timeWindow.endExclusive(),
                 refundTimeWindow.startAt(),
-                refundTimeWindow.endExclusive()
+                refundTimeWindow.endExclusive(),
+                window.limit(),
+                window.offset()
         );
-        List<Map<String, Object>> list = orderAdminMapper.findReconciliationRows(
-                        trimToNull(keyword),
-                        normalizedBusinessType,
-                        normalizedChannel,
-                        normalizedPaymentStatus,
-                        normalizedRefundStatus,
-                        normalizedReconciliationStatus,
-                        timeWindow.startAt(),
-                        timeWindow.endExclusive(),
-                        refundTimeWindow.startAt(),
-                        refundTimeWindow.endExclusive(),
-                        window.limit(),
-                        window.offset()
-                )
-                .stream()
-                .map(this::toReconciliation)
-                .toList();
+        long total;
+        if (!rows.isEmpty() && rows.getFirst().totalCount() != null) {
+            total = Math.max(0L, rows.getFirst().totalCount());
+        } else if (window.offset() <= 0) {
+            total = 0L;
+        } else {
+            // 翻页越界时窗口计数拿不到，回退一次 count
+            total = orderAdminMapper.countReconciliationRows(
+                    trimToNull(keyword),
+                    normalizedBusinessType,
+                    normalizedChannel,
+                    normalizedPaymentStatus,
+                    normalizedRefundStatus,
+                    normalizedReconciliationStatus,
+                    timeWindow.startAt(),
+                    timeWindow.endExclusive(),
+                    refundTimeWindow.startAt(),
+                    refundTimeWindow.endExclusive()
+            );
+        }
+        List<Map<String, Object>> list = rows.stream().map(this::toReconciliation).toList();
         return new PageResult<>(total, list);
     }
 

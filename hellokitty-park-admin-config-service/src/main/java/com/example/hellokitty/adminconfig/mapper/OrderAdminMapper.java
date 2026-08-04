@@ -748,7 +748,8 @@ public interface OrderAdminMapper {
             String exceptionReason,
             OffsetDateTime paidAt,
             OffsetDateTime refundedAt,
-            String entryType
+            String entryType,
+            Long totalCount
     ) {
     }
 
