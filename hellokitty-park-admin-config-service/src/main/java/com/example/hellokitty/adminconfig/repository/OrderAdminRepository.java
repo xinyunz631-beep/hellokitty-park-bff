@@ -1282,11 +1282,14 @@ public class OrderAdminRepository {
             String reconciliationStatus,
             String startAt,
             String endAt,
+            String refundStartAt,
+            String refundEndAt,
             int page,
             int size
     ) {
         PageWindow window = pageWindow(page, size);
         TimeWindow timeWindow = timeWindow(startAt, endAt);
+        TimeWindow refundTimeWindow = timeWindow(refundStartAt, refundEndAt);
         String normalizedBusinessType = normalizeOptional(businessType, BUSINESS_TYPES, "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
         String normalizedChannel = normalizeOptional(channel, CHANNELS, "ADMIN_ORDER_CHANNEL_INVALID", "订单渠道不合法");
         String normalizedPaymentStatus = normalizeOptional(paymentStatus, PAYMENT_STATUSES,
@@ -1303,7 +1306,9 @@ public class OrderAdminRepository {
                 normalizedRefundStatus,
                 normalizedReconciliationStatus,
                 timeWindow.startAt(),
-                timeWindow.endExclusive()
+                timeWindow.endExclusive(),
+                refundTimeWindow.startAt(),
+                refundTimeWindow.endExclusive()
         );
         List<Map<String, Object>> list = orderAdminMapper.findReconciliationRows(
                         trimToNull(keyword),
@@ -1314,6 +1319,8 @@ public class OrderAdminRepository {
                         normalizedReconciliationStatus,
                         timeWindow.startAt(),
                         timeWindow.endExclusive(),
+                        refundTimeWindow.startAt(),
+                        refundTimeWindow.endExclusive(),
                         window.limit(),
                         window.offset()
                 )
@@ -1340,11 +1347,19 @@ public class OrderAdminRepository {
                 text(filters.get("startAt")),
                 text(filters.get("endAt"))
         );
+        TimeWindow refundTimeWindow = timeWindow(
+                text(filters.get("refundStartAt")),
+                text(filters.get("refundEndAt"))
+        );
         if (timeWindow.startAt() == null || timeWindow.endAt() == null) {
             throw new BizException("ADMIN_ORDER_EXPORT_TIME_RANGE_REQUIRED", "导出任务必须选择开始和结束时间");
         }
         if (!timeWindow.startAt().isBefore(timeWindow.endAt())) {
             throw new BizException("ADMIN_ORDER_EXPORT_TIME_RANGE_INVALID", "导出任务结束时间必须晚于开始时间");
+        }
+        if (refundTimeWindow.startAt() != null && refundTimeWindow.endAt() != null
+                && !refundTimeWindow.startAt().isBefore(refundTimeWindow.endAt())) {
+            throw new BizException("ADMIN_ORDER_EXPORT_REFUND_TIME_RANGE_INVALID", "导出任务退款结束时间必须晚于开始时间");
         }
         String businessType = normalizeOptional(text(filters.get("businessType")), BUSINESS_TYPES,
                 "ADMIN_ORDER_BUSINESS_TYPE_INVALID", "订单业态不合法");
@@ -1380,7 +1395,9 @@ public class OrderAdminRepository {
                         refundStatus,
                         reconciliationStatus,
                         timeWindow.startAt(),
-                        timeWindow.endExclusive()
+                        timeWindow.endExclusive(),
+                        refundTimeWindow.startAt(),
+                        refundTimeWindow.endExclusive()
                 );
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         String taskId = "REC-" + now.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
@@ -1410,6 +1427,7 @@ public class OrderAdminRepository {
                 exportFormat,
                 filters,
                 timeWindow,
+                refundTimeWindow,
                 businessType,
                 productType,
                 channel,
@@ -1438,6 +1456,7 @@ public class OrderAdminRepository {
             String exportFormat,
             Map<String, Object> filters,
             TimeWindow timeWindow,
+            TimeWindow refundTimeWindow,
             String businessType,
             String productType,
             String channel,
@@ -1477,6 +1496,8 @@ public class OrderAdminRepository {
                             reconciliationStatus,
                             timeWindow.startAt(),
                             timeWindow.endExclusive(),
+                            refundTimeWindow == null ? null : refundTimeWindow.startAt(),
+                            refundTimeWindow == null ? null : refundTimeWindow.endExclusive(),
                             MAX_EXPORT_ROWS,
                             0
                     )
