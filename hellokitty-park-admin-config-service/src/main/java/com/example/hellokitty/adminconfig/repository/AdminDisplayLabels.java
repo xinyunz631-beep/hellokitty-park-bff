@@ -557,6 +557,14 @@ final class AdminDisplayLabels {
             case "paymentstarted" -> "发起支付";
             case "paymentpaid", "payment", "pay" -> "支付成功";
             case "fulfillment" -> "票务出票";
+            case "fulfillmentfailed" -> "履约失败";
+            case "zhiyoubaoticketissuefailed", "orderzhiyoubaoissuefailed" -> "智游宝出票失败";
+            case "autorefundafterticketissueprocessing" -> "出票失败自动退款中";
+            case "autorefundafterticketissuefailed" -> "出票失败自动退款完成";
+            case "autorefundafterhotelpackageticketissueprocessing" -> "酒店套餐出票失败自动退款中";
+            case "autorefundafterhotelpackageticketissuefailed" -> "酒店套餐出票失败自动退款完成";
+            case "autorefundaftershendauploadprocessing" -> "深大上传失败自动退款中";
+            case "autorefundaftershendauploadfailed" -> "深大上传失败自动退款完成";
             case "zhiyoubaoorderstatuscallback" -> "智游宝回调";
             case "zhiyoubaoorderstatuscallbackignored" -> "智游宝回调已忽略";
             case "cancel", "canceled", "cancelled" -> "订单取消";
@@ -565,11 +573,32 @@ final class AdminDisplayLabels {
         };
     }
 
+    /**
+     * Translate known operation/refund reason codes shown on order timeline remarks.
+     */
+    static String operationRemark(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String trimmed = value.trim();
+        return switch (key(trimmed)) {
+            case "zhiyoubaoissuefailed", "orderzhiyoubaoissuefailed" -> "智游宝出票失败，系统已自动退款";
+            case "zhiyoubaoissuefailedpaymentbypassed" -> "智游宝出票失败（支付旁路）";
+            case "autorefundafterticketissuefailed" -> "出票失败自动退款完成";
+            case "autorefundafterticketissueprocessing" -> "出票失败自动退款处理中";
+            default -> trimmed;
+        };
+    }
+
     static String operationStatus(String value) {
         return switch (key(value)) {
             case "success", "succeeded", "completed" -> "成功";
             case "failed", "fail" -> "失败";
             case "pending", "processing" -> "处理中";
+            case "refunded", "refundsuccess" -> "退款成功";
+            case "fulfilling" -> "履约中";
+            case "paid" -> "已支付";
+            case "pendingpayment", "paying" -> "待支付";
             default -> fallback(value);
         };
     }
