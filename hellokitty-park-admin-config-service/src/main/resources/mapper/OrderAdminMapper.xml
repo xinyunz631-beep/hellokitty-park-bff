@@ -2581,7 +2581,7 @@
                    refunded_at
               FROM base
         ),
-        -- 有退款金额时拆成收款正数行 + 退款负数行；状态按分录类型展示，避免收款行误标「退款成功」
+        -- 有退款金额时拆成收款正数行 + 退款负数行；收款行支付状态固定已支付，退款状态仍跟订单实际结果
         ledger AS (
             SELECT CONCAT(row_id, ':pay') AS row_id,
                    order_no,
@@ -2598,11 +2598,11 @@
                        WHEN payment_status = 'unpaid' THEN 'unpaid'
                        ELSE 'paid'
                    END AS payment_status,
-                   'none' AS refund_status,
+                   refund_status,
                    reconciliation_status,
                    exception_reason,
                    paid_at,
-                   CAST(NULL AS timestamptz) AS refunded_at,
+                   refunded_at,
                    'payment' AS entry_type
               FROM rows
             UNION ALL
