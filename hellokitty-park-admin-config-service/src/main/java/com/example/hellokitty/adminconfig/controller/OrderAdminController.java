@@ -345,7 +345,7 @@ public class OrderAdminController {
     }
 
     @GetMapping("/orders/reconciliation")
-    @Operation(summary = "分页查询订单对账", description = "基于订单主表和退款表返回收退款对账行。")
+    @Operation(summary = "分页查询订单对账", description = "基于订单主表和退款表返回收退款对账行。支持支付时间与退款时间筛选；两者同时传入时按 OR 命中。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-list")
     public ApiResponse<PageResult<Map<String, Object>>> reconciliation(
             @RequestParam(required = false) String keyword,
@@ -356,6 +356,8 @@ public class OrderAdminController {
             @RequestParam(required = false) String reconciliationStatus,
             @RequestParam(required = false) String startAt,
             @RequestParam(required = false) String endAt,
+            @RequestParam(required = false) String refundStartAt,
+            @RequestParam(required = false) String refundEndAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -363,8 +365,8 @@ public class OrderAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询订单对账 keyword={} businessType={} channel={} startAt={} endAt={}",
-                keyword, businessType, channel, startAt, endAt);
+        log.info("查询订单对账 keyword={} businessType={} channel={} startAt={} endAt={} refundStartAt={} refundEndAt={}",
+                keyword, businessType, channel, startAt, endAt, refundStartAt, refundEndAt);
         return ApiResponse.ok(orderAdminService.reconciliation(
                 keyword,
                 businessType,
@@ -374,6 +376,8 @@ public class OrderAdminController {
                 reconciliationStatus,
                 startAt,
                 endAt,
+                refundStartAt,
+                refundEndAt,
                 resolvedPage,
                 resolvedSize
         ));

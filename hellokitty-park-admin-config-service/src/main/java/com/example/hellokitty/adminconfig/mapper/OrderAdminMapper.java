@@ -375,7 +375,9 @@ public interface OrderAdminMapper {
             @Param("refundStatus") String refundStatus,
             @Param("reconciliationStatus") String reconciliationStatus,
             @Param("startAt") OffsetDateTime startAt,
-            @Param("endExclusive") OffsetDateTime endExclusive
+            @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("refundStartAt") OffsetDateTime refundStartAt,
+            @Param("refundEndExclusive") OffsetDateTime refundEndExclusive
     );
 
     List<ReconciliationRow> findReconciliationRows(
@@ -387,6 +389,8 @@ public interface OrderAdminMapper {
             @Param("reconciliationStatus") String reconciliationStatus,
             @Param("startAt") OffsetDateTime startAt,
             @Param("endExclusive") OffsetDateTime endExclusive,
+            @Param("refundStartAt") OffsetDateTime refundStartAt,
+            @Param("refundEndExclusive") OffsetDateTime refundEndExclusive,
             @Param("limit") int limit,
             @Param("offset") int offset
     );
