@@ -1259,6 +1259,9 @@ public class OrderAdminRepository {
     }
 
     private void syncOrderRiskCandidates(String businessType, TimeWindow timeWindow) {
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        // 已退款/取消等闭环风险全局自动完结，避免历史“退款完成复核”继续污染异常风险统计
+        orderAdminMapper.resolveCompletedOrderRiskCandidates(businessType, now);
         if (timeWindow.startAt() == null || timeWindow.endExclusive() == null) {
             return;
         }
@@ -1266,7 +1269,7 @@ public class OrderAdminRepository {
                 businessType,
                 timeWindow.startAt(),
                 timeWindow.endExclusive(),
-                OffsetDateTime.now(DEFAULT_ZONE)
+                now
         );
     }
 
@@ -1675,18 +1678,18 @@ public class OrderAdminRepository {
             case "aftersale" -> AdminDisplayLabels.aftersaleStatus(status);
             case "fulfillment" -> AdminDisplayLabels.logisticsStatus(status);
             case "review" -> AdminDisplayLabels.reviewStatus(status);
-            case "payment", "order", "risk" -> AdminDisplayLabels.orderStatus(status);
+            case "risk" -> switch (firstText(status, "")) {
+                case "pendingReview" -> AdminDisplayLabels.aftersaleStatus("pendingReview");
+                case "failed", "rejected" -> "退款异常";
+                case "refunding", "processing" -> "退款中";
+                default -> AdminDisplayLabels.riskStatus(status);
+            };
+            case "payment", "order" -> AdminDisplayLabels.orderStatus(status);
             default -> AdminDisplayLabels.displayForField("status", status);
         };
     }
 
     private String normalizeWorkbenchTodoTitle(String status, String title) {
-        if ("cancelled".equals(status)) {
-            return "取消订单";
-        }
-        if ("closed".equals(status)) {
-            return "关闭订单";
-        }
         return title;
     }
 

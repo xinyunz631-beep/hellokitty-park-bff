@@ -1034,6 +1034,7 @@ class OrderAdminRepositoryTest {
                 startCaptor.capture(), endCaptor.capture());
         assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:00:00+08:00"));
         assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:31:00+08:00"));
+        verify(mapper).resolveCompletedOrderRiskCandidates(eq("ticket"), any());
         verify(mapper).upsertOrderRiskCandidates(eq("ticket"),
                 eq(OffsetDateTime.parse("2026-06-12T09:00:00+08:00")),
                 eq(OffsetDateTime.parse("2026-06-12T09:31:00+08:00")),
@@ -1252,63 +1253,63 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
-    void workbenchMapsCancelledTodoTitleToCancelOrder() {
+    void workbenchMapsRiskTodoToRefundApplication() {
         when(mapper.workbenchSummary(any(), any(), isNull(), isNull()))
                 .thenReturn(new WorkbenchSummaryRow(0, 0, 0, 0, 0, 1, 0, 0));
         when(mapper.findWorkbenchTodos(any(), any(), isNull(), isNull(), eq(50)))
                 .thenReturn(List.of(new WorkbenchTodoRow(
                         "risk",
                         "high",
-                        "TKT202606211726298DC70C54",
-                        "TKT202606211726298DC70C54",
+                        "TKT202608041135411169J222Z",
+                        "TKT202608041135411169J222Z",
                         "ticket",
-                        "关闭订单",
-                        "cancelled",
-                        6120L,
-                        OffsetDateTime.parse("2026-06-21T17:26:00+08:00"),
+                        "退款申请",
+                        "pendingReview",
+                        27000L,
+                        OffsetDateTime.parse("2026-08-04T11:35:45+08:00"),
                         "/trade/order/risk"
                 )));
 
-        Map<String, Object> response = repository.workbench("2026-06-21 00:00", "2026-06-21 23:59", null, null);
+        Map<String, Object> response = repository.workbench("2026-08-04 00:00", "2026-08-04 23:59", null, null);
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
         assertThat(todoItems).hasSize(1);
-        assertThat(todoItems.getFirst().get("status")).isEqualTo("cancelled");
-        assertThat(todoItems.getFirst().get("statusCode")).isEqualTo("cancelled");
+        assertThat(todoItems.getFirst().get("status")).isEqualTo("pendingReview");
+        assertThat(todoItems.getFirst().get("statusCode")).isEqualTo("pendingReview");
         assertThat(todoItems.getFirst().get("todoTypeDisplay")).isEqualTo("风险处理");
-        assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("已取消");
-        assertThat(todoItems.getFirst().get("title")).isEqualTo("取消订单");
+        assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("待审核");
+        assertThat(todoItems.getFirst().get("title")).isEqualTo("退款申请");
+        verify(mapper).resolveCompletedOrderRiskCandidates(isNull(), any());
     }
 
     @Test
-    void workbenchKeepsClosedTodoTitleAsCloseOrder() {
+    void workbenchMapsRiskTodoFailedRefundStatus() {
         when(mapper.workbenchSummary(any(), any(), isNull(), isNull()))
                 .thenReturn(new WorkbenchSummaryRow(0, 0, 0, 0, 0, 1, 0, 0));
         when(mapper.findWorkbenchTodos(any(), any(), isNull(), isNull(), eq(50)))
                 .thenReturn(List.of(new WorkbenchTodoRow(
                         "risk",
                         "high",
-                        "TKT202606211726298DC70C55",
-                        "TKT202606211726298DC70C55",
+                        "TKT202608041135411169J222Y",
+                        "TKT202608041135411169J222Y",
                         "ticket",
-                        "关闭订单",
-                        "closed",
-                        6120L,
-                        OffsetDateTime.parse("2026-06-21T17:27:00+08:00"),
+                        "退款异常",
+                        "failed",
+                        27000L,
+                        OffsetDateTime.parse("2026-08-04T11:36:00+08:00"),
                         "/trade/order/risk"
                 )));
 
-        Map<String, Object> response = repository.workbench("2026-06-21 00:00", "2026-06-21 23:59", null, null);
+        Map<String, Object> response = repository.workbench("2026-08-04 00:00", "2026-08-04 23:59", null, null);
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> todoItems = (List<Map<String, Object>>) response.get("todoItems");
         assertThat(todoItems).hasSize(1);
-        assertThat(todoItems.getFirst().get("status")).isEqualTo("closed");
-        assertThat(todoItems.getFirst().get("statusCode")).isEqualTo("closed");
+        assertThat(todoItems.getFirst().get("status")).isEqualTo("failed");
         assertThat(todoItems.getFirst().get("todoTypeDisplay")).isEqualTo("风险处理");
-        assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("已关闭");
-        assertThat(todoItems.getFirst().get("title")).isEqualTo("关闭订单");
+        assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("退款异常");
+        assertThat(todoItems.getFirst().get("title")).isEqualTo("退款异常");
     }
 
     @Test

@@ -331,6 +331,11 @@ public interface OrderAdminMapper {
 
     List<OrderRiskRow> findActiveOrderRisksByOrderNos(@Param("orderNos") List<String> orderNos);
 
+    int resolveCompletedOrderRiskCandidates(
+            @Param("businessType") String businessType,
+            @Param("now") OffsetDateTime now
+    );
+
     int upsertOrderRiskCandidates(
             @Param("businessType") String businessType,
             @Param("startAt") OffsetDateTime startAt,

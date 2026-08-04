@@ -1471,14 +1471,15 @@
                      FROM park_order o
                     WHERE o.deleted = FALSE
                       AND (
-                          o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CLOSED')
-                          OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED', 'REJECTED')
+                          o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                          OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'FAILED', 'REJECTED')
                           OR EXISTS (
                               SELECT 1
-                                FROM admin_order_logistics l
-                               WHERE l.order_no = o.order_no
-                                 AND l.deleted = FALSE
-                                 AND l.logistics_status = 'exception'
+                                FROM admin_order_aftersale a
+                               WHERE a.order_no = o.order_no
+                                 AND a.deleted = FALSE
+                                 AND a.aftersale_type = 'refund'
+                                 AND a.aftersale_status IN ('pendingReview', 'processing')
                           )
                       )
                       <if test="businessType != null">
@@ -1680,18 +1681,30 @@
                      o.order_no AS biz_no,
                      <include refid="BusinessTypeExpression"/> AS business_type,
                      CASE
-                         WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE') THEN '退款风险'
-                         WHEN o.order_status = 'CANCELED' THEN '取消订单'
-                         WHEN o.order_status = 'CLOSED' THEN '关闭订单'
-                         WHEN o.order_status = 'REFUNDED' THEN '已退款订单'
-                         ELSE '风险订单'
+                         WHEN COALESCE(o.refund_status, 'NONE') IN ('FAILED', 'REJECTED') THEN '退款异常'
+                         WHEN o.order_status = 'REFUND_REQUESTED'
+                              OR EXISTS (
+                                  SELECT 1
+                                    FROM admin_order_aftersale a
+                                   WHERE a.order_no = o.order_no
+                                     AND a.deleted = FALSE
+                                     AND a.aftersale_type = 'refund'
+                                     AND a.aftersale_status = 'pendingReview'
+                              ) THEN '退款申请'
+                         ELSE '退款处理中'
                      END AS title,
                      CASE
-                         WHEN o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE') THEN 'refunding'
-                         WHEN o.order_status = 'REFUNDED' THEN 'refunded'
-                         WHEN o.order_status = 'CANCELED' THEN 'cancelled'
-                         WHEN o.order_status = 'CLOSED' THEN 'closed'
-                         ELSE 'risk'
+                         WHEN COALESCE(o.refund_status, 'NONE') IN ('FAILED', 'REJECTED') THEN 'failed'
+                         WHEN o.order_status = 'REFUND_REQUESTED'
+                              OR EXISTS (
+                                  SELECT 1
+                                    FROM admin_order_aftersale a
+                                   WHERE a.order_no = o.order_no
+                                     AND a.deleted = FALSE
+                                     AND a.aftersale_type = 'refund'
+                                     AND a.aftersale_status = 'pendingReview'
+                              ) THEN 'pendingReview'
+                         ELSE 'refunding'
                      END AS status,
                      o.payable_amount_cent AS amount_cent,
                      o.updated_at AS created_at,
@@ -1699,8 +1712,16 @@
                 FROM park_order o
                WHERE o.deleted = FALSE
                  AND (
-                     o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CLOSED')
-                     OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED', 'REJECTED')
+                     o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                     OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'FAILED', 'REJECTED')
+                     OR EXISTS (
+                         SELECT 1
+                           FROM admin_order_aftersale a
+                          WHERE a.order_no = o.order_no
+                            AND a.deleted = FALSE
+                            AND a.aftersale_type = 'refund'
+                            AND a.aftersale_status IN ('pendingReview', 'processing')
+                     )
                  )
                  <if test="businessType != null">
                    AND <include refid="BusinessTypeExpression"/> = #{businessType}
@@ -2093,6 +2114,58 @@
                   r.id DESC
     </select>
 
+    <update id="resolveCompletedOrderRiskCandidates">
+        UPDATE admin_order_risk r
+           SET risk_status = 'resolved',
+               processor = COALESCE(NULLIF(r.processor, ''), 'system'),
+               handle_remark = COALESCE(
+                   NULLIF(r.handle_remark, ''),
+                   CASE
+                       WHEN r.risk_title = '退款完成复核' THEN '系统自动完结：退款已完成，无需继续风险跟进'
+                       WHEN o.order_status IN ('CANCELED', 'CLOSED') THEN '系统自动完结：取消/关闭订单不纳入风险统计'
+                       ELSE '系统自动完结：退款申请已闭环'
+                   END
+               ),
+               handled_at = COALESCE(r.handled_at, #{now}),
+               updated_by = 'system',
+               updated_at = #{now},
+               version = r.version + 1
+          FROM park_order o
+         WHERE r.order_no = o.order_no
+           AND r.deleted = FALSE
+           AND o.deleted = FALSE
+           AND r.risk_status IN ('pending', 'processing')
+           AND r.risk_source = 'refund'
+           AND (
+               r.risk_title = '退款完成复核'
+               OR (
+                   (
+                       o.order_status IN ('REFUNDED', 'CANCELED', 'CLOSED')
+                       OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED'
+                   )
+                   AND o.order_status NOT IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                   AND COALESCE(o.refund_status, 'NONE') NOT IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'FAILED', 'REJECTED')
+                   AND NOT EXISTS (
+                       SELECT 1
+                         FROM admin_order_aftersale a
+                        WHERE a.order_no = o.order_no
+                          AND a.deleted = FALSE
+                          AND a.aftersale_type = 'refund'
+                          AND a.aftersale_status IN ('pendingReview', 'processing')
+                   )
+                   AND NOT EXISTS (
+                       SELECT 1
+                         FROM park_order_refund rf
+                        WHERE rf.order_no = o.order_no
+                          AND rf.refund_status IN ('FAILED', 'REJECTED')
+                   )
+               )
+           )
+        <if test="businessType != null">
+           AND <include refid="BusinessTypeExpression"/> = #{businessType}
+        </if>
+    </update>
+
     <insert id="upsertOrderRiskCandidates">
         INSERT INTO admin_order_risk (
             risk_id, order_no, business_type, risk_level, risk_status,
@@ -2109,15 +2182,17 @@
                'pending' AS risk_status,
                CASE
                    WHEN COALESCE(refund_summary.latest_refund_status, COALESCE(o.refund_status, 'NONE')) IN ('FAILED', 'REJECTED') THEN '退款异常风险'
-                   WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED'
-                        OR COALESCE(refund_summary.latest_refund_status, 'NONE') IN ('SUCCESS', 'REFUNDED') THEN '退款完成复核'
+                   WHEN o.order_status = 'REFUND_REQUESTED'
+                        OR COALESCE(o.refund_status, 'NONE') = 'REQUESTED'
+                        OR COALESCE(aftersale_summary.latest_aftersale_status, '') = 'pendingReview' THEN '退款申请待审核'
                    ELSE '退款处理中风险'
                END AS risk_title,
                CASE
                    WHEN COALESCE(refund_summary.latest_refund_status, COALESCE(o.refund_status, 'NONE')) IN ('FAILED', 'REJECTED') THEN
                        CONCAT('订单退款失败或被拒绝，需要人工核对。状态：', COALESCE(refund_summary.latest_refund_status, COALESCE(o.refund_status, 'NONE')))
-                   WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED'
-                        OR COALESCE(refund_summary.latest_refund_status, 'NONE') IN ('SUCCESS', 'REFUNDED') THEN '订单已退款，需进入财务对账复核。'
+                   WHEN o.order_status = 'REFUND_REQUESTED'
+                        OR COALESCE(o.refund_status, 'NONE') = 'REQUESTED'
+                        OR COALESCE(aftersale_summary.latest_aftersale_status, '') = 'pendingReview' THEN '存在待审核退款申请，需人工审核处理。'
                    ELSE '订单存在进行中的退款或售后状态，需要财务跟进。'
                END AS risk_reason,
                CONCAT(
@@ -2137,7 +2212,11 @@
                        ELSE ''
                    END
                ) AS member_text,
-               GREATEST(COALESCE(refund_summary.refund_amount_cent, 0), 0) AS amount_cent,
+               GREATEST(
+                   COALESCE(aftersale_summary.requested_amount_cent, 0),
+                   COALESCE(refund_summary.refund_amount_cent, 0),
+                   0
+               ) AS amount_cent,
                o.created_at AS order_created_at,
                'refund' AS risk_source,
                jsonb_build_object(
@@ -2145,9 +2224,14 @@
                    'orderStatus', o.order_status,
                    'refundStatus', COALESCE(o.refund_status, 'NONE'),
                    'latestRefundStatus', COALESCE(refund_summary.latest_refund_status, ''),
+                   'aftersaleStatus', COALESCE(aftersale_summary.latest_aftersale_status, ''),
                    'refundNo', COALESCE(refund_summary.refund_no, ''),
                    'payRefundNo', COALESCE(refund_summary.pay_refund_no, ''),
-                   'refundAmountCent', GREATEST(COALESCE(refund_summary.refund_amount_cent, 0), 0)
+                   'refundAmountCent', GREATEST(
+                       COALESCE(aftersale_summary.requested_amount_cent, 0),
+                       COALESCE(refund_summary.refund_amount_cent, 0),
+                       0
+                   )
                ) AS risk_payload,
                'system' AS created_by,
                'system' AS updated_by,
@@ -2162,6 +2246,28 @@
                 FROM park_order_refund r
                WHERE r.order_no = o.order_no
           ) refund_summary ON TRUE
+          LEFT JOIN LATERAL (
+              SELECT (ARRAY_AGG(a.aftersale_status ORDER BY a.updated_at DESC, a.id DESC))[1] AS latest_aftersale_status,
+                     COALESCE((
+                         SELECT MAX(
+                             CASE
+                                 WHEN COALESCE(a2.payload-&gt;&gt;'requestedAmount', '') ~ '^[0-9]+$'
+                                     THEN (a2.payload-&gt;&gt;'requestedAmount')::bigint
+                                 ELSE 0
+                             END
+                         )
+                           FROM admin_order_aftersale a2
+                          WHERE a2.order_no = o.order_no
+                            AND a2.deleted = FALSE
+                            AND a2.aftersale_type = 'refund'
+                            AND a2.aftersale_status IN ('pendingReview', 'processing')
+                     ), 0) AS requested_amount_cent
+                FROM admin_order_aftersale a
+               WHERE a.order_no = o.order_no
+                 AND a.deleted = FALSE
+                 AND a.aftersale_type = 'refund'
+                 AND a.aftersale_status IN ('pendingReview', 'processing')
+          ) aftersale_summary ON TRUE
          WHERE o.deleted = FALSE
         <if test="businessType != null">
            AND <include refid="BusinessTypeExpression"/> = #{businessType}
@@ -2173,9 +2279,10 @@
            AND o.created_at &lt; #{endExclusive}
         </if>
            AND (
-               o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
-               OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED', 'FAILED', 'REJECTED')
-               OR COALESCE(refund_summary.latest_refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'SUCCESS', 'REFUNDED', 'FAILED', 'REJECTED')
+               o.order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+               OR COALESCE(o.refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'FAILED', 'REJECTED')
+               OR COALESCE(refund_summary.latest_refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'FAILED', 'REJECTED')
+               OR aftersale_summary.latest_aftersale_status IS NOT NULL
            )
         ON CONFLICT (risk_id) DO UPDATE
            SET business_type = EXCLUDED.business_type,
