@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.controller;
 
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
+import com.example.hellokitty.adminconfig.dto.order.AdminReconciliationPageResult;
 import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository.ExportFileDownload;
@@ -345,9 +346,9 @@ public class OrderAdminController {
     }
 
     @GetMapping("/orders/reconciliation")
-    @Operation(summary = "分页查询订单对账", description = "基于订单主表和退款表返回收退款对账行。支持支付时间与退款时间筛选；两者同时传入时按 OR 命中。")
+    @Operation(summary = "分页查询订单对账", description = "基于订单主表和退款表返回收退款对账行，并附带同筛选条件的支付/退款金额汇总。支持支付时间与退款时间筛选；两者同时传入时按 OR 命中。")
     @RateLimited(resource = "admin-config-http-order-reconciliation-list")
-    public ApiResponse<PageResult<Map<String, Object>>> reconciliation(
+    public ApiResponse<AdminReconciliationPageResult<Map<String, Object>>> reconciliation(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String businessType,
             @RequestParam(required = false) String channel,

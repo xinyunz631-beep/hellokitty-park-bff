@@ -2,6 +2,7 @@ package com.example.hellokitty.adminconfig.service;
 
 import com.example.hellokitty.adminconfig.dto.access.AdminAccessSessionRoleView;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
+import com.example.hellokitty.adminconfig.dto.order.AdminReconciliationPageResult;
 import com.example.hellokitty.adminconfig.dto.order.OrderSensitiveInfoRevealView;
 import com.example.hellokitty.adminconfig.repository.AdminAccessRepository;
 import com.example.hellokitty.adminconfig.repository.OrderAdminRepository;
@@ -296,7 +297,7 @@ public class OrderAdminService {
     }
 
     @RateLimited(resource = "admin-config-order-reconciliation-list")
-    public PageResult<Map<String, Object>> reconciliation(
+    public AdminReconciliationPageResult<Map<String, Object>> reconciliation(
             String keyword,
             String businessType,
             String channel,
