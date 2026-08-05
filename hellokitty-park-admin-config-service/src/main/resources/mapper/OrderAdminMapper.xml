@@ -1899,6 +1899,25 @@
                      COALESCE(NULLIF(f.error_message, ''), NULLIF(f.voucher_payload-&gt;&gt;'message', '')) AS remark
                 FROM park_order_fulfillment f
                WHERE f.order_no = #{orderNo}
+              UNION ALL
+              SELECT CONCAT('ticket_', l.id::text) AS event_id,
+                     'ticketVerify' AS event_type,
+                     '票券核销' AS event_name,
+                     COALESCE(NULLIF(l.after_status, ''), l.operation_status, 'success') AS event_status,
+                     l.operated_at AS occurred_at,
+                     LOWER(COALESCE(NULLIF(l.operator_type, ''), 'thirdparty')) AS operator_type,
+                     COALESCE(
+                         NULLIF(l.operator_name, ''),
+                         NULLIF(l.verify_point, ''),
+                         'zhiyoubao'
+                     ) AS operator_name,
+                     l.ticket_no AS biz_no,
+                     CAST(NULL AS BIGINT) AS amount_cent,
+                     COALESCE(NULLIF(l.remark, ''), NULLIF(l.reason, '')) AS remark
+                FROM admin_ticket_instance_operation_log l
+               WHERE l.order_no = #{orderNo}
+                 AND l.operation_type = 'verify'
+                 AND l.operation_status = 'success'
           ) events
          ORDER BY occurred_at DESC, event_id DESC
     </select>

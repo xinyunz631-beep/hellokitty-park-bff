@@ -38,8 +38,11 @@ class AdminDisplayLabelsTest {
         assertThat(AdminDisplayLabels.operationStatus("WAIT_USE")).isEqualTo("待核销");
         assertThat(AdminDisplayLabels.operationStatus("FULFILLED")).isEqualTo("已履约");
         assertThat(AdminDisplayLabels.operationStatus("USED")).isEqualTo("已核销");
+        assertThat(AdminDisplayLabels.operationStatus("used")).isEqualTo("已核销");
         assertThat(AdminDisplayLabels.orderStatusEventName("zhiyoubaoorderstatuscallback", "订单状态变更"))
                 .isEqualTo("智游宝回调");
+        assertThat(AdminDisplayLabels.orderStatusEventName("fulfillment", "订单状态变更")).isEqualTo("票务出票");
+        assertThat(AdminDisplayLabels.fulfillmentStatus("WAIT_USE")).isEqualTo("待履约");
     }
 
     @Test
