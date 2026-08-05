@@ -2292,6 +2292,7 @@ public class UnifiedOrderService {
                         aggregateQuantity - resolvedUsedNum)
                 : 0;
         int currentUsedNum = currentAggregateZhiyoubaoUsedNum(fulfillments);
+        String aggregateDisplayTicketCode = zhiyoubaoTimelineTicketCode(anchor, ticketCode, callbackFields);
         if (callbackType != ZhiyoubaoCallbackBusinessType.TICKET_RETURN && currentUsedNum > resolvedUsedNum) {
             if (!isZhiyoubaoActiveQuery(callbackFields)) {
                 lifecycleMapper.insertStatusEvent(
@@ -2306,6 +2307,9 @@ public class UnifiedOrderService {
                                 "reason", "USAGE_STATUS_REGRESSION",
                                 "orderCode", orderCode,
                                 "subOrderCode", subOrderCode,
+                                "ticketCode", ticketCode,
+                                "localTicketCode", aggregateDisplayTicketCode,
+                                "voucherCode", aggregateDisplayTicketCode,
                                 "usedNum", usedNum,
                                 "totalNum", totalNum,
                                 "aggregateQuantity", aggregateQuantity
@@ -2465,6 +2469,8 @@ public class UnifiedOrderService {
                             "orderCode", orderCode,
                             "subOrderCode", subOrderCode,
                             "ticketCode", ticketCode,
+                            "localTicketCode", aggregateDisplayTicketCode,
+                            "voucherCode", aggregateDisplayTicketCode,
                             "usedNum", usedNum,
                             "totalNum", totalNum,
                             "returnNum", returnNum,
@@ -2919,6 +2925,30 @@ public class UnifiedOrderService {
     private boolean isZhiyoubaoActiveQuery(Map<String, String> callbackFields) {
         String source = callbackFields == null ? null : callbackFields.get("source");
         return "ACTIVE_QUERY".equalsIgnoreCase(normalizeBlank(source));
+    }
+
+    /**
+     * 时间线展示用券码：优先本地单位票码，便于多二维码回调互相区分。
+     */
+    private String zhiyoubaoTimelineTicketCode(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            String ticketCode,
+            Map<String, String> callbackFields
+    ) {
+        Map<String, Object> payload = payloadMapOf(fulfillment == null ? null : fulfillment.voucherPayload());
+        Map<String, String> unitFields = toTextMap(payload.get("fields"));
+        return firstNonBlank(
+                firstField(unitFields, "localTicketCode"),
+                fulfillment == null ? null : fulfillment.voucherCode(),
+                callbackFields == null
+                        ? null
+                        : firstNonBlank(
+                                callbackFields.get("localTicketCode"),
+                                callbackFields.get("voucherCode"),
+                                callbackFields.get("ticketCode")
+                        ),
+                ticketCode
+        );
     }
 
     private boolean zhiyoubaoRefundedTerminal(

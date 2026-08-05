@@ -1770,7 +1770,17 @@
                      e.created_at AS occurred_at,
                      LOWER(e.operator_type) AS operator_type,
                      COALESCE(NULLIF(e.operator_id, ''), NULLIF(e.event_payload-&gt;&gt;'operatorName', ''), '系统') AS operator_name,
-                     e.order_no AS biz_no,
+                     CASE
+                         WHEN e.event_type IN ('ZHIYOUBAO_ORDER_STATUS_CALLBACK', 'ZHIYOUBAO_ORDER_STATUS_CALLBACK_IGNORED')
+                         THEN COALESCE(
+                             NULLIF(e.event_payload-&gt;&gt;'localTicketCode', ''),
+                             NULLIF(e.event_payload-&gt;&gt;'ticketCode', ''),
+                             NULLIF(e.event_payload-&gt;&gt;'voucherCode', ''),
+                             NULLIF(e.event_payload-&gt;&gt;'subOrderCode', ''),
+                             e.order_no
+                         )
+                         ELSE e.order_no
+                     END AS biz_no,
                      CAST(NULL AS BIGINT) AS amount_cent,
                      COALESCE(NULLIF(e.event_payload-&gt;&gt;'remark', ''), NULLIF(e.event_payload-&gt;&gt;'message', '')) AS remark
                 FROM park_order_status_event e

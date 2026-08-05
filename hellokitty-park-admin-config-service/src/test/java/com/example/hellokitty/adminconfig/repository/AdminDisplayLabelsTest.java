@@ -34,6 +34,12 @@ class AdminDisplayLabelsTest {
         assertThat(AdminDisplayLabels.operationRemark("ZHIYOUBAO_ISSUE_FAILED"))
                 .isEqualTo("智游宝出票失败，系统已自动退款");
         assertThat(AdminDisplayLabels.refundStatus("SUCCESS")).isEqualTo("退款成功");
+        assertThat(AdminDisplayLabels.operationStatus("PART_USED")).isEqualTo("部分核销");
+        assertThat(AdminDisplayLabels.operationStatus("WAIT_USE")).isEqualTo("待核销");
+        assertThat(AdminDisplayLabels.operationStatus("FULFILLED")).isEqualTo("已履约");
+        assertThat(AdminDisplayLabels.operationStatus("USED")).isEqualTo("已核销");
+        assertThat(AdminDisplayLabels.orderStatusEventName("zhiyoubaoorderstatuscallback", "订单状态变更"))
+                .isEqualTo("智游宝回调");
     }
 
     @Test
