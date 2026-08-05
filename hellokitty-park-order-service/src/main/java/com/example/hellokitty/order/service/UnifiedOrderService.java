@@ -2291,9 +2291,7 @@ public class UnifiedOrderService {
                 ? Math.min(returnNum > 0 ? returnNum : aggregateQuantity - resolvedUsedNum,
                         aggregateQuantity - resolvedUsedNum)
                 : 0;
-        int currentUsedNum = fulfillments.stream()
-                .mapToInt(this::currentZhiyoubaoUsedNum)
-                .sum();
+        int currentUsedNum = currentAggregateZhiyoubaoUsedNum(fulfillments);
         if (callbackType != ZhiyoubaoCallbackBusinessType.TICKET_RETURN && currentUsedNum > resolvedUsedNum) {
             if (!isZhiyoubaoActiveQuery(callbackFields)) {
                 lifecycleMapper.insertStatusEvent(
@@ -3052,10 +3050,71 @@ public class UnifiedOrderService {
         return new StatusTransition("WAIT_USE", incoming.fulfillmentStatus(), "WAIT_USE", null, null);
     }
 
+    /**
+     * 读取单条智游宝履约的本地已核销数量。
+     * <p>
+     * 聚合出票（一单一码多张二维码）时，智游宝会按二维码重复推送，payload.callback 里的 usedNum
+     * 是整单进度。若经 {@link #voucherFields} 合并 callback，会把未核销单位票也读成整单 usedNum，
+     * 聚合求和后虚高，后续同进度/更高进度回调会被误判为 USAGE_STATUS_REGRESSION。
+     * 因此这里只读单位票本地字段（fields / 顶层 usedNum），并与主动查询写入的 groupUsedNum 兼容。
+     */
     private int currentZhiyoubaoUsedNum(OrderLifecycleMapper.FulfillmentRow fulfillment) {
+        if (fulfillment == null) {
+            return 0;
+        }
         Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
-        return parseNonNegativeInt(firstField(voucherFields(payload), "usedNum", "useNum", "alreadyCheckNum",
-                "checkedNum", "checkNum"), 0);
+        Map<String, String> unitFields = toTextMap(payload.get("fields"));
+        String unitUsed = firstField(unitFields, "usedNum", "useNum");
+        if (StringUtils.hasText(unitUsed)) {
+            return parseNonNegativeInt(unitUsed, 0);
+        }
+        Object topLevelUsed = payload.get("usedNum");
+        if (topLevelUsed != null && StringUtils.hasText(String.valueOf(topLevelUsed))) {
+            return parseNonNegativeInt(String.valueOf(topLevelUsed), 0);
+        }
+        // 旧数据可能只有核销计数，仍限制在 fields，避免读到 callback 整单进度。
+        int legacyChecked = parseNonNegativeInt(
+                firstField(unitFields, "alreadyCheckNum", "checkedNum", "checkNum"),
+                0
+        );
+        if (legacyChecked > 0) {
+            return legacyChecked;
+        }
+        if (List.of("FULFILLED", "USED").contains(fulfillment.fulfillmentStatus())) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * 聚合单本地已核销张数：优先对各单位票 usedNum 求和；若单位票字段缺失则回退 groupUsedNum。
+     */
+    private int currentAggregateZhiyoubaoUsedNum(List<OrderLifecycleMapper.FulfillmentRow> fulfillments) {
+        if (fulfillments == null || fulfillments.isEmpty()) {
+            return 0;
+        }
+        int unitSum = fulfillments.stream().mapToInt(this::currentZhiyoubaoUsedNum).sum();
+        boolean anyUnitField = fulfillments.stream().anyMatch(fulfillment -> {
+            Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
+            Map<String, String> unitFields = toTextMap(payload.get("fields"));
+            return StringUtils.hasText(firstField(unitFields, "usedNum", "useNum"))
+                    || payload.get("usedNum") != null;
+        });
+        if (anyUnitField) {
+            return unitSum;
+        }
+        return fulfillments.stream()
+                .mapToInt(fulfillment -> {
+                    Map<String, Object> payload = payloadMapOf(fulfillment.voucherPayload());
+                    Map<String, String> unitFields = toTextMap(payload.get("fields"));
+                    int groupUsed = parseNonNegativeInt(firstField(unitFields, "groupUsedNum"), -1);
+                    if (groupUsed < 0 && payload.get("groupUsedNum") != null) {
+                        groupUsed = parseNonNegativeInt(String.valueOf(payload.get("groupUsedNum")), -1);
+                    }
+                    return Math.max(groupUsed, 0);
+                })
+                .max()
+                .orElse(0);
     }
 
     private PreparedOrder prepare(String userId, OrderUnifiedRequest request, boolean validateTicketGoodsCodeBeforeQuote) {
