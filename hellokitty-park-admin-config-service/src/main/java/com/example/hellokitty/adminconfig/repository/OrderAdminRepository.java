@@ -1757,14 +1757,19 @@ public class OrderAdminRepository {
 
     private Map<String, Object> toTimelineEvent(TimelineEventRow row) {
         String eventName = row.eventName();
-        if ("fulfillment".equalsIgnoreCase(row.eventType()) && StringUtils.hasText(eventName)) {
+        String eventType = firstText(row.eventType(), "");
+        boolean statusEvent = StringUtils.hasText(row.eventId()) && row.eventId().startsWith("status_");
+        // status 表的 FULFILLMENT 事件默认 eventName=订单状态变更，不能走履约类型翻译（会原样留下「订单状态变更」）。
+        if (statusEvent || !StringUtils.hasText(eventName) || "订单状态变更".equals(eventName)) {
+            eventName = AdminDisplayLabels.orderStatusEventName(eventType, eventName);
+        } else if ("fulfillment".equalsIgnoreCase(eventType)) {
             eventName = AdminDisplayLabels.fulfillmentType(eventName);
-        } else if (!StringUtils.hasText(eventName) || "订单状态变更".equals(eventName)) {
-            eventName = AdminDisplayLabels.orderStatusEventName(row.eventType(), eventName);
+        } else if ("ticketverify".equalsIgnoreCase(eventType.replace("_", ""))) {
+            eventName = "票券核销";
         }
         return timelineEvent(
                 row.eventId(),
-                row.eventType(),
+                eventType,
                 eventName,
                 row.eventStatus(),
                 row.occurredAt(),
@@ -1777,7 +1782,7 @@ public class OrderAdminRepository {
     }
 
     /**
-     * 订单主档已合成「订单创建 / 支付成功」，对应 CREATE / PAYMENT_* 状态事件不再重复展示。
+     * 订单主档已合成「订单创建 / 支付成功」；出票明细已由履约行展示，对应 status 事件不再重复。
      */
     private boolean includeTimelineStatusEvent(TimelineEventRow row) {
         if (row == null || !StringUtils.hasText(row.eventId()) || !row.eventId().startsWith("status_")) {
@@ -1785,7 +1790,7 @@ public class OrderAdminRepository {
         }
         String type = row.eventType() == null ? "" : row.eventType().trim().toLowerCase(Locale.ROOT).replace("_", "");
         return switch (type) {
-            case "create", "paymentstarted", "paymentpaid", "payment", "pay" -> false;
+            case "create", "paymentstarted", "paymentpaid", "payment", "pay", "fulfillment" -> false;
             default -> true;
         };
     }
@@ -1806,13 +1811,15 @@ public class OrderAdminRepository {
         view.put("eventId", eventId);
         view.put("eventType", eventType);
         view.put("eventName", eventName);
-        // 退款事件状态走退款枚举；履约/智游宝等时间线状态走订单履约态中文。
+        // 退款走退款枚举；履约行走履约态；其余（含票券核销/状态事件）走操作态中文。
         String normalizedEventStatus = firstText(eventStatus, "");
+        String normalizedEventType = firstText(eventType, "");
+        boolean fulfillmentRow = StringUtils.hasText(eventId) && eventId.startsWith("fulfillment_");
         view.put("eventStatus", normalizedEventStatus);
         view.put("eventStatusCode", normalizedEventStatus);
-        if ("refund".equalsIgnoreCase(firstText(eventType, ""))) {
+        if ("refund".equalsIgnoreCase(normalizedEventType)) {
             view.put("eventStatusDisplay", AdminDisplayLabels.refundStatus(normalizedEventStatus));
-        } else if ("fulfillment".equalsIgnoreCase(firstText(eventType, ""))) {
+        } else if ("fulfillment".equalsIgnoreCase(normalizedEventType) && fulfillmentRow) {
             view.put("eventStatusDisplay", AdminDisplayLabels.fulfillmentStatus(normalizedEventStatus));
         } else {
             view.put("eventStatusDisplay", AdminDisplayLabels.operationStatus(normalizedEventStatus));
