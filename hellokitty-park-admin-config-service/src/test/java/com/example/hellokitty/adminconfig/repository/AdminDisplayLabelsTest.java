@@ -41,6 +41,10 @@ class AdminDisplayLabelsTest {
         assertThat(AdminDisplayLabels.operationStatus("used")).isEqualTo("已核销");
         assertThat(AdminDisplayLabels.operationStatus("REFUNDING")).isEqualTo("退款中");
         assertThat(AdminDisplayLabels.operationStatus("refunding")).isEqualTo("退款中");
+        assertThat(AdminDisplayLabels.operationStatus("pendingReview")).isEqualTo("待审核");
+        assertThat(AdminDisplayLabels.aftersaleStatus("pendingReview")).isEqualTo("待审核");
+        assertThat(AdminDisplayLabels.fulfillmentStatus("REFUNDED")).isEqualTo("已退款");
+        assertThat(AdminDisplayLabels.fulfillmentStatus("refunded")).isEqualTo("已退款");
         assertThat(AdminDisplayLabels.orderStatusEventName("zhiyoubaoorderstatuscallback", "订单状态变更"))
                 .isEqualTo("智游宝回调");
         assertThat(AdminDisplayLabels.orderStatusEventName("fulfillment", "订单状态变更")).isEqualTo("票务出票");
@@ -49,7 +53,7 @@ class AdminDisplayLabelsTest {
 
     @Test
     void commonAdminEnumsUseChineseLabelsWithoutLosingUnknownValues() {
-        assertThat(AdminDisplayLabels.businessType("ticket")).isEqualTo("票务");
+        assertThat(AdminDisplayLabels.businessType("ticket")).isEqualTo("门票");
         assertThat(AdminDisplayLabels.businessType("MALL")).isEqualTo("商城");
         assertThat(AdminDisplayLabels.paymentStatus("refunding")).isEqualTo("退款中");
         assertThat(AdminDisplayLabels.fulfillmentStatus("shipping")).isEqualTo("配送中");
