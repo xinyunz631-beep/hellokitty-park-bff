@@ -34,6 +34,7 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredE
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderRefundItemRequest;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import feign.FeignException;
@@ -1033,10 +1034,10 @@ public class OrderAdminRepository {
             }
             return toAftersale(resolveAftersale(recordId));
         }
-        String recordId = "AFTERSALE_" + LocalDateTime.now(DEFAULT_ZONE).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
-                + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String recordId = BusinessNoGenerator.nextOrderRelatedNo("RF");
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
         payload.put("recordId", recordId);
+        payload.put("aftersaleNo", recordId);
         payload.put("orderNo", order.orderNo());
         payload.put("businessType", order.businessType());
         payload.put("aftersaleType", "refund");
@@ -2282,9 +2283,11 @@ public class OrderAdminRepository {
     }
 
     private String resolveVisibleAftersaleNo(AftersaleRow row, Map<String, Object> view) {
+        // 待审核也可能只有 payload.aftersaleNo（历史 AFTERSALE_ 主键回填的 RF 展示号）。
         String preferred = firstPreferredVisibleRefundNo(
                 row == null ? null : row.latestRefundNo(),
                 text(view.get("refundNo")),
+                text(view.get("aftersaleNo")),
                 text(view.get("backendRefundNo"))
         );
         if (StringUtils.hasText(preferred)) {

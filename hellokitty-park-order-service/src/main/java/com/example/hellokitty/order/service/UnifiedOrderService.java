@@ -1094,6 +1094,7 @@ public class UnifiedOrderService {
     ) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("recordId", recordId);
+        payload.put("aftersaleNo", recordId);
         payload.put("orderNo", row.orderNo());
         payload.put("businessType", businessType);
         payload.put("aftersaleType", "refund");
@@ -1201,8 +1202,8 @@ public class UnifiedOrderService {
     }
 
     private String nextAftersaleRecordId() {
-        return "AFTERSALE_" + LocalDateTime.now(DEFAULT_ZONE).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
-                + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        // 待审核也直接发 RF202… 业务号，避免控制台/小程序露出 AFTERSALE_ 内部申请号。
+        return nextBusinessNo("RF");
     }
 
     private OrderOperationResponse refundLockedOrder(
@@ -8505,7 +8506,12 @@ public class UnifiedOrderService {
             Map<String, Object> payload = payloadMapOf(application.payload());
             String rawStatus = firstNonBlank(application.aftersaleStatus(), textValue(payload.get("aftersaleStatus")));
             String normalizedStatus = normalizeAuxiliaryStatus(rawStatus);
-            putIfText(enriched, "aftersaleNo", application.recordId());
+            // 优先 payload.aftersaleNo（历史 AFTERSALE_ 主键可回填 RF 展示号），再回退 recordId。
+            putIfText(
+                    enriched,
+                    "aftersaleNo",
+                    firstNonBlank(textValue(payload.get("aftersaleNo")), application.recordId())
+            );
             putIfText(enriched, "aftersaleStatusRaw", rawStatus);
             putIfText(enriched, "aftersaleStatus", normalizedStatus);
             putIfText(enriched, "refundApplyStatus", normalizedStatus);
