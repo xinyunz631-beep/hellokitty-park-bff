@@ -639,9 +639,10 @@ public class BffOrderAftersaleService {
 
     private String resolveMallAftersaleFailureReason(OrderView order) {
         Map<String, String> context = order == null ? null : order.context();
+        // context / 票券两侧都走成功文案过滤，避免历史回执 description=成功 被当成失败原因。
         return firstText(
-                text(context == null ? null : context.get("aftersaleFailureReason")),
-                text(context == null ? null : context.get("thirdPartyFailureReason")),
+                normalizeFailureReasonText(text(context == null ? null : context.get("aftersaleFailureReason"))),
+                normalizeFailureReasonText(text(context == null ? null : context.get("thirdPartyFailureReason"))),
                 resolveTicketVoucherFailureReason(order)
         );
     }
