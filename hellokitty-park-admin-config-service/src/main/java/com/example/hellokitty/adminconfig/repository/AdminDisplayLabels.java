@@ -595,6 +595,7 @@ final class AdminDisplayLabels {
             case "success", "succeeded", "completed" -> "成功";
             case "failed", "fail" -> "失败";
             case "pending", "processing" -> "处理中";
+            case "refunding", "refundpending", "refundprocessing" -> "退款中";
             case "refunded", "refundsuccess" -> "退款成功";
             case "partrefunded", "partiallyrefunded" -> "部分退款";
             case "fulfilling" -> "履约中";
