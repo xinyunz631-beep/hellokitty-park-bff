@@ -87,6 +87,7 @@
             <arg column="order_created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="contact_name" javaType="java.lang.String"/>
             <arg column="contact_phone" javaType="java.lang.String"/>
+            <arg column="latest_refund_no" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -860,6 +861,24 @@
          LIMIT 1
     </select>
 
+    <sql id="AftersaleLatestRefundJoin">
+        LEFT JOIN LATERAL (
+            SELECT r.refund_no
+              FROM park_order_refund r
+             WHERE r.order_no = a.order_no
+               AND COALESCE(r.refund_no, '') &lt;&gt; ''
+             ORDER BY CASE
+                          WHEN r.refund_no LIKE 'RF202%' THEN 0
+                          WHEN r.refund_no LIKE 'RFOPS%' THEN 1
+                          WHEN r.refund_no LIKE 'RFZ%' THEN 9
+                          WHEN r.refund_no LIKE 'RF%' THEN 2
+                          ELSE 8
+                      END,
+                      r.id DESC
+             LIMIT 1
+        ) latest_refund ON TRUE
+    </sql>
+
     <sql id="AftersaleRowsCte">
         WITH rows AS (
             SELECT a.record_id,
@@ -874,9 +893,11 @@
                    o.created_at AS order_created_at,
                    o.contact_name,
                    o.contact_phone,
+                   latest_refund.refund_no AS latest_refund_no,
                    0 AS source_rank
               FROM admin_order_aftersale a
               LEFT JOIN park_order o ON o.order_no = a.order_no AND o.deleted = FALSE
+              <include refid="AftersaleLatestRefundJoin"/>
              WHERE a.deleted = FALSE
             UNION ALL
             SELECT CONCAT('REFUND_', r.refund_no) AS record_id,
@@ -896,7 +917,7 @@
                    jsonb_build_object(
                        'id', CONCAT('REFUND_', r.refund_no),
                        'orderId', r.order_no,
-                       'aftersaleNo', CONCAT('REFUND_', r.refund_no),
+                       'aftersaleNo', r.refund_no,
                        'orderNo', r.order_no,
                        'businessType', CASE o.scene_type
                            WHEN 'MALL' THEN 'mall'
@@ -954,6 +975,7 @@
                    o.created_at AS order_created_at,
                    o.contact_name,
                    o.contact_phone,
+                   r.refund_no AS latest_refund_no,
                    1 AS source_rank
               FROM park_order_refund r
               JOIN park_order o ON o.order_no = r.order_no AND o.deleted = FALSE
@@ -978,6 +1000,7 @@
         <if test="keyword != null">
             AND (record_id ILIKE CONCAT('%', #{keyword}, '%')
                  OR order_no ILIKE CONCAT('%', #{keyword}, '%')
+                 OR latest_refund_no ILIKE CONCAT('%', #{keyword}, '%')
                  OR payload::text ILIKE CONCAT('%', #{keyword}, '%'))
         </if>
         <if test="businessType != null">
@@ -1017,7 +1040,8 @@
                updated_at,
                order_created_at,
                contact_name,
-               contact_phone
+               contact_phone,
+               latest_refund_no
           FROM rows
         <include refid="AftersaleRowsFilters"/>
          ORDER BY updated_at DESC, source_rank ASC, record_id DESC
@@ -1036,11 +1060,17 @@
                a.updated_at,
                o.created_at AS order_created_at,
                o.contact_name,
-               o.contact_phone
+               o.contact_phone,
+               latest_refund.refund_no AS latest_refund_no
           FROM admin_order_aftersale a
           LEFT JOIN park_order o ON o.order_no = a.order_no AND o.deleted = FALSE
+          <include refid="AftersaleLatestRefundJoin"/>
          WHERE a.deleted = FALSE
-           AND (a.record_id = #{identity} OR a.id::text = #{identity})
+           AND (
+                a.record_id = #{identity}
+                OR a.id::text = #{identity}
+                OR latest_refund.refund_no = #{identity}
+           )
          LIMIT 1
     </select>
 

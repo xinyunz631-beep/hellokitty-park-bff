@@ -17,8 +17,12 @@ class OrderAdminMapperXmlTest {
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
 
             assertThat(xml).contains("<sql id=\"AftersaleRowsCte\">");
+            assertThat(xml).contains("<sql id=\"AftersaleLatestRefundJoin\">");
+            assertThat(xml).contains("latest_refund.refund_no AS latest_refund_no");
+            assertThat(xml).contains("OR latest_refund_no ILIKE CONCAT('%', #{keyword}, '%')");
             assertThat(xml).contains("FROM park_order_refund r");
             assertThat(xml).contains("CONCAT('REFUND_', r.refund_no)");
+            assertThat(xml).contains("'aftersaleNo', r.refund_no");
             assertThat(xml).contains("同单已有售后申请时，不再用退款流水合成第二行");
             assertThat(xml).contains("order_created_at");
             assertThat(xml).contains("<sql id=\"LogisticsRowsCte\">");

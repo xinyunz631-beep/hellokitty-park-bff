@@ -636,7 +636,8 @@ class OrderAdminRepositoryTest {
                 OffsetDateTime.parse("2026-07-24T13:00:00+08:00"),
                 OffsetDateTime.parse("2026-07-24T11:00:00+08:00"),
                 "测试会员",
-                "13800000000"
+                "13800000000",
+                null
         ));
 
         Map<String, Object> response = repository.manualRefund("TKT-MANUAL-1", Map.of(
@@ -734,7 +735,8 @@ class OrderAdminRepositoryTest {
                         updatedAt,
                         updatedAt.minusDays(1),
                         "测试会员",
-                        "13800000000"
+                        "13800000000",
+                        null
                 )));
 
         Map<String, Object> aftersale = repository
@@ -752,6 +754,41 @@ class OrderAdminRepositoryTest {
         assertThat(progress).singleElement().satisfies(item -> assertThat(item)
                 .containsEntry("operator", "智游宝回调")
                 .containsEntry("operatorCode", "zhiyoubao-callback"));
+    }
+
+    @Test
+    void aftersalesPrefersBusinessRefundNoOverInternalAftersaleId() {
+        OffsetDateTime updatedAt = OffsetDateTime.parse("2026-08-05T13:47:04+08:00");
+        when(mapper.countAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(1L);
+        when(mapper.findAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(20), eq(0)))
+                .thenReturn(List.of(new AftersaleRow(
+                        "AFTERSALE_20260805134704_b304fb70",
+                        "TKT2026071509545730385222E",
+                        "ticket",
+                        "refund",
+                        "completed",
+                        "{\"reason\":\"智游宝退票回调\",\"backendRefundNo\":\"RFZB31B643DA7B14DB096683925AB0B72BD\"}",
+                        "zhiyoubao-callback",
+                        updatedAt,
+                        updatedAt,
+                        updatedAt.minusDays(21),
+                        "王璐",
+                        "18458258588",
+                        "RF20260805134659928RP27TC"
+                )));
+
+        Map<String, Object> aftersale = repository
+                .aftersales(null, null, null, null, null, null, 1, 20)
+                .list()
+                .get(0);
+
+        assertThat(aftersale)
+                .containsEntry("aftersaleNo", "RF20260805134659928RP27TC")
+                .containsEntry("aftersaleRecordId", "AFTERSALE_20260805134704_b304fb70")
+                .containsEntry("id", "AFTERSALE_20260805134704_b304fb70")
+                .containsEntry("refundNo", "RF20260805134659928RP27TC")
+                .containsEntry("orderNo", "TKT2026071509545730385222E");
     }
 
     @Test
@@ -1706,7 +1743,8 @@ class OrderAdminRepositoryTest {
                 now,
                 now.minusDays(1),
                 "测试会员",
-                "13800000000"
+                "13800000000",
+                null
         );
     }
 

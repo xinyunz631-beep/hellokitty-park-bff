@@ -2243,7 +2243,15 @@ public class OrderAdminRepository {
         Map<String, Object> view = payload(row.payload());
         view.putIfAbsent("id", row.recordId());
         view.putIfAbsent("orderId", row.orderNo());
-        view.put("aftersaleNo", row.recordId());
+        // 运营可见售后单号优先 RF202… 退款号；AFTERSALE_ / REFUND_ 仅作内部主键。
+        String visibleAftersaleNo = resolveVisibleAftersaleNo(row, view);
+        view.put("aftersaleNo", visibleAftersaleNo);
+        if (StringUtils.hasText(visibleAftersaleNo) && !visibleAftersaleNo.equals(row.recordId())) {
+            view.put("aftersaleRecordId", row.recordId());
+        }
+        if (StringUtils.hasText(row.latestRefundNo())) {
+            view.putIfAbsent("refundNo", row.latestRefundNo());
+        }
         view.put("orderNo", row.orderNo());
         view.put("businessType", row.businessType());
         view.put("aftersaleType", row.aftersaleType());
@@ -2271,6 +2279,61 @@ public class OrderAdminRepository {
         normalizeAftersaleOperatorDisplays(view);
         AdminDisplayLabels.addDisplayFields(view, "businessType", "aftersaleType", "aftersaleStatus");
         return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
+    }
+
+    private String resolveVisibleAftersaleNo(AftersaleRow row, Map<String, Object> view) {
+        String preferred = firstPreferredVisibleRefundNo(
+                row == null ? null : row.latestRefundNo(),
+                text(view.get("refundNo")),
+                text(view.get("backendRefundNo"))
+        );
+        if (StringUtils.hasText(preferred)) {
+            return preferred;
+        }
+        String recordId = row == null ? null : row.recordId();
+        if (StringUtils.hasText(recordId) && recordId.regionMatches(true, 0, "REFUND_", 0, "REFUND_".length())) {
+            String stripped = recordId.substring("REFUND_".length());
+            if (isPreferredVisibleRefundNo(stripped)) {
+                return stripped;
+            }
+        }
+        if (StringUtils.hasText(recordId)
+                && !recordId.regionMatches(true, 0, "AFTERSALE_", 0, "AFTERSALE_".length())) {
+            return recordId;
+        }
+        return firstText(recordId);
+    }
+
+    private String firstPreferredVisibleRefundNo(String... candidates) {
+        if (candidates == null) {
+            return null;
+        }
+        for (String candidate : candidates) {
+            if (isPreferredVisibleRefundNo(candidate)) {
+                return candidate.trim();
+            }
+        }
+        return null;
+    }
+
+    private boolean isPreferredVisibleRefundNo(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String normalized = value.trim();
+        if (normalized.regionMatches(true, 0, "AFTERSALE_", 0, "AFTERSALE_".length())
+                || normalized.regionMatches(true, 0, "REFUND_", 0, "REFUND_".length())) {
+            return false;
+        }
+        // 优先业务退款号 RF202… / RFOPS…；长串 RFZ… 为智游宝内部号，不作为运营主展示。
+        if (normalized.regionMatches(true, 0, "RF202", 0, 5)
+                || normalized.regionMatches(true, 0, "RFOPS", 0, 5)) {
+            return true;
+        }
+        if (normalized.regionMatches(true, 0, "RFZ", 0, 3) && normalized.length() > 20) {
+            return false;
+        }
+        return normalized.regionMatches(true, 0, "RF", 0, 2);
     }
 
     private void normalizeAftersaleOperatorDisplays(Map<String, Object> view) {

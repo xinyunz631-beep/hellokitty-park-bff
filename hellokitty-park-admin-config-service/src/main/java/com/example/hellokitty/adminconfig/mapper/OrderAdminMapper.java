@@ -572,7 +572,8 @@ public interface OrderAdminMapper {
             OffsetDateTime updatedAt,
             OffsetDateTime orderCreatedAt,
             String contactName,
-            String contactPhone
+            String contactPhone,
+            String latestRefundNo
     ) {
     }
 
