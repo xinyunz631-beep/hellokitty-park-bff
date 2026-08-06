@@ -654,6 +654,30 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldNotExposeOpsRefundSyncRemarkAsAftersaleFailureReason() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 8, 3, 16, 38, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("REFUNDED", "REFUNDED", "REFUNDED", now);
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202607262026456399J2224")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202607262026456399J2224")).thenReturn(List.of());
+        when(lifecycleMapper.findFulfillments("TKT202607262026456399J2224", null, null)).thenReturn(List.of());
+        when(lifecycleMapper.findLatestRelevantStatusEvent("TKT202607262026456399J2224")).thenReturn(
+                new OrderLifecycleMapper.StatusEventRow(
+                        "PAY_REFUND_STATUS_SYNCED",
+                        "{\"reason\":\"微信支付已成功，补齐订单退款终态\",\"refundNo\":\"RFZ9D25D33AB4564BE5A9C9CE36AC08A4DF\"}",
+                        now
+                )
+        );
+        when(lifecycleMapper.findLatestRefund("TKT202607262026456399J2224")).thenReturn(null);
+
+        OrderView view = service.detail("external-user-1", "TKT202607262026456399J2224");
+
+        assertThat(view.context().get("aftersaleFailureReason")).isNull();
+    }
+
+    @Test
     void confirmReceiveShouldCompleteMallOrder() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);

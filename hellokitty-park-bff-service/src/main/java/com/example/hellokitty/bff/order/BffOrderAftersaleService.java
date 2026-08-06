@@ -720,12 +720,13 @@ public class BffOrderAftersaleService {
     }
 
     private boolean isSuccessLikeReasonText(String value) {
-        String key = value.trim()
+        String normalized = value.trim();
+        String key = normalized
                 .replace("_", "")
                 .replace("-", "")
                 .replace(" ", "")
                 .toLowerCase(Locale.ROOT);
-        return Set.of(
+        if (Set.of(
                 "成功",
                 "success",
                 "ok",
@@ -736,17 +737,30 @@ public class BffOrderAftersaleService {
                 "处理成功",
                 "retreatsuccess",
                 "refundsuccess"
-        ).contains(key);
+        ).contains(key)) {
+            return true;
+        }
+        return normalized.contains("补齐订单退款终态")
+                || normalized.contains("微信支付已成功")
+                || normalized.contains("数据修复")
+                || (normalized.contains("已成功") && !normalized.contains("失败"));
     }
 
     private String resolveMallAftersaleServiceNo(OrderView order) {
         Map<String, String> context = order == null ? null : order.context();
-        return firstText(
+        String refundNo = firstText(text(context == null ? null : context.get("refundNo")));
+        String aftersaleNo = firstText(
                 text(context == null ? null : context.get("aftersaleNo")),
-                text(context == null ? null : context.get("afterSaleNo")),
-                text(context == null ? null : context.get("refundNo")),
-                order == null ? null : order.orderNo()
+                text(context == null ? null : context.get("afterSaleNo"))
         );
+        // 用户可见售后单号优先 RF2026…；AFTERSALE_ 仅为内部申请号。
+        if (StringUtils.hasText(refundNo)) {
+            return refundNo;
+        }
+        if (StringUtils.hasText(aftersaleNo) && !aftersaleNo.regionMatches(true, 0, "AFTERSALE_", 0, "AFTERSALE_".length())) {
+            return aftersaleNo;
+        }
+        return firstText(order == null ? null : order.orderNo(), aftersaleNo);
     }
 
     private String resolveMallAftersaleAmountText(OrderView order) {
