@@ -8501,27 +8501,38 @@ public class UnifiedOrderService {
             return enriched;
         }
         OrderLifecycleMapper.AftersaleApplicationRow application = lifecycleMapper.findLatestRefundApplication(row.orderNo());
-        if (application == null) {
+        OrderLifecycleMapper.RefundRow latestRefund = lifecycleMapper.findLatestRefund(row.orderNo());
+        if (application == null && latestRefund == null) {
             return enriched;
         }
-        Map<String, Object> payload = payloadMapOf(application.payload());
-        String rawStatus = firstNonBlank(application.aftersaleStatus(), textValue(payload.get("aftersaleStatus")));
-        String normalizedStatus = normalizeAuxiliaryStatus(rawStatus);
-        putIfText(enriched, "aftersaleNo", application.recordId());
-        putIfText(enriched, "aftersaleStatusRaw", rawStatus);
-        putIfText(enriched, "aftersaleStatus", normalizedStatus);
-        putIfText(enriched, "refundApplyStatus", normalizedStatus);
-        putIfText(enriched, "refundApplyStatusRaw", rawStatus);
-        putIfText(enriched, "aftersaleType", textValue(payload.get("aftersaleType")));
-        putIfText(enriched, "aftersaleReason", textValue(payload.get("reason")));
-        putIfText(enriched, "refundReason", textValue(payload.get("reason")));
-        Long requestedAmount = longValue(payload.get("requestedAmount"));
-        if (requestedAmount != null) {
-            enriched.put("refundAmountCent", String.valueOf(requestedAmount));
-            enriched.put("aftersaleAmountCent", String.valueOf(requestedAmount));
+        if (application != null) {
+            Map<String, Object> payload = payloadMapOf(application.payload());
+            String rawStatus = firstNonBlank(application.aftersaleStatus(), textValue(payload.get("aftersaleStatus")));
+            String normalizedStatus = normalizeAuxiliaryStatus(rawStatus);
+            putIfText(enriched, "aftersaleNo", application.recordId());
+            putIfText(enriched, "aftersaleStatusRaw", rawStatus);
+            putIfText(enriched, "aftersaleStatus", normalizedStatus);
+            putIfText(enriched, "refundApplyStatus", normalizedStatus);
+            putIfText(enriched, "refundApplyStatusRaw", rawStatus);
+            putIfText(enriched, "aftersaleType", textValue(payload.get("aftersaleType")));
+            putIfText(enriched, "aftersaleReason", textValue(payload.get("reason")));
+            putIfText(enriched, "refundReason", textValue(payload.get("reason")));
+            Long requestedAmount = longValue(payload.get("requestedAmount"));
+            if (requestedAmount != null) {
+                enriched.put("refundAmountCent", String.valueOf(requestedAmount));
+                enriched.put("aftersaleAmountCent", String.valueOf(requestedAmount));
+            }
+            if (application.updatedAt() != null) {
+                enriched.put("aftersaleUpdatedAt", application.updatedAt().toString());
+            }
         }
-        if (application.updatedAt() != null) {
-            enriched.put("aftersaleUpdatedAt", application.updatedAt().toString());
+        // 小程序售后单号优先展示 RF2026… 退款号，而不是 AFTERSALE_ 内部申请号。
+        if (latestRefund != null) {
+            putIfText(enriched, "refundNo", latestRefund.refundNo());
+            if (!StringUtils.hasText(enriched.get("refundAmountCent")) && latestRefund.refundAmountCent() > 0) {
+                enriched.put("refundAmountCent", String.valueOf(latestRefund.refundAmountCent()));
+                enriched.put("aftersaleAmountCent", String.valueOf(latestRefund.refundAmountCent()));
+            }
         }
         return enriched;
     }
@@ -8653,6 +8664,14 @@ public class UnifiedOrderService {
         Map<String, Object> payload = payloadMapOf(event.eventPayload());
         Map<String, String> fields = toTextMap(payload.get("fields"));
         Map<String, String> thirdparty = toTextMap(payload.get("thirdparty"));
+        String eventType = firstNonBlank(event.eventType()).toUpperCase(Locale.ROOT);
+        // 非失败事件（如运维补齐退款终态）常带 reason 成功说明，不能当失败原因展示。
+        if (!(eventType.contains("FAIL") || eventType.contains("ERROR") || eventType.contains("COMPENSATION"))) {
+            return readableFailureText(
+                    textValue(payload.get("error")),
+                    textValue(payload.get("issueError"))
+            );
+        }
         return readableFailureText(
                 textValue(payload.get("error")),
                 textValue(payload.get("issueError")),
@@ -8710,12 +8729,13 @@ public class UnifiedOrderService {
     }
 
     private boolean isSuccessLikeFailureReason(String value) {
-        String key = value.trim()
+        String normalized = value.trim();
+        String key = normalized
                 .replace("_", "")
                 .replace("-", "")
                 .replace(" ", "")
                 .toLowerCase(Locale.ROOT);
-        return Set.of(
+        if (Set.of(
                 "成功",
                 "success",
                 "ok",
@@ -8726,7 +8746,14 @@ public class UnifiedOrderService {
                 "处理成功",
                 "retreatsuccess",
                 "refundsuccess"
-        ).contains(key);
+        ).contains(key)) {
+            return true;
+        }
+        // 运维补齐/支付已成功类备注，属于成功说明而不是失败原因。
+        return normalized.contains("补齐订单退款终态")
+                || normalized.contains("微信支付已成功")
+                || normalized.contains("数据修复")
+                || (normalized.contains("已成功") && !normalized.contains("失败"));
     }
 
     private String normalizeFailureReason(String value) {
