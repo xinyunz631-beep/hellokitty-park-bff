@@ -743,6 +743,8 @@ public class BffOrderAftersaleService {
         return normalized.contains("补齐订单退款终态")
                 || normalized.contains("微信支付已成功")
                 || normalized.contains("数据修复")
+                || normalized.contains("智游宝退票回调自动退款")
+                || normalized.contains("智游宝退票回调已自动审核并退款")
                 || (normalized.contains("已成功") && !normalized.contains("失败"));
     }
 
