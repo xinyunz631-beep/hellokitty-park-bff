@@ -8702,7 +8702,31 @@ public class UnifiedOrderService {
             return false;
         }
         String normalized = value.trim();
+        // 智游宝成功回执常带 description=成功，不能当作售后失败原因回传给 BFF/小程序。
+        if (isSuccessLikeFailureReason(normalized)) {
+            return false;
+        }
         return normalized.length() >= 2 && !normalized.matches("^[A-Z0-9_\\-]+$");
+    }
+
+    private boolean isSuccessLikeFailureReason(String value) {
+        String key = value.trim()
+                .replace("_", "")
+                .replace("-", "")
+                .replace(" ", "")
+                .toLowerCase(Locale.ROOT);
+        return Set.of(
+                "成功",
+                "success",
+                "ok",
+                "true",
+                "0",
+                "退款成功",
+                "退票成功",
+                "处理成功",
+                "retreatsuccess",
+                "refundsuccess"
+        ).contains(key);
     }
 
     private String normalizeFailureReason(String value) {

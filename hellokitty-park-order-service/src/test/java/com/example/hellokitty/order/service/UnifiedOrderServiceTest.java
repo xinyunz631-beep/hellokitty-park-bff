@@ -620,6 +620,40 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldNotExposeZhiyoubaoSuccessDescriptionAsAftersaleFailureReason() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 7, 25, 9, 1, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = mallOrderRow("REFUNDED", "REFUNDED", "REFUNDED", now);
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT20260723154132445S7222V")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT20260723154132445S7222V")).thenReturn(List.of());
+        when(lifecycleMapper.findFulfillments("TKT20260723154132445S7222V", null, null)).thenReturn(List.of(
+                new OrderLifecycleMapper.FulfillmentRow(
+                        "FF20260723154141665S72225",
+                        "TKT20260723154132445S7222V",
+                        "1",
+                        "TICKET",
+                        "TICKET_CODE",
+                        "REFUNDED",
+                        "ZHIYOUBAO",
+                        "TKT20260723154132445S7222V",
+                        "TKT20260723154132445S7222V-1",
+                        "{\"code\":\"0\",\"fields\":{\"description\":\"成功\",\"ticketStatus\":\"un_check\",\"orderStatus\":\"un_check\"}}",
+                        null
+                )
+        ));
+        when(lifecycleMapper.findLatestRelevantStatusEvent("TKT20260723154132445S7222V")).thenReturn(null);
+        when(lifecycleMapper.findLatestRefund("TKT20260723154132445S7222V")).thenReturn(null);
+
+        OrderView view = service.detail("external-user-1", "TKT20260723154132445S7222V");
+
+        assertThat(view.context().get("aftersaleFailureReason")).isNull();
+        assertThat(view.context().get("orderFailureReason")).isNull();
+        assertThat(view.context().get("fulfillmentFailureReason")).isNull();
+    }
+
+    @Test
     void confirmReceiveShouldCompleteMallOrder() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);
