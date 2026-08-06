@@ -651,7 +651,7 @@ public class BffOrderAftersaleService {
             return "";
         }
         for (Map<String, Object> voucher : order.ticketVouchers()) {
-            if (voucher == null || voucher.isEmpty()) {
+            if (voucher == null || voucher.isEmpty() || !isTicketVoucherFailureCandidate(voucher)) {
                 continue;
             }
             String failureReason = normalizeFailureReasonText(firstText(
@@ -674,6 +674,26 @@ public class BffOrderAftersaleService {
         return "";
     }
 
+    /**
+     * 仅在票券明确失败时抽取失败原因；智游宝成功回执常带 description=成功，不能当失败原因展示。
+     */
+    private boolean isTicketVoucherFailureCandidate(Map<String, Object> voucher) {
+        String status = firstText(
+                text(voucher.get("ticketStatus")),
+                text(voucher.get("status")),
+                resolveTicketVoucherRawFieldText(voucher, "ticketStatus"),
+                resolveTicketVoucherRawFieldText(voucher, "status"),
+                resolveTicketVoucherRawFieldText(voucher, "orderStatus")
+        ).toUpperCase(Locale.ROOT);
+        if (!StringUtils.hasText(status)) {
+            return true;
+        }
+        if (status.contains("FAIL") || status.contains("ERROR") || status.contains("EXCEPTION")) {
+            return true;
+        }
+        return false;
+    }
+
     private String resolveTicketVoucherRawFieldText(Map<String, Object> voucher, String key) {
         Object rawFields = voucher == null ? null : voucher.get("rawFields");
         if (!(rawFields instanceof Map<?, ?> fields)) {
@@ -688,10 +708,34 @@ public class BffOrderAftersaleService {
         if (!StringUtils.hasText(normalized)) {
             return "";
         }
-        return normalized
+        String cleaned = normalized
                 .replace("下单失败：下单失败：", "下单失败：")
                 .replace("出票失败：出票失败：", "出票失败：")
                 .trim();
+        if (isSuccessLikeReasonText(cleaned)) {
+            return "";
+        }
+        return cleaned;
+    }
+
+    private boolean isSuccessLikeReasonText(String value) {
+        String key = value.trim()
+                .replace("_", "")
+                .replace("-", "")
+                .replace(" ", "")
+                .toLowerCase(Locale.ROOT);
+        return Set.of(
+                "成功",
+                "success",
+                "ok",
+                "true",
+                "0",
+                "退款成功",
+                "退票成功",
+                "处理成功",
+                "retreatsuccess",
+                "refundsuccess"
+        ).contains(key);
     }
 
     private String resolveMallAftersaleServiceNo(OrderView order) {
