@@ -583,6 +583,66 @@ class BffOrderAftersaleServiceTest {
     }
 
     @Test
+    void progressShouldIgnoreMixedOrderOpsCompensationAsFailureReason() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffOrderAftersaleService service = service(orderClient);
+        AuthenticatedUser user = authenticatedUser();
+        OrderView refundedTicket = new OrderView(
+                "TKT202607301017408729J222Q",
+                "external-user-1",
+                "TICKET",
+                "REFUNDED",
+                "WECHAT",
+                "MINI_PROGRAM",
+                37000L,
+                0L,
+                0L,
+                0L,
+                37000L,
+                "quote-1",
+                "promotion-1",
+                "pay-1",
+                "refunded",
+                List.of(),
+                "崔晓璐",
+                "15618000000",
+                null,
+                Map.of(
+                        "merchantName", "Hello Kitty Park",
+                        "refundNo", "RFOPS20260803Q37000A1",
+                        "aftersaleReason", "用户小程序申请退款",
+                        "aftersaleFailureReason", "混合单智游宝已退票本地快速通漏退补偿"
+                ),
+                List.of(new OrderItemView(
+                        "1",
+                        "10940",
+                        "TICKET",
+                        "当日成人票（1日升级2日）",
+                        "category-1",
+                        "brand-1",
+                        37000L,
+                        1,
+                        37000L,
+                        Map.of("imageUrl", "https://hellokitty-uat.yoursite.xin/ng/demo.jpg")
+                )),
+                List.of(),
+                List.of(),
+                OffsetDateTime.parse("2026-08-03T17:02:00+08:00"),
+                OffsetDateTime.parse("2026-08-03T17:02:00+08:00"),
+                OffsetDateTime.parse("2026-07-30T10:17:40+08:00"),
+                OffsetDateTime.parse("2026-08-03T17:02:00+08:00")
+        );
+        when(orderClient.detail("TKT202607301017408729J222Q", "external-user-1"))
+                .thenReturn(ApiResponse.ok(refundedTicket));
+
+        AftersaleProgressData data = service.progress(user, "TKT202607301017408729J222Q", null, null);
+
+        assertThat(data.serviceNo()).isEqualTo("RFOPS20260803Q37000A1");
+        assertThat(data.reasonText()).isEqualTo("用户小程序申请退款");
+        assertThat(data.progress().getFirst().detailText()).isEqualTo("申请原因：用户小程序申请退款");
+    }
+
+    @Test
     void submitShouldCreatePendingReviewAftersaleInsteadOfRefundingDirectly() {
         OrderClient orderClient = mock(OrderClient.class);
         BffOrderAftersaleService service = service(orderClient, mock(MemberClient.class));

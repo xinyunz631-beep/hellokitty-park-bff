@@ -8690,6 +8690,9 @@ public class UnifiedOrderService {
         Map<String, String> thirdparty = toTextMap(payload.get("thirdparty"));
         Map<String, String> fields = toTextMap(payload.get("fields"));
         Map<String, String> pay = toTextMap(payload.get("pay"));
+        String refundStatus = firstNonBlank(refund.refundStatus()).toUpperCase(Locale.ROOT);
+        // 成功退款的 reason 是申请原因/运维补偿备注，不能当失败原因展示。
+        boolean refundSucceeded = Set.of("SUCCESS", "REFUNDED").contains(refundStatus);
         return readableFailureText(
                 refund.errorMessage(),
                 textValue(payload.get("error")),
@@ -8698,7 +8701,7 @@ public class UnifiedOrderService {
                 firstField(thirdparty, "error", "message", "detail", "reason"),
                 firstField(fields, "description", "message", "error", "detail", "reason", "msg"),
                 firstField(pay, "errorMessage", "message", "detail"),
-                refund.reason()
+                refundSucceeded ? null : refund.reason()
         );
     }
 
@@ -8745,10 +8748,13 @@ public class UnifiedOrderService {
         ).contains(key)) {
             return true;
         }
-        // 运维补齐/自动退款成功类备注，属于成功说明而不是失败原因。
+        // 运维补齐/漏退补偿/自动退款成功类备注，属于成功说明而不是失败原因。
         return normalized.contains("补齐订单退款终态")
                 || normalized.contains("微信支付已成功")
                 || normalized.contains("数据修复")
+                || normalized.contains("漏退补偿")
+                || normalized.contains("混合单智游宝已退票")
+                || normalized.contains("微信退款已发起并关闭本地快速通")
                 || normalized.contains("智游宝退票回调自动退款")
                 || normalized.contains("智游宝退票回调已自动审核并退款")
                 || (normalized.contains("已成功") && !normalized.contains("失败"));
