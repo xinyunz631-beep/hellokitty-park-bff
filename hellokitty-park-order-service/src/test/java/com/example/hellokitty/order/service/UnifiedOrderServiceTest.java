@@ -3580,6 +3580,90 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldSkipPaymentWhenLegacyImportedOrderHasNoPayNo() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, mock(OrderThirdPartyService.class));
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 8, 6, 13, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "CB20260701158966",
+                "LP00412347",
+                "WECHAT",
+                "LEGACY_IMPORT",
+                "LEGACY:LP00412347",
+                "HOTEL",
+                "FULFILLED",
+                "WECHAT",
+                "WECHAT",
+                "L1",
+                123405L,
+                0L,
+                0L,
+                0L,
+                123405L,
+                null,
+                null,
+                "[]",
+                null,
+                "FULFILLED",
+                "NONE",
+                "微信用户",
+                "13569503672",
+                "老系统消费记录导入",
+                "{\"legacyImported\":true,\"legacyOrderNo\":\"CB20260701158966\",\"sourceFile\":\"消费记录.xlsx\"}",
+                updatedAt,
+                updatedAt.minusDays(30),
+                updatedAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "CB20260701158966_ITEM_1",
+                "HOTEL_ROOM",
+                "安吉银润锦江城堡酒店",
+                "legacy_hotel",
+                "LEGACY_IMPORT",
+                123405L,
+                1,
+                123405L,
+                "{\"legacyImported\":true}"
+        );
+        when(lifecycleMapper.findOrderForUpdate("CB20260701158966")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("CB20260701158966")).thenReturn(List.of(item));
+        when(lifecycleMapper.findLinkedChildOrderForUpdate("CB20260701158966", "TICKET")).thenReturn(null);
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+
+        OrderOperationResponse response = service.refund(
+                "LP00412347",
+                "CB20260701158966",
+                new OrderRefundRequest(123405L, List.of(), "同意退款"),
+                "ADMIN",
+                "admin-config"
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(payClient, never()).refund(any());
+        verify(lifecycleMapper).insertRefund(
+                any(String.class),
+                eq("CB20260701158966"),
+                isNull(),
+                eq("HOTEL"),
+                eq(123405L),
+                eq("PROCESSING"),
+                eq("同意退款"),
+                any(String.class),
+                any(String.class)
+        );
+        verify(lifecycleMapper).updateRefund(
+                any(String.class),
+                eq("SUCCESS"),
+                any(),
+                any(String.class),
+                isNull()
+        );
+    }
+
+    @Test
     void refundShouldRejectCompletedMallOrderForUserRequest() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);

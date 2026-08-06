@@ -1290,8 +1290,14 @@ public class UnifiedOrderService {
                 toJson(persistedLineNos),
                 toJson(thirdpartyPayload)
         );
-        String payNo = required(row.payNo(), "payNo");
-        Map<String, Object> payRefund = refundPayment(row, refundNo, payNo, refundAmount, reason(request.reason()));
+        // 老会员导入单通常无支付流水；不能再 required(payNo) 直接 500，应按线下退款收口。
+        Map<String, Object> payRefund = refundPayment(
+                row,
+                refundNo,
+                row.payNo(),
+                refundAmount,
+                reason(request.reason())
+        );
         long nextRefundedTotal = Math.min(
                 row.payableAmountCent(),
                 Math.max(alreadyRefundedAmountCent(row), 0L) + Math.max(refundAmount, 0L)
@@ -1448,10 +1454,22 @@ public class UnifiedOrderService {
                     "amountCent", refundAmount
             );
         }
+        if (!StringUtils.hasText(payNo) && legacyImportedOrder(row)) {
+            return jsonPayload(
+                    "status", "SKIPPED",
+                    "reason", "LEGACY_IMPORT_NO_PAY_CHANNEL",
+                    "refundNo", refundNo,
+                    "orderNo", row.orderNo(),
+                    "amountCent", refundAmount
+            );
+        }
+        if (!StringUtils.hasText(payNo)) {
+            throw new BizException("ORDER_REFUND_PAY_CHANNEL_MISSING", "该订单无支付流水，无法原路退款");
+        }
         Map<String, Object> payRefund = requireOk(payClient.refund(Map.of(
                 "refundNo", refundNo,
                 "orderNo", row.orderNo(),
-                "payNo", payNo,
+                "payNo", payNo.trim(),
                 "amountCent", refundAmount,
                 "reason", reason
         )), "PAY_REFUND_FAILED");
