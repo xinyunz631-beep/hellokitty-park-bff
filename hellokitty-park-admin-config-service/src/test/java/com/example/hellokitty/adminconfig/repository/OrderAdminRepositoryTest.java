@@ -792,6 +792,40 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void aftersalesPendingReviewPrefersPayloadAftersaleNoOverInternalId() {
+        OffsetDateTime updatedAt = OffsetDateTime.parse("2026-08-06T09:28:44+08:00");
+        when(mapper.countAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(1L);
+        when(mapper.findAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(20), eq(0)))
+                .thenReturn(List.of(new AftersaleRow(
+                        "AFTERSALE_20260806092844_6ca5083a",
+                        "TKT202608060003122519J2223",
+                        "ticket",
+                        "refund",
+                        "pendingReview",
+                        "{\"reason\":\"用户小程序申请退款\",\"aftersaleNo\":\"RF20260806113528573GU222P\"}",
+                        "mini-program",
+                        updatedAt,
+                        updatedAt,
+                        updatedAt.minusHours(9),
+                        "刘雨航",
+                        "13913310627",
+                        null
+                )));
+
+        Map<String, Object> aftersale = repository
+                .aftersales(null, null, null, null, null, null, 1, 20)
+                .list()
+                .get(0);
+
+        assertThat(aftersale)
+                .containsEntry("aftersaleNo", "RF20260806113528573GU222P")
+                .containsEntry("aftersaleRecordId", "AFTERSALE_20260806092844_6ca5083a")
+                .containsEntry("id", "AFTERSALE_20260806092844_6ca5083a")
+                .containsEntry("aftersaleStatus", "pendingReview");
+    }
+
+    @Test
     void updateLogisticsRequiresExceptionReason() {
         when(mapper.findLogisticsByIdentity("LOG-1")).thenReturn(logisticsRow("pendingShipment", "待发货", "{}"));
 
