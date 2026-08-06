@@ -678,6 +678,36 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldNotExposeSuccessfulOpsCompensationRefundReasonAsFailure() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 8, 3, 17, 2, 0, 0, ZoneOffset.ofHours(8));
+        String orderNo = "TKT202607301017408729J222Q";
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow(orderNo, "REFUNDED", "REFUNDED", "REFUNDED", now);
+
+        when(lifecycleMapper.findOrder("external-user-1", orderNo)).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(orderNo)).thenReturn(List.of());
+        when(lifecycleMapper.findFulfillments(orderNo, null, null)).thenReturn(List.of());
+        when(lifecycleMapper.findLatestRelevantStatusEvent(orderNo)).thenReturn(null);
+        when(lifecycleMapper.findLatestRefund(orderNo)).thenReturn(
+                new OrderLifecycleMapper.RefundRow(
+                        "RFOPS20260803Q37000A1",
+                        "SUCCESS",
+                        37000L,
+                        "混合单智游宝已退票本地快速通漏退补偿",
+                        null,
+                        null
+                )
+        );
+
+        OrderView view = service.detail("external-user-1", orderNo);
+
+        assertThat(view.context().get("aftersaleFailureReason")).isNull();
+        assertThat(view.context().get("orderFailureReason")).isNull();
+        assertThat(view.context().get("fulfillmentFailureReason")).isNull();
+    }
+
+    @Test
     void confirmReceiveShouldCompleteMallOrder() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(lifecycleMapper);
