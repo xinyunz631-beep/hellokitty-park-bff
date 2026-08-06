@@ -550,8 +550,8 @@ class BffOrderAftersaleServiceTest {
                 null,
                 Map.of(
                         "merchantName", "Hello Kitty Park",
-                        "refundNo", "RFZ9D25D33AB4564BE5A9C9CE36AC08A4DF",
-                        "aftersaleFailureReason", "微信支付已成功，补齐订单退款终态"
+                        "refundNo", "RF2026072620270985b15e60",
+                        "aftersaleFailureReason", "智游宝退票回调自动退款"
                 ),
                 List.of(new OrderItemView(
                         "1",
@@ -579,7 +579,7 @@ class BffOrderAftersaleServiceTest {
 
         assertThat(data.reasonText()).isEqualTo("用户在小程序提交退款申请");
         assertThat(data.progress().getFirst().detailText()).startsWith("申请原因：");
-        assertThat(data.serviceNo()).isEqualTo("RFZ9D25D33AB4564BE5A9C9CE36AC08A4DF");
+        assertThat(data.serviceNo()).isEqualTo("RF2026072620270985b15e60");
     }
 
     @Test

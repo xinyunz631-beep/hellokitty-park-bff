@@ -6287,7 +6287,7 @@ class UnifiedOrderServiceTest {
                 null
         );
         verify(lifecycleMapper).insertRefund(
-                eq("RFZTKT202606220001"),
+                argThat(refundNo -> refundNo != null && refundNo.startsWith("RF") && !refundNo.startsWith("RFZ")),
                 eq("TKT202606220001"),
                 eq("PAY202606220001"),
                 eq("TICKET"),
@@ -6298,10 +6298,13 @@ class UnifiedOrderServiceTest {
                 argThat(payload -> payload.contains("\"refundSource\":\"ZHIYOUBAO\"")
                         && payload.contains("\"refundSourceDisplay\":\"智游宝退单\""))
         );
-        verify(payClient).refund(argThat(request ->
-                "RFZTKT202606220001".equals(request.get("refundNo"))
-                        && Long.valueOf(13600L).equals(request.get("amountCent"))
-        ));
+        verify(payClient).refund(argThat(request -> {
+                Object refundNo = request.get("refundNo");
+                return refundNo instanceof String text
+                        && text.startsWith("RF")
+                        && !text.startsWith("RFZ")
+                        && Long.valueOf(13600L).equals(request.get("amountCent"));
+        }));
         verify(lifecycleMapper).updateAftersaleApplication(
                 eq("AFTERSALE_20260715172000_HKP001"),
                 eq("completed"),

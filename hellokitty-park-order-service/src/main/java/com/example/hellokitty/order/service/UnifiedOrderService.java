@@ -2729,15 +2729,11 @@ public class UnifiedOrderService {
             OrderLifecycleMapper.OrderRow row,
             Map<String, String> callbackFields
     ) {
-        String seed = firstNonBlank(
-                firstField(callbackFields, "retreatBatchNo", "thirdReturnCode", "refundNo"),
-                row.orderNo()
-        );
-        String normalized = seed.replaceAll("[^A-Za-z0-9]", "").toUpperCase(Locale.ROOT);
-        if (normalized.length() > 48) {
-            normalized = normalized.substring(0, 48);
+        if (row == null || !StringUtils.hasText(row.orderNo())) {
+            throw new IllegalArgumentException("order row required");
         }
-        return "RFZ" + normalized;
+        // 与普通退款一致使用 RF + 时间序业务号，避免 RFZ+订单号/UUID 过长不便展示。
+        return nextBusinessNo("RF");
     }
 
     private ZhiyoubaoAftersaleResult approveZhiyoubaoAftersale(
@@ -8749,10 +8745,12 @@ public class UnifiedOrderService {
         ).contains(key)) {
             return true;
         }
-        // 运维补齐/支付已成功类备注，属于成功说明而不是失败原因。
+        // 运维补齐/自动退款成功类备注，属于成功说明而不是失败原因。
         return normalized.contains("补齐订单退款终态")
                 || normalized.contains("微信支付已成功")
                 || normalized.contains("数据修复")
+                || normalized.contains("智游宝退票回调自动退款")
+                || normalized.contains("智游宝退票回调已自动审核并退款")
                 || (normalized.contains("已成功") && !normalized.contains("失败"));
     }
 
