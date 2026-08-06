@@ -1812,7 +1812,7 @@ public class OrderAdminRepository {
         view.put("eventId", eventId);
         view.put("eventType", eventType);
         view.put("eventName", eventName);
-        // 退款走退款枚举；履约行走履约态；其余（含票券核销/状态事件）走操作态中文。
+        // 退款/售后/履约/评价分枚举；其余（含票券核销/状态事件）走操作态中文。
         String normalizedEventStatus = firstText(eventStatus, "");
         String normalizedEventType = firstText(eventType, "");
         boolean fulfillmentRow = StringUtils.hasText(eventId) && eventId.startsWith("fulfillment_");
@@ -1820,6 +1820,10 @@ public class OrderAdminRepository {
         view.put("eventStatusCode", normalizedEventStatus);
         if ("refund".equalsIgnoreCase(normalizedEventType)) {
             view.put("eventStatusDisplay", AdminDisplayLabels.refundStatus(normalizedEventStatus));
+        } else if ("aftersale".equalsIgnoreCase(normalizedEventType)) {
+            view.put("eventStatusDisplay", AdminDisplayLabels.aftersaleStatus(normalizedEventStatus));
+        } else if ("review".equalsIgnoreCase(normalizedEventType)) {
+            view.put("eventStatusDisplay", AdminDisplayLabels.reviewStatus(normalizedEventStatus));
         } else if ("fulfillment".equalsIgnoreCase(normalizedEventType) && fulfillmentRow) {
             view.put("eventStatusDisplay", AdminDisplayLabels.fulfillmentStatus(normalizedEventStatus));
         } else {

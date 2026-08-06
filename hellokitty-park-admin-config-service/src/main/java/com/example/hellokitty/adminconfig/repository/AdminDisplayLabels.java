@@ -184,6 +184,7 @@ final class AdminDisplayLabels {
             case "used" -> "已核销";
             case "partused", "partlyused" -> "部分核销";
             case "reserved" -> "已预约";
+            case "refunded", "refundsuccess" -> "已退款";
             case "exception" -> "履约异常";
             case "cancelled", "canceled", "closed" -> "已关闭";
             default -> fallback(value);
@@ -595,6 +596,9 @@ final class AdminDisplayLabels {
             case "success", "succeeded", "completed" -> "成功";
             case "failed", "fail" -> "失败";
             case "pending", "processing" -> "处理中";
+            case "pendingreview", "waitingreview" -> "待审核";
+            case "approved" -> "已同意";
+            case "rejected" -> "已拒绝";
             case "refunding", "refundpending", "refundprocessing" -> "退款中";
             case "refunded", "refundsuccess" -> "退款成功";
             case "partrefunded", "partiallyrefunded" -> "部分退款";

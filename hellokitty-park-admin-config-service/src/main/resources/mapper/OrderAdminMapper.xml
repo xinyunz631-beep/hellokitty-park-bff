@@ -1852,7 +1852,7 @@
                      a.updated_at AS occurred_at,
                      'operator' AS operator_type,
                      a.operator_name AS operator_name,
-                     a.record_id AS biz_no,
+                     COALESCE(NULLIF(a.payload-&gt;&gt;'aftersaleNo', ''), a.record_id) AS biz_no,
                      CASE
                          WHEN COALESCE(a.payload-&gt;&gt;'approvedAmount', '') ~ '^[0-9]+$'
                              THEN (a.payload-&gt;&gt;'approvedAmount')::bigint
