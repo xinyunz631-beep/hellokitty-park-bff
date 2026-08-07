@@ -1960,8 +1960,12 @@ class MarketingAdminRepositoryTest {
         verify(exportStorage).writeCsv(anyString(), anyString(), csvCaptor.capture());
         assertThat(csvCaptor.getValue())
                 .startsWith("\uFEFF\"券实例编号\",\"会员编号\",\"优惠券模板编号\",\"发放批次\",\"券状态\",\"关联订单号\",\"业务类型\",\"核销时间\"")
+                .contains("\"核销时间\",\"券名\",\"用户手机号\",\"用户昵称\",\"领取时间\"")
                 .contains("\"已核销\"")
                 .contains("\"商城\"")
+                .contains("\"乐园满减券\"")
+                .contains("\"138****8000\"")
+                .contains("\"凯蒂会员\"")
                 .doesNotContain("\"USED\"")
                 .doesNotContain("\"MALL\"");
     }
