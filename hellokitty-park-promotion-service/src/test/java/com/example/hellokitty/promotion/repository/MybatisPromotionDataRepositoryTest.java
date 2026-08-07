@@ -216,4 +216,35 @@ class MybatisPromotionDataRepositoryTest {
         );
         verify(memberCouponMapper).increaseClaimActivityClaimedCount("claim_activity_001", 1);
     }
+
+    @Test
+    void couponLifecycleShouldMirrorPromotionStateIntoCrmInstance() {
+        when(memberCouponMapper.lockCoupon("CP_LIFECYCLE_001", "PROMO_001", "MAL202608070001"))
+                .thenReturn(1);
+        when(memberCouponMapper.useCoupon("CP_LIFECYCLE_001", "MAL202608070001"))
+                .thenReturn(1);
+        when(memberCouponMapper.releaseCoupon("CP_LIFECYCLE_002"))
+                .thenReturn(1);
+
+        repository.lockCoupon("CP_LIFECYCLE_001", "PROMO_001", "MAL202608070001");
+        repository.useCoupon("CP_LIFECYCLE_001", "MAL202608070001");
+        repository.releaseCoupon("CP_LIFECYCLE_002");
+
+        verify(memberCouponMapper, org.mockito.Mockito.times(2))
+                .syncCrmCouponState("CP_LIFECYCLE_001");
+        verify(memberCouponMapper).syncCrmCouponState("CP_LIFECYCLE_002");
+        verify(memberCouponMapper).increaseTemplateUsedStockByCouponNo("CP_LIFECYCLE_001");
+    }
+
+    @Test
+    void refundReturnShouldMirrorReturnedCouponsIntoCrmInstances() {
+        List<String> couponNos = List.of("CP_RETURN_001", "CP_RETURN_002");
+        when(memberCouponMapper.refundReturnCoupons("USER10001", "MAL202608070002", couponNos))
+                .thenReturn(2);
+
+        assertThat(repository.refundReturnCoupons("USER10001", "MAL202608070002", couponNos))
+                .isEqualTo(2);
+
+        verify(memberCouponMapper).syncCrmCouponStates(couponNos);
+    }
 }

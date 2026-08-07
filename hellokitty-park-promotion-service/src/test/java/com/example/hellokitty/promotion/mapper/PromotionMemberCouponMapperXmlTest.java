@@ -61,4 +61,18 @@ class PromotionMemberCouponMapperXmlTest {
                 .contains("AND c.member_no = (")
                 .contains("<include refid=\"currentMemberNoByUserId\"/>");
     }
+
+    @Test
+    void couponLifecycleUpdatesShouldSynchronizeCrmInstanceState() throws Exception {
+        String mapperXml = Files.readString(Path.of(
+                "src/main/resources/mapper/PromotionMemberCouponMapper.xml"
+        ));
+
+        assertThat(mapperXml)
+                .contains("<update id=\"syncCrmCouponState\">")
+                .contains("<update id=\"syncCrmCouponStates\">")
+                .contains("coupon_status = mc.coupon_status")
+                .contains("used_order_no = mc.used_order_no")
+                .contains("c.coupon_instance_no = mc.coupon_no");
+    }
 }

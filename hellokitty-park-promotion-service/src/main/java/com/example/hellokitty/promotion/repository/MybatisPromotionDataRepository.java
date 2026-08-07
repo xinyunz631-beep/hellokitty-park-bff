@@ -262,6 +262,7 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
         if (affected == 0) {
             throw new BizException("PROMOTION_COUPON_NOT_AVAILABLE", "优惠券不可用");
         }
+        memberCouponMapper.syncCrmCouponState(couponNo);
     }
 
     @Override
@@ -271,11 +272,15 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
             throw new BizException("PROMOTION_COUPON_NOT_LOCKED", "优惠券未锁定，不能核销");
         }
         memberCouponMapper.increaseTemplateUsedStockByCouponNo(couponNo);
+        memberCouponMapper.syncCrmCouponState(couponNo);
     }
 
     @Override
     public void releaseCoupon(String couponNo) {
-        memberCouponMapper.releaseCoupon(couponNo);
+        int affected = memberCouponMapper.releaseCoupon(couponNo);
+        if (affected > 0) {
+            memberCouponMapper.syncCrmCouponState(couponNo);
+        }
     }
 
     @Override
@@ -289,7 +294,11 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
 
     @Override
     public int refundReturnCoupons(String userId, String orderNo, List<String> couponNos) {
-        return memberCouponMapper.refundReturnCoupons(userId, orderNo, couponNos);
+        int affected = memberCouponMapper.refundReturnCoupons(userId, orderNo, couponNos);
+        if (affected > 0) {
+            memberCouponMapper.syncCrmCouponStates(couponNos);
+        }
+        return affected;
     }
 
     @Override
