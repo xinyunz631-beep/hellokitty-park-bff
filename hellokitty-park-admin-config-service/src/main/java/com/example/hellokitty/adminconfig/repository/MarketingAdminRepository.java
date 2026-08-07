@@ -4933,54 +4933,104 @@ public class MarketingAdminRepository {
     }
 
     private String couponInstanceExportCsv(List<MarketingAdminRecords.MarketingRecord> rows, Object columns) {
-        List<String> headers = exportColumnKeys(columns);
-        if (headers.isEmpty()) {
-            headers = List.of(
-                    "couponNo",
-                    "couponTemplateId",
-                    "couponTemplateName",
-                    "memberNo",
-                    "memberName",
-                    "memberPhone",
-                    "couponStatus",
-                    "businessType",
-                    "source",
-                    "sourceName",
-                    "orderNo",
-                    "claimAt",
-                    "expiredAt",
-                    "updatedAt"
-            );
-        }
+        List<CouponInstanceExportColumn> exportColumns = couponInstanceExportColumns(columns);
         StringBuilder csv = new StringBuilder();
-        csv.append(String.join(",", headers.stream().map(this::csvCell).toList())).append('\n');
+        csv.append('\uFEFF');
+        csv.append(String.join(",", exportColumns.stream()
+                .map(column -> csvCell(column.label()))
+                .toList())).append('\n');
         for (MarketingAdminRecords.MarketingRecord row : rows) {
-            csv.append(String.join(",", headers.stream()
-                    .map(header -> csvCell(text(row.get(header))))
+            csv.append(String.join(",", exportColumns.stream()
+                    .map(column -> csvCell(couponInstanceExportValue(row, column.key())))
                     .toList())).append('\n');
         }
         return csv.toString();
     }
 
-    private List<String> exportColumnKeys(Object columns) {
-        if (!(columns instanceof Collection<?> collection)) {
-            return List.of();
-        }
-        List<String> keys = new ArrayList<>();
-        for (Object item : collection) {
-            if (item instanceof Map<?, ?> map) {
-                String key = firstText(text(map.get("key")), text(map.get("dataIndex")), text(map.get("value")));
-                if (StringUtils.hasText(key)) {
-                    keys.add(key);
+    private List<CouponInstanceExportColumn> couponInstanceExportColumns(Object columns) {
+        List<CouponInstanceExportColumn> exportColumns = new ArrayList<>();
+        if (columns instanceof Collection<?> collection) {
+            for (Object item : collection) {
+                String key;
+                String requestedLabel = null;
+                if (item instanceof Map<?, ?> map) {
+                    key = firstText(text(map.get("key")), text(map.get("dataIndex")), text(map.get("value")));
+                    requestedLabel = firstText(text(map.get("title")), text(map.get("label")), text(map.get("name")));
+                } else {
+                    key = text(item);
                 }
-                continue;
-            }
-            String key = text(item);
-            if (StringUtils.hasText(key)) {
-                keys.add(key);
+                if (StringUtils.hasText(key)) {
+                    exportColumns.add(new CouponInstanceExportColumn(
+                            key,
+                            couponInstanceExportHeaderLabel(key, requestedLabel)
+                    ));
+                }
             }
         }
-        return keys;
+        if (!exportColumns.isEmpty()) {
+            return exportColumns;
+        }
+        return List.of(
+                couponInstanceExportColumn("couponNo"),
+                couponInstanceExportColumn("couponTemplateId"),
+                couponInstanceExportColumn("couponTemplateName"),
+                couponInstanceExportColumn("memberNo"),
+                couponInstanceExportColumn("memberName"),
+                couponInstanceExportColumn("memberPhone"),
+                couponInstanceExportColumn("couponStatus"),
+                couponInstanceExportColumn("businessType"),
+                couponInstanceExportColumn("source"),
+                couponInstanceExportColumn("sourceName"),
+                couponInstanceExportColumn("orderNo"),
+                couponInstanceExportColumn("claimAt"),
+                couponInstanceExportColumn("redeemedAt"),
+                couponInstanceExportColumn("expiredAt"),
+                couponInstanceExportColumn("updatedAt")
+        );
+    }
+
+    private CouponInstanceExportColumn couponInstanceExportColumn(String key) {
+        return new CouponInstanceExportColumn(key, couponInstanceExportHeaderLabel(key, null));
+    }
+
+    private String couponInstanceExportHeaderLabel(String key, String requestedLabel) {
+        return switch (key) {
+            case "couponNo" -> "券实例编号";
+            case "memberNo" -> "会员编号";
+            case "memberName" -> "会员姓名";
+            case "memberPhone" -> "会员手机号";
+            case "couponTemplateId" -> "优惠券模板编号";
+            case "couponTemplateName" -> "优惠券名称";
+            case "batchId" -> "发放批次";
+            case "couponStatus", "couponStatusDisplay" -> "券状态";
+            case "businessType", "businessTypeDisplay" -> "业务类型";
+            case "source", "sourceDisplay" -> "发放来源";
+            case "sourceName" -> "来源名称";
+            case "orderNo" -> "关联订单号";
+            case "claimAt" -> "领取时间";
+            case "lockedAt" -> "锁定时间";
+            case "redeemedAt" -> "核销时间";
+            case "expiredAt" -> "过期时间";
+            case "refundReturnStatus", "refundReturnStatusDisplay" -> "退款返还状态";
+            case "storeName" -> "核销门店";
+            case "posTerminalId" -> "POS终端编号";
+            case "deviceId" -> "核销设备编号";
+            case "operatorName" -> "核销操作人";
+            case "createdAt" -> "创建时间";
+            case "updatedAt" -> "更新时间";
+            default -> firstText(requestedLabel, key);
+        };
+    }
+
+    private String couponInstanceExportValue(MarketingAdminRecords.MarketingRecord row, String key) {
+        String displayKey = switch (key) {
+            case "couponStatus" -> "couponStatusDisplay";
+            case "businessType" -> "businessTypeDisplay";
+            case "source" -> "sourceDisplay";
+            case "refundReturnStatus" -> "refundReturnStatusDisplay";
+            default -> key;
+        };
+        return text(row.get(displayKey));
     }
 
     private String csvCell(String value) {
@@ -6416,6 +6466,9 @@ public class MarketingAdminRepository {
             String orderNo,
             String businessType
     ) {
+    }
+
+    private record CouponInstanceExportColumn(String key, String label) {
     }
 
     private record CouponCodeQuery(

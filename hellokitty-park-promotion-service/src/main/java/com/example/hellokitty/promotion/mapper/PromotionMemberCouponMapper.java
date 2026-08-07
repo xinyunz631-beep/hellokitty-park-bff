@@ -167,6 +167,16 @@ public interface PromotionMemberCouponMapper {
     int useCoupon(@Param("couponNo") String couponNo, @Param("orderNo") String orderNo);
 
     /**
+     * 将单张 promotion 券状态同步到 CRM 券实例。
+     */
+    int syncCrmCouponState(@Param("couponNo") String couponNo);
+
+    /**
+     * 将多张 promotion 券状态同步到 CRM 券实例。
+     */
+    int syncCrmCouponStates(@Param("couponNos") List<String> couponNos);
+
+    /**
      * 增加券模板核销数量。
      */
     int increaseTemplateUsedStockByCouponNo(@Param("couponNo") String couponNo);

@@ -757,6 +757,51 @@
           AND coupon_status = 'LOCKED'
     </update>
 
+    <sql id="SyncCrmCouponStateSet">
+        coupon_status = mc.coupon_status,
+        locked_at = mc.locked_at,
+        used_at = mc.used_at,
+        lock_order_no = mc.lock_order_no,
+        used_order_no = mc.used_order_no,
+        updated_at = CURRENT_TIMESTAMP,
+        version = c.version + 1
+    </sql>
+
+    <update id="syncCrmCouponState">
+        UPDATE crm_member_coupon_instance c
+           SET <include refid="SyncCrmCouponStateSet"/>
+          FROM promotion_member_coupon mc
+         WHERE mc.coupon_no = #{couponNo}
+           AND c.coupon_instance_no = mc.coupon_no
+           AND c.deleted = FALSE
+           AND (
+               c.coupon_status IS DISTINCT FROM mc.coupon_status
+               OR c.locked_at IS DISTINCT FROM mc.locked_at
+               OR c.used_at IS DISTINCT FROM mc.used_at
+               OR c.lock_order_no IS DISTINCT FROM mc.lock_order_no
+               OR c.used_order_no IS DISTINCT FROM mc.used_order_no
+           )
+    </update>
+
+    <update id="syncCrmCouponStates">
+        UPDATE crm_member_coupon_instance c
+           SET <include refid="SyncCrmCouponStateSet"/>
+          FROM promotion_member_coupon mc
+         WHERE c.coupon_instance_no = mc.coupon_no
+           AND c.deleted = FALSE
+           AND mc.coupon_no IN
+           <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+               #{couponNo}
+           </foreach>
+           AND (
+               c.coupon_status IS DISTINCT FROM mc.coupon_status
+               OR c.locked_at IS DISTINCT FROM mc.locked_at
+               OR c.used_at IS DISTINCT FROM mc.used_at
+               OR c.lock_order_no IS DISTINCT FROM mc.lock_order_no
+               OR c.used_order_no IS DISTINCT FROM mc.used_order_no
+           )
+    </update>
+
     <update id="increaseTemplateUsedStockByCouponNo">
         UPDATE promotion_coupon_template ct
         SET used_stock = ct.used_stock + 1,

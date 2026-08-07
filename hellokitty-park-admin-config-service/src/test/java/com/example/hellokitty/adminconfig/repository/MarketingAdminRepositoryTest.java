@@ -1901,6 +1901,71 @@ class MarketingAdminRepositoryTest {
         assertThat(filtersCaptor.getValue()).contains("couponStatus", "available", "businessType", "ticket");
     }
 
+    @Test
+    void couponInstanceExportUsesChineseHeadersAndDisplayStatuses() {
+        OffsetDateTime now = OffsetDateTime.parse("2026-08-07T16:00:00+08:00");
+        MarketingAdminMapper.CouponInstanceRow usedCoupon = new MarketingAdminMapper.CouponInstanceRow(
+                "6260807230017360",
+                "1260807230017346",
+                "凯蒂会员",
+                "13800138000",
+                "5260622050000269",
+                "batch_default",
+                null,
+                "USED",
+                now.minusDays(3),
+                now.minusHours(2),
+                now.minusHours(1),
+                now.plusDays(30),
+                "claimActivity",
+                "MALL",
+                "MAL202608070001",
+                "MAL202608070001",
+                "{\"couponTemplateName\":\"乐园满减券\"}",
+                now.minusDays(3),
+                now
+        );
+        when(mapper.countCouponInstances(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(1L);
+        when(mapper.findCouponInstances(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt()
+        )).thenReturn(List.of(usedCoupon));
+        when(exportStorage.writeCsv(anyString(), anyString(), anyString()))
+                .thenReturn(new AdminExportFileStorage.StoredExport(
+                        "exports/marketing-coupon-exports/coupon-instances.csv",
+                        "/tmp/coupon-instances.csv",
+                        "/ng/exports/marketing-coupon-exports/coupon-instances.csv",
+                        256L
+                ));
+
+        repository.createCouponInstanceExport(Map.of(
+                "exportFormat", "csv",
+                "columns", List.of(
+                        Map.of("dataIndex", "couponNo"),
+                        Map.of("dataIndex", "memberNo"),
+                        Map.of("dataIndex", "couponTemplateId"),
+                        Map.of("dataIndex", "batchId"),
+                        Map.of("dataIndex", "couponStatus"),
+                        Map.of("dataIndex", "orderNo"),
+                        Map.of("dataIndex", "businessType"),
+                        Map.of("dataIndex", "redeemedAt")
+                )
+        ));
+
+        ArgumentCaptor<Runnable> taskCaptor = ArgumentCaptor.forClass(Runnable.class);
+        verify(exportTaskDispatcher).dispatchAfterCommit(anyString(), taskCaptor.capture());
+        taskCaptor.getValue().run();
+
+        ArgumentCaptor<String> csvCaptor = ArgumentCaptor.forClass(String.class);
+        verify(exportStorage).writeCsv(anyString(), anyString(), csvCaptor.capture());
+        assertThat(csvCaptor.getValue())
+                .startsWith("\uFEFF\"券实例编号\",\"会员编号\",\"优惠券模板编号\",\"发放批次\",\"券状态\",\"关联订单号\",\"业务类型\",\"核销时间\"")
+                .contains("\"已核销\"")
+                .contains("\"商城\"")
+                .doesNotContain("\"USED\"")
+                .doesNotContain("\"MALL\"");
+    }
+
     private Map<String, Object> baseCouponPackagePayload() {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("packageName", "夏日券包");
