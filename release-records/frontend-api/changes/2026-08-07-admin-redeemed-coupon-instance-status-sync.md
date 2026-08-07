@@ -11,13 +11,13 @@
 | --- | --- |
 | `GET /api/admin-config/marketing/coupon-instances?couponStatus=USED` | 发布 promotion 并执行 V15 迁移后，返回真实已核销券实例，不再错误返回空列表 |
 | `GET /api/admin-config/marketing/coupon-instances/statistics` | 已核销数量与 promotion 运行态一致 |
-| `POST /api/admin-config/marketing/coupon-instances/export` | CSV 列名改为中文；券状态、业务类型、发放来源和退款返还状态使用中文展示值；默认列补充核销时间 |
+| `POST /api/admin-config/marketing/coupon-instances/export` | CSV 列名改为中文；券状态、业务类型、发放来源和退款返还状态使用中文展示值；无论旧前端传入哪些列，均补齐券名、用户手机号、用户昵称、领取时间和核销时间 |
 
 ## 后端处理
 
 - promotion 在券锁定、核销、释放及退款返还后，同步 CRM 券实例的状态、订单号和操作时间。
 - Flyway `V15__sync_used_member_coupons_to_crm.sql` 修复发布前已核销但 CRM 状态滞后的历史券。
-- admin-config 券实例导出仍按前端传入的列顺序取值，但已知字段的文件表头统一转换为中文，枚举值使用现有 `*Display` 中文字段；CSV 增加 UTF-8 BOM，避免 WPS/Excel 打开中文表头时乱码。
+- admin-config 券实例导出保留前端传入的列顺序，并在末尾补齐券名、用户手机号、用户昵称、领取时间和核销时间；已知字段的文件表头统一转换为中文，枚举值使用现有 `*Display` 中文字段；CSV 增加 UTF-8 BOM，避免 WPS/Excel 打开中文表头时乱码。
 - 接口路径、请求参数和响应字段均无变化，hkp-admin 无需改造。
 
 ## 验证

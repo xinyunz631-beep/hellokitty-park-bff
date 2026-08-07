@@ -4968,7 +4968,19 @@ public class MarketingAdminRepository {
             }
         }
         if (!exportColumns.isEmpty()) {
-            return exportColumns;
+            for (String requiredKey : List.of(
+                    "couponTemplateName",
+                    "memberPhone",
+                    "memberName",
+                    "claimAt",
+                    "redeemedAt"
+            )) {
+                boolean included = exportColumns.stream().anyMatch(column -> requiredKey.equals(column.key()));
+                if (!included) {
+                    exportColumns.add(couponInstanceExportColumn(requiredKey));
+                }
+            }
+            return List.copyOf(exportColumns);
         }
         return List.of(
                 couponInstanceExportColumn("couponNo"),
@@ -4997,10 +5009,10 @@ public class MarketingAdminRepository {
         return switch (key) {
             case "couponNo" -> "券实例编号";
             case "memberNo" -> "会员编号";
-            case "memberName" -> "会员姓名";
-            case "memberPhone" -> "会员手机号";
+            case "memberName" -> "用户昵称";
+            case "memberPhone" -> "用户手机号";
             case "couponTemplateId" -> "优惠券模板编号";
-            case "couponTemplateName" -> "优惠券名称";
+            case "couponTemplateName" -> "券名";
             case "batchId" -> "发放批次";
             case "couponStatus", "couponStatusDisplay" -> "券状态";
             case "businessType", "businessTypeDisplay" -> "业务类型";
