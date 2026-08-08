@@ -1,5 +1,6 @@
 package com.example.hellokitty.thirdparty.config;
 
+import com.example.hellokitty.thirdparty.config.alert.FeishuAlertProperties;
 import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
 import com.example.hellokitty.thirdparty.config.chuanglan.ChuanglanSmsProperties;
 import com.example.hellokitty.thirdparty.config.shenda.ShendaMobileApiProperties;
@@ -13,6 +14,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({
         ChuanglanSmsProperties.class,
+        FeishuAlertProperties.class,
         PosMobileApiProperties.class,
         ShendaMobileApiProperties.class,
         ZhiyoubaoApiProperties.class

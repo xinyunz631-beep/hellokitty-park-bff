@@ -1,5 +1,6 @@
 package com.example.hellokitty.thirdparty.client.shenda;
 
+import com.example.hellokitty.thirdparty.alert.FeishuAlertNotifier;
 import com.example.hellokitty.thirdparty.config.shenda.ShendaMobileApiProperties;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaBillUploadRequest;
 import com.example.hellokitty.thirdparty.dto.shenda.ShendaMethodCallRequest;
@@ -62,14 +63,18 @@ public class ShendaMobileApiClient {
 
     private final ThirdPartyApiCallLogRepository callLogRepository;
 
+    private final FeishuAlertNotifier alertNotifier;
+
     private final RestClient restClient;
 
     public ShendaMobileApiClient(ShendaMobileApiProperties properties,
                                  ObjectMapper objectMapper,
-                                 ThirdPartyApiCallLogRepository callLogRepository) {
+                                 ThirdPartyApiCallLogRepository callLogRepository,
+                                 FeishuAlertNotifier alertNotifier) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.callLogRepository = callLogRepository;
+        this.alertNotifier = alertNotifier;
         this.restClient = RestClient.builder()
                 .requestFactory(requestFactory(properties.getConnectTimeout(), properties.getReadTimeout()))
                 .build();
@@ -160,6 +165,9 @@ public class ShendaMobileApiClient {
                     endpointForLog, elapsedMs, exception.getMessage(), exception);
             log.info("thirdparty.shenda.http.failed.payload endpoint={} requestPayload={}",
                     endpointForLog, sanitizedRequestPayload);
+            // 飞书告警只带脱敏摘要（操作/单号/异常类型），同类错误按窗口抑制，发送失败不影响主链路。
+            alertNotifier.vendorCallFailed("SHENDA", operation, endpointForLog,
+                    businessOrderNo, exception, elapsedMs);
             throw exception;
         }
     }
