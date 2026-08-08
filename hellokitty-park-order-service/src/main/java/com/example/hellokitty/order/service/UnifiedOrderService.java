@@ -6373,7 +6373,7 @@ public class UnifiedOrderService {
                 shendaLocationCode(row),
                 shendaStorageCode(row, items),
                 shendaGoodsInfo(row, items, refund),
-                shendaPayInfo(row, billNo, amountCent, refund)
+                shendaPayInfo(row, items, billNo, amountCent, refund)
         );
     }
 
@@ -6385,12 +6385,13 @@ public class UnifiedOrderService {
         long allocated = 0;
         List<Map<String, Object>> goods = new ArrayList<>();
         long totalAmount = Math.max(1, items.stream().mapToLong(OrderLifecycleMapper.OrderItemRow::amountCent).sum());
+        long discountAmountCent = shendaGoodsDiscountAmountCent(row, items);
         for (int index = 0; index < items.size(); index++) {
             OrderLifecycleMapper.OrderItemRow item = items.get(index);
             Map<String, String> attributes = attributesOf(item.attributes());
             long lineDiscount = index == items.size() - 1
-                    ? Math.max(0, row.discountAmountCent() - allocated)
-                    : Math.round((double) row.discountAmountCent() * item.amountCent() / totalAmount);
+                    ? Math.max(0, discountAmountCent - allocated)
+                    : Math.round((double) discountAmountCent * item.amountCent() / totalAmount);
             allocated += lineDiscount;
             long signedQuantity = refund ? -item.quantity() : item.quantity();
             long signedAmount = refund ? -item.amountCent() : item.amountCent();
@@ -6409,6 +6410,22 @@ public class UnifiedOrderService {
         }
         appendShendaNetFreight(row, goods, refund);
         return goods;
+    }
+
+    private long shendaGoodsDiscountAmountCent(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items
+    ) {
+        if (!isOfflinePosOrder(row)) {
+            return row.discountAmountCent();
+        }
+        long grossAmountCent = items.stream()
+                .mapToLong(item -> item.unitPriceCent() * item.quantity())
+                .sum();
+        long settlementBaseCent = items.stream()
+                .mapToLong(OrderLifecycleMapper.OrderItemRow::amountCent)
+                .sum();
+        return Math.max(0L, grossAmountCent - settlementBaseCent);
     }
 
     /**
@@ -6445,14 +6462,48 @@ public class UnifiedOrderService {
 
     private List<Map<String, Object>> shendaPayInfo(
             OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
             String billNo,
             long amountCent,
             boolean refund
     ) {
+        long signedAmountCent = refund ? -amountCent : amountCent;
         Map<String, Object> pay = new LinkedHashMap<>();
         pay.put("PayTypeCode", ShendaPaymentType.codeOf(row.paymentChannel()));
-        pay.put("PaySum", yuan(refund ? -amountCent : amountCent).toPlainString());
-        return List.of(pay);
+        pay.put("PaySum", yuan(signedAmountCent).toPlainString());
+        List<Map<String, Object>> payments = new ArrayList<>();
+        payments.add(pay);
+        long couponAmountCent = offlinePosCouponPaymentAmountCent(row, items, amountCent);
+        if (couponAmountCent > 0L) {
+            Map<String, Object> couponPay = new LinkedHashMap<>();
+            couponPay.put("PayTypeCode", "25");
+            couponPay.put("PaySum", yuan(refund ? -couponAmountCent : couponAmountCent).toPlainString());
+            payments.add(couponPay);
+        }
+        return payments;
+    }
+
+    private long offlinePosCouponPaymentAmountCent(
+            OrderLifecycleMapper.OrderRow row,
+            List<OrderLifecycleMapper.OrderItemRow> items,
+            long amountCent
+    ) {
+        if (!isOfflinePosOrder(row) || amountCent < row.payableAmountCent()) {
+            return 0L;
+        }
+        long settlementBaseCent = items.stream()
+                .mapToLong(OrderLifecycleMapper.OrderItemRow::amountCent)
+                .sum();
+        long netFreightCent = Math.max(0L, row.freightAmountCent() - row.freightDiscountCent());
+        return Math.max(0L, settlementBaseCent + netFreightCent - amountCent);
+    }
+
+    private boolean isOfflinePosOrder(OrderLifecycleMapper.OrderRow row) {
+        if (row == null || !"OFFLINE".equalsIgnoreCase(row.channel())) {
+            return false;
+        }
+        Map<String, String> context = attributesOf(row.contextPayload());
+        return "POS_LEGACY_MOBILEAPI".equalsIgnoreCase(context.get("source"));
     }
 
     private String shendaLocationCode(OrderLifecycleMapper.OrderRow row) {
@@ -6462,6 +6513,7 @@ public class UnifiedOrderService {
                 context.get("locationCode"),
                 context.get("storeCode"),
                 context.get("merchantId"),
+                context.get("storeId"),
                 shendaDefaultLocationCode
         );
     }
@@ -6484,6 +6536,7 @@ public class UnifiedOrderService {
                 context.get("storageCode"),
                 context.get("warehouseId"),
                 itemStorage,
+                context.get("storeId"),
                 shendaDefaultStorageCode
         );
     }
