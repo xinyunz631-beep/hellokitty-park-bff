@@ -143,6 +143,8 @@ public class ShendaMobileApiClient {
                     endpointForLog, elapsedMs, fields.keySet());
             log.info("thirdparty.shenda.http.response endpoint={} responsePayload={}",
                     endpointForLog, sanitizedResponsePayload);
+            // 此前告警过的操作恢复成功时补发恢复卡；未告警过则内部直接跳过。
+            alertNotifier.vendorCallRecovered("SHENDA", operation, endpointForLog, businessOrderNo);
             return fields;
         } catch (RuntimeException exception) {
             long elapsedMs = Duration.between(start, Instant.now()).toMillis();

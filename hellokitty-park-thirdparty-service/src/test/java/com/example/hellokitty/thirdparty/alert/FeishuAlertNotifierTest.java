@@ -29,11 +29,13 @@ class FeishuAlertNotifierTest {
                 "HKP20260808003", new RuntimeException("Connection refused"), 3003);
         assertEquals(1, notifier.sent.size());
 
-        String text = notifier.sent.get(0);
-        assertTrue(text.contains("SHENDA"), text);
-        assertTrue(text.contains("uploadBill"), text);
-        assertTrue(text.contains("HKP20260808001"), text);
-        assertTrue(text.contains("Connection refused"), text);
+        String card = notifier.sent.get(0);
+        assertTrue(card.contains("\"msg_type\":\"interactive\""), card);
+        assertTrue(card.contains("\"template\":\"red\""), card);
+        assertTrue(card.contains("深大接口调用失败"), card);
+        assertTrue(card.contains("uploadBill"), card);
+        assertTrue(card.contains("HKP20260808001"), card);
+        assertTrue(card.contains("Connection refused"), card);
     }
 
     @Test
@@ -57,6 +59,29 @@ class FeishuAlertNotifierTest {
                 "HKP20260808003", new RuntimeException("Connection refused"), 10);
         assertTrue(notifier.awaitSent(2), "窗口过后应再次发送");
         assertTrue(notifier.sent.get(1).contains("已抑制 1 条"), notifier.sent.get(1));
+    }
+
+    @Test
+    void sendsRecoveryCardOnlyAfterAlertedFailure() throws Exception {
+        RecordingNotifier notifier = new RecordingNotifier(properties(10));
+
+        // 未告警过的成功调用不发恢复卡
+        notifier.vendorCallRecovered("SHENDA", "uploadBill", "http://shendahost/x", "HKP20260808001");
+        assertEquals(0, notifier.sent.size());
+
+        notifier.vendorCallFailed("SHENDA", "uploadBill", "http://shendahost/x",
+                "HKP20260808002", new RuntimeException("Connection refused"), 10);
+        assertTrue(notifier.awaitSent(1));
+
+        // 告警后恢复成功：补一张绿卡；再成功不重复发
+        notifier.vendorCallRecovered("SHENDA", "uploadBill", "http://shendahost/x", "HKP20260808003");
+        assertTrue(notifier.awaitSent(2), "告警后的首次成功应发恢复卡");
+        String card = notifier.sent.get(1);
+        assertTrue(card.contains("\"template\":\"green\""), card);
+        assertTrue(card.contains("深大接口已恢复"), card);
+
+        notifier.vendorCallRecovered("SHENDA", "uploadBill", "http://shendahost/x", "HKP20260808004");
+        assertEquals(2, notifier.sent.size(), "恢复卡只发一次");
     }
 
     @Test
@@ -84,7 +109,7 @@ class FeishuAlertNotifierTest {
         return properties;
     }
 
-    /** 覆盖发送动作只记录文本，不走真实 webhook；时间源可注入。 */
+    /** 覆盖发送动作只记录卡片 JSON，不走真实 webhook；时间源可注入。 */
     private static final class RecordingNotifier extends FeishuAlertNotifier {
         private final List<String> sent = new CopyOnWriteArrayList<>();
         private final AtomicLong now;
@@ -104,8 +129,8 @@ class FeishuAlertNotifierTest {
         }
 
         @Override
-        void sendSafely(String text) {
-            sent.add(text);
+        void sendSafely(String jsonBody) {
+            sent.add(jsonBody);
         }
 
         boolean awaitSent(int expected) throws InterruptedException {
