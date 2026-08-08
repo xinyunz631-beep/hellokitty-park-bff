@@ -761,8 +761,8 @@
         coupon_status = mc.coupon_status,
         locked_at = mc.locked_at,
         used_at = mc.used_at,
-        lock_order_no = mc.lock_order_no,
-        used_order_no = mc.used_order_no,
+        lock_order_no = COALESCE(mc.lock_order_no, ''),
+        used_order_no = COALESCE(mc.used_order_no, ''),
         updated_at = CURRENT_TIMESTAMP,
         version = c.version + 1
     </sql>
@@ -778,8 +778,8 @@
                c.coupon_status IS DISTINCT FROM mc.coupon_status
                OR c.locked_at IS DISTINCT FROM mc.locked_at
                OR c.used_at IS DISTINCT FROM mc.used_at
-               OR c.lock_order_no IS DISTINCT FROM mc.lock_order_no
-               OR c.used_order_no IS DISTINCT FROM mc.used_order_no
+               OR c.lock_order_no IS DISTINCT FROM COALESCE(mc.lock_order_no, '')
+               OR c.used_order_no IS DISTINCT FROM COALESCE(mc.used_order_no, '')
            )
     </update>
 
@@ -797,8 +797,8 @@
                c.coupon_status IS DISTINCT FROM mc.coupon_status
                OR c.locked_at IS DISTINCT FROM mc.locked_at
                OR c.used_at IS DISTINCT FROM mc.used_at
-               OR c.lock_order_no IS DISTINCT FROM mc.lock_order_no
-               OR c.used_order_no IS DISTINCT FROM mc.used_order_no
+               OR c.lock_order_no IS DISTINCT FROM COALESCE(mc.lock_order_no, '')
+               OR c.used_order_no IS DISTINCT FROM COALESCE(mc.used_order_no, '')
            )
     </update>
 
