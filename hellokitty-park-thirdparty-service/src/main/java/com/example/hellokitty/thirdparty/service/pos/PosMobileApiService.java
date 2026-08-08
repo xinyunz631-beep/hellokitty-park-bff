@@ -265,7 +265,13 @@ public class PosMobileApiService {
             )), "POS_PROMOTION_CONFIRM_FAILED");
             shendaBillUpload = uploadPosRedemptionCouponBillIfNecessary(form, member, quote, orderId);
         } catch (RuntimeException exception) {
-            compensatePosRedemptionCouponAfterShendaFailure(member, quote, orderId, exception);
+            compensatePosRedemptionCouponAfterShendaFailure(
+                    member,
+                    quote,
+                    orderId,
+                    promotionSnapshotNo,
+                    exception
+            );
             if (kcoinDebit != null) {
                 compensateKcoinAfterConfirmFailure(member, orderId, quoteSnapshotNo, usedCardCoinCent, exception);
             }
@@ -1343,19 +1349,21 @@ public class PosMobileApiService {
     private void compensatePosRedemptionCouponAfterShendaFailure(CrmMemberCodeResolveView member,
                                                                  Map<String, Object> quote,
                                                                  String orderId,
+                                                                 String promotionSnapshotNo,
                                                                  RuntimeException cause) {
         List<String> couponNos = selectedCouponNos(quote);
         if (couponNos.isEmpty()) {
             return;
         }
+        String compensationAttemptNo = orderId + "-" + promotionSnapshotNo + "-SHENDA-FAILED";
         Map<String, Object> refundRequest = new LinkedHashMap<>();
         refundRequest.put("userId", member.externalUserId());
         refundRequest.put("orderNo", orderId);
-        refundRequest.put("refundNo", orderId + "-SHENDA-FAILED");
+        refundRequest.put("refundNo", compensationAttemptNo);
         refundRequest.put("couponNos", couponNos);
         refundRequest.put("refundAmountCent", quote == null ? 0L : longValue(quote.get("discountAmountCent"), 0L));
         refundRequest.put("refundType", "FULL");
-        refundRequest.put("idempotencyKey", orderId + "-shenda-failed");
+        refundRequest.put("idempotencyKey", compensationAttemptNo.toLowerCase(Locale.ROOT));
         refundRequest.put("reason", SHENDA_ORDER_UPLOAD_FAILED_REASON);
         try {
             ApiResponse<Map<String, Object>> response = promotionClient.refundReturnCoupons(refundRequest);

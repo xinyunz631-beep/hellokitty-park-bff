@@ -41,6 +41,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -1403,6 +1404,56 @@ class PosMobileApiServiceTest {
             assertThat(item.amountCent()).isEqualTo(7900L);
             assertThat(item.quantity()).isEqualTo(1);
         });
+    }
+
+    @Test
+    void confirmOrderShouldUsePromotionSnapshotForEachShendaFailureCompensation() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("WXS_DN0001_20260713102823_1")).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(zeroValueGiftCouponQuote()));
+        when(promotionClient.lock(any())).thenReturn(
+                ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-GIFT-ATTEMPT-1")),
+                ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-GIFT-ATTEMPT-2"))
+        );
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1,
+                "returnedCouponNos", List.of("6260704000001973")
+        )));
+        ShendaMobileApiClient shendaMobileApiClient = mock(ShendaMobileApiClient.class);
+        when(shendaMobileApiClient.uploadBill(any()))
+                .thenThrow(new IllegalStateException("connection refused"));
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                memberClient, promotionClient, shendaMobileApiClient);
+        MultiValueMap<String, String> form = orderForm("6260704000001973");
+        form.set("productInfo", "10701049157,1,79.00");
+        form.set("productStoreId", "001007");
+        form.set("storeType", "retail");
+        form.add("billNum", "WXS_DN0001_20260713102823_1");
+
+        assertThatThrownBy(() -> service.confirmOrder(form))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("connection refused");
+        assertThatThrownBy(() -> service.confirmOrder(form))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("connection refused");
+
+        ArgumentCaptor<Map<String, Object>> refundCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(promotionClient, org.mockito.Mockito.times(2)).refundReturnCoupons(refundCaptor.capture());
+        assertThat(refundCaptor.getAllValues())
+                .extracting(request -> request.get("idempotencyKey"))
+                .containsExactly(
+                        "wxs_dn0001_20260713102823_1-promo-gift-attempt-1-shenda-failed",
+                        "wxs_dn0001_20260713102823_1-promo-gift-attempt-2-shenda-failed"
+                );
     }
 
     @Test

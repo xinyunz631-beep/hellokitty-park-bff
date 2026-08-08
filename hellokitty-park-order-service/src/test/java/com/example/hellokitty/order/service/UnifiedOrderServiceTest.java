@@ -3483,6 +3483,93 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldUploadOfflinePosStoreAndCouponPaymentSplitToShenda() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 8, 8, 10, 31, 37, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "WXS_DN0021_20260808090449_5",
+                "openid-pos",
+                "WECHAT_MINI_PROGRAM",
+                "wx-app",
+                "openid-pos",
+                "MALL",
+                "FULFILLED",
+                "POS",
+                "OFFLINE",
+                "L1",
+                20700L,
+                0L,
+                914L,
+                0L,
+                19786L,
+                "QUOTE-POS-1",
+                "PROMO-POS-1",
+                "[\"COUPON-POS-5\"]",
+                "BYPASSPOSWXS_DN0021_20260808090449_5",
+                "FULFILLED",
+                "NONE",
+                "微信用户",
+                "15200000000",
+                null,
+                "{\"source\":\"POS_LEGACY_MOBILEAPI\",\"storeId\":\"001020\","
+                        + "\"storeType\":\"retail\",\"checkOutPaymentId\":\"CASH\"}",
+                paidAt,
+                paidAt,
+                paidAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "10904070215",
+                "SKU",
+                "花车系列盲盒组合冰箱贴",
+                "retail",
+                "HKP",
+                6900L,
+                3,
+                20286L,
+                "{\"shendaRowNo\":\"1\"}"
+        );
+        when(lifecycleMapper.findOrderForUpdate(row.orderNo())).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(item));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1,
+                "returnedCouponNos", List.of("COUPON-POS-5")
+        )));
+        when(thirdPartyService.uploadShendaBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of(
+                "errCode", "0",
+                "msg", "请求成功"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "openid-pos",
+                row.orderNo(),
+                new OrderRefundRequest(null, List.of(), "线下 POS 退款")
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
+                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(thirdPartyService).uploadShendaBill(requestCaptor.capture());
+        ShendaBillUploadRequest request = requestCaptor.getValue();
+        assertThat(request.locationCode()).isEqualTo("001020");
+        assertThat(request.storageCode()).isEqualTo("001020");
+        assertThat(request.goodsInfo()).singleElement().satisfies(goods -> {
+            assertThat(goods.get("GoodsCount")).isEqualTo(-3L);
+            assertThat(goods.get("PaySum")).isEqualTo("-202.86");
+            assertThat(goods.get("rebate")).isEqualTo(new BigDecimal("-4.14"));
+        });
+        assertThat(request.payInfo()).containsExactly(
+                Map.of("PayTypeCode", "98", "PaySum", "-197.86"),
+                Map.of("PayTypeCode", "25", "PaySum", "-5.00")
+        );
+        verify(payClient, never()).refund(any());
+    }
+
+    @Test
     void refundShouldNotDecreaseMallProductSalesWhenPartialRefundSucceeded() {
         OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
