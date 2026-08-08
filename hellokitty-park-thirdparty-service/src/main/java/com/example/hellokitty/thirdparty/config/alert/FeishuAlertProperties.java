@@ -21,8 +21,11 @@ public class FeishuAlertProperties {
     /** 机器人开启签名校验时配置；未开启留空。 */
     private String secret = "";
 
-    /** 告警标题前缀，用于区分环境。 */
+    /** 告警标题前缀，用于卡片底部署名。 */
     private String titlePrefix = "【HelloKitty三方接口告警】";
+
+    /** 环境名，展示在卡片标题和字段里（UAT 改为 UAT）。 */
+    private String envName = "PROD";
 
     /** 同类错误抑制窗口：窗口内重复错误只计数不重复发送。 */
     private int muteMinutes = 10;
@@ -61,6 +64,14 @@ public class FeishuAlertProperties {
 
     public void setTitlePrefix(String titlePrefix) {
         this.titlePrefix = titlePrefix;
+    }
+
+    public String getEnvName() {
+        return envName;
+    }
+
+    public void setEnvName(String envName) {
+        this.envName = envName;
     }
 
     public int getMuteMinutes() {

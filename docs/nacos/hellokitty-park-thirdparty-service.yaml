@@ -99,8 +99,10 @@ hellokitty:
         webhook-url: ${FEISHU_ALERT_WEBHOOK_URL:}
         # 机器人开启签名校验时配置；未开启留空。
         secret: ${FEISHU_ALERT_SECRET:}
-        # 告警标题前缀，用于区分环境（如 UAT 改为【HelloKitty-UAT三方接口告警】）。
+        # 告警标题前缀，卡片底部署名。
         title-prefix: ${FEISHU_ALERT_TITLE_PREFIX:【HelloKitty三方接口告警】}
+        # 环境名，展示在卡片标题和字段里；UAT 改为 UAT。
+        env-name: ${FEISHU_ALERT_ENV_NAME:PROD}
         # 同类错误（厂商+操作+异常类型）抑制窗口，窗口内只计数不重复发送。
         mute-minutes: ${FEISHU_ALERT_MUTE_MINUTES:10}
         connect-timeout: ${FEISHU_ALERT_CONNECT_TIMEOUT:3s}
