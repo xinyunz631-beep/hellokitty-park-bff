@@ -5,21 +5,29 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.time.Duration;
 
 /**
- * 飞书机器人告警配置。
+ * 飞书机器人告警配置。与 xxl-job 告警同一套机制：
+ * 应用机器人（app-id/app-secret）往指定群（receive-id）发 interactive 卡片。
  *
- * <p>webhook 真实值和签名 secret 必须放在 Nacos 的
- * {@code hellokitty-park-thirdparty-service.yaml} 或环境变量中。</p>
+ * <p>凭证默认从 {@code /etc/hellokitty-alerting/feishu.env} 读取（两台 app 主机已预置），
+ * 也可由 Nacos/环境变量 FEISHU_APP_ID、FEISHU_APP_SECRET、FEISHU_CHAT_ID 覆盖。</p>
  */
 @ConfigurationProperties(prefix = "hellokitty.thirdparty.alert.feishu")
 public class FeishuAlertProperties {
 
     private boolean enabled = false;
 
-    /** 飞书自定义机器人 webhook 地址。 */
-    private String webhookUrl = "";
+    /** 飞书凭证文件，格式与 xxl-job 告警共用（FEISHU_APP_ID/FEISHU_APP_SECRET/FEISHU_CHAT_ID）。 */
+    private String configFile = "/etc/hellokitty-alerting/feishu.env";
 
-    /** 机器人开启签名校验时配置；未开启留空。 */
-    private String secret = "";
+    private String baseUrl = "https://open.feishu.cn/open-apis";
+
+    private String appId = "";
+
+    private String appSecret = "";
+
+    private String receiveId = "";
+
+    private String receiveIdType = "chat_id";
 
     /** 告警标题前缀，用于卡片底部署名。 */
     private String titlePrefix = "【HelloKitty三方接口告警】";
@@ -30,9 +38,7 @@ public class FeishuAlertProperties {
     /** 同类错误抑制窗口：窗口内重复错误只计数不重复发送。 */
     private int muteMinutes = 10;
 
-    private Duration connectTimeout = Duration.ofSeconds(3);
-
-    private Duration readTimeout = Duration.ofSeconds(5);
+    private Duration requestTimeout = Duration.ofSeconds(10);
 
     public boolean isEnabled() {
         return enabled;
@@ -42,20 +48,52 @@ public class FeishuAlertProperties {
         this.enabled = enabled;
     }
 
-    public String getWebhookUrl() {
-        return webhookUrl;
+    public String getConfigFile() {
+        return configFile;
     }
 
-    public void setWebhookUrl(String webhookUrl) {
-        this.webhookUrl = webhookUrl;
+    public void setConfigFile(String configFile) {
+        this.configFile = configFile;
     }
 
-    public String getSecret() {
-        return secret;
+    public String getBaseUrl() {
+        return baseUrl;
     }
 
-    public void setSecret(String secret) {
-        this.secret = secret;
+    public void setBaseUrl(String baseUrl) {
+        this.baseUrl = baseUrl;
+    }
+
+    public String getAppId() {
+        return appId;
+    }
+
+    public void setAppId(String appId) {
+        this.appId = appId;
+    }
+
+    public String getAppSecret() {
+        return appSecret;
+    }
+
+    public void setAppSecret(String appSecret) {
+        this.appSecret = appSecret;
+    }
+
+    public String getReceiveId() {
+        return receiveId;
+    }
+
+    public void setReceiveId(String receiveId) {
+        this.receiveId = receiveId;
+    }
+
+    public String getReceiveIdType() {
+        return receiveIdType;
+    }
+
+    public void setReceiveIdType(String receiveIdType) {
+        this.receiveIdType = receiveIdType;
     }
 
     public String getTitlePrefix() {
@@ -82,19 +120,11 @@ public class FeishuAlertProperties {
         this.muteMinutes = muteMinutes;
     }
 
-    public Duration getConnectTimeout() {
-        return connectTimeout;
+    public Duration getRequestTimeout() {
+        return requestTimeout;
     }
 
-    public void setConnectTimeout(Duration connectTimeout) {
-        this.connectTimeout = connectTimeout;
-    }
-
-    public Duration getReadTimeout() {
-        return readTimeout;
-    }
-
-    public void setReadTimeout(Duration readTimeout) {
-        this.readTimeout = readTimeout;
+    public void setRequestTimeout(Duration requestTimeout) {
+        this.requestTimeout = requestTimeout;
     }
 }
