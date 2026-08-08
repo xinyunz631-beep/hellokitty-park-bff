@@ -10,15 +10,16 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +28,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 三方接口异常飞书机器人告警（interactive 卡片，与告警群既有监控/发布通知同款样式）。
+ * 三方接口异常飞书告警（interactive 卡片，与告警群既有监控/发布通知同款样式）。
+ *
+ * <p>与 xxl-job 告警同一套机制：应用机器人发群消息，凭证默认读
+ * {@code /etc/hellokitty-alerting/feishu.env}（两台 app 主机已预置），
+ * 也可由 Nacos/环境变量覆盖，不需要往群里加自定义机器人 webhook。</p>
  *
  * <p>失败发红卡；同类错误（厂商+操作+异常类型）在 {@code mute-minutes} 窗口内只发一次，
  * 其余计数合并，避免厂商故障期间刷屏。告警过的操作恢复成功时补一张绿卡，便于确认故障闭环。
@@ -41,6 +46,9 @@ public class FeishuAlertNotifier {
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static final int ERROR_TEXT_MAX_LENGTH = 300;
+
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
 
     /** 厂商编码 → 卡片展示名。 */
     private static final Map<String, String> VENDOR_DISPLAY_NAMES = Map.of(
@@ -61,12 +69,20 @@ public class FeishuAlertNotifier {
 
     private final Map<String, MuteState> muteStates = new ConcurrentHashMap<>();
 
+    private volatile Credentials credentialsCache;
+
+    private volatile boolean credentialsMissingWarned;
+
+    private volatile String tenantToken;
+
+    private volatile long tenantTokenExpireAtMs;
+
     public FeishuAlertNotifier(FeishuAlertProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(properties.getConnectTimeout());
-        requestFactory.setReadTimeout(properties.getReadTimeout());
+        requestFactory.setConnectTimeout(properties.getRequestTimeout());
+        requestFactory.setReadTimeout(properties.getRequestTimeout());
         this.restClient = RestClient.builder().requestFactory(requestFactory).build();
     }
 
@@ -77,7 +93,7 @@ public class FeishuAlertNotifier {
     public void vendorCallFailed(String vendor, String operation, String endpoint,
                                  String businessOrderNo, RuntimeException exception, long elapsedMs) {
         try {
-            if (!properties.isEnabled() || !StringUtils.hasText(properties.getWebhookUrl())) {
+            if (!ready()) {
                 return;
             }
             String key = vendor + '|' + operation + '|' + exception.getClass().getSimpleName();
@@ -103,7 +119,7 @@ public class FeishuAlertNotifier {
     /** 厂商 HTTP 调用成功时：若该操作此前告警过，补发一张恢复绿卡（只发一次）。 */
     public void vendorCallRecovered(String vendor, String operation, String endpoint, String businessOrderNo) {
         try {
-            if (!properties.isEnabled() || !StringUtils.hasText(properties.getWebhookUrl())) {
+            if (!ready()) {
                 return;
             }
             String keyPrefix = vendor + '|' + operation + '|';
@@ -121,6 +137,22 @@ public class FeishuAlertNotifier {
         } catch (Exception alertException) {
             log.warn("thirdparty.alert.feishu.recover.suppressed error={}", alertException.getMessage());
         }
+    }
+
+    /** 开关 + 凭证齐备才算可用；凭证缺失只 warn 一次。 */
+    private boolean ready() {
+        if (!properties.isEnabled()) {
+            return false;
+        }
+        if (credentials() != null) {
+            return true;
+        }
+        if (!credentialsMissingWarned) {
+            credentialsMissingWarned = true;
+            log.warn("thirdparty.alert.feishu.disabled 缺少飞书凭证（{} 或 FEISHU_APP_ID/FEISHU_APP_SECRET/FEISHU_CHAT_ID）",
+                    properties.getConfigFile());
+        }
+        return false;
     }
 
     private String failureCard(String vendor, String operation, String endpoint, String businessOrderNo,
@@ -177,10 +209,155 @@ public class FeishuAlertNotifier {
         allElements.add(Map.of("tag", "note",
                 "elements", List.of(Map.of("tag", "plain_text", "content", note))));
         card.put("elements", allElements);
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("msg_type", "interactive");
-        body.put("card", card);
-        return objectMapper.writeValueAsString(body);
+        Map<String, Object> cardWrapper = new LinkedHashMap<>();
+        cardWrapper.put("msg_type", "interactive");
+        cardWrapper.put("card", card);
+        try {
+            return objectMapper.writeValueAsString(cardWrapper);
+        } catch (Exception exception) {
+            throw new IllegalStateException("飞书告警卡片序列化失败", exception);
+        }
+    }
+
+    /** 通过飞书应用机器人把 interactive 卡片发到群；content 必须是卡片 JSON 字符串。 */
+    void sendSafely(String cardJson) {
+        try {
+            Credentials credentials = credentials();
+            if (credentials == null) {
+                return;
+            }
+            String token = tenantToken();
+            if (token == null) {
+                return;
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("receive_id", credentials.receiveId());
+            body.put("msg_type", "interactive");
+            body.put("content", cardJson);
+            String response = restClient.post()
+                    .uri(properties.getBaseUrl() + "/im/v1/messages?receive_id_type=" + credentials.receiveIdType())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("Authorization", "Bearer " + token)
+                    .body(objectMapper.writeValueAsString(body))
+                    .retrieve()
+                    .body(String.class);
+            if (response == null || !response.contains("\"code\":0")) {
+                log.warn("thirdparty.alert.feishu.send.unexpected response={}", truncate(response));
+            }
+        } catch (Exception sendException) {
+            log.warn("thirdparty.alert.feishu.send.failed error={}", sendException.getMessage());
+        }
+    }
+
+    /** tenant_access_token 缓存到过期前 5 分钟再刷新。 */
+    private String tenantToken() {
+        String token = tenantToken;
+        if (token != null && nowMillis() < tenantTokenExpireAtMs) {
+            return token;
+        }
+        synchronized (this) {
+            if (tenantToken != null && nowMillis() < tenantTokenExpireAtMs) {
+                return tenantToken;
+            }
+            Credentials credentials = credentials();
+            if (credentials == null) {
+                return null;
+            }
+            try {
+                String response = restClient.post()
+                        .uri(properties.getBaseUrl() + "/auth/v3/tenant_access_token/internal")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(objectMapper.writeValueAsString(Map.of(
+                                "app_id", credentials.appId(),
+                                "app_secret", credentials.appSecret())))
+                        .retrieve()
+                        .body(String.class);
+                Map<String, Object> fields = objectMapper.readValue(response, MAP_TYPE);
+                Object code = fields.get("code");
+                if (code == null || !"0".equals(String.valueOf(code))) {
+                    log.warn("thirdparty.alert.feishu.token.unexpected response={}", truncate(response));
+                    return null;
+                }
+                long expireSeconds = fields.get("expire") instanceof Number number ? number.longValue() : 7200L;
+                tenantToken = String.valueOf(fields.get("tenant_access_token"));
+                tenantTokenExpireAtMs = nowMillis() + (expireSeconds - 300) * 1000L;
+                return tenantToken;
+            } catch (Exception tokenException) {
+                log.warn("thirdparty.alert.feishu.token.failed error={}", tokenException.getMessage());
+                return null;
+            }
+        }
+    }
+
+    /** 凭证优先级：Nacos 配置 > 凭证文件 > 环境变量，与 xxl-job 告警一致。 */
+    private Credentials credentials() {
+        Credentials credentials = credentialsCache;
+        if (credentials != null) {
+            return credentials;
+        }
+        synchronized (this) {
+            if (credentialsCache != null) {
+                return credentialsCache;
+            }
+            Map<String, String> fileValues = loadFileValues(properties.getConfigFile());
+            String appId = firstText(properties.getAppId(),
+                    fileValues.get("FEISHU_APP_ID"), System.getenv("FEISHU_APP_ID"));
+            String appSecret = firstText(properties.getAppSecret(),
+                    fileValues.get("FEISHU_APP_SECRET"), System.getenv("FEISHU_APP_SECRET"));
+            String receiveId = firstText(properties.getReceiveId(),
+                    fileValues.get("FEISHU_CHAT_ID"), fileValues.get("FEISHU_RECEIVE_ID"),
+                    System.getenv("FEISHU_CHAT_ID"), System.getenv("FEISHU_RECEIVE_ID"));
+            String receiveIdType = firstText(properties.getReceiveIdType(),
+                    fileValues.get("FEISHU_RECEIVE_ID_TYPE"), System.getenv("FEISHU_RECEIVE_ID_TYPE"),
+                    "chat_id");
+            if (StringUtils.hasText(appId) && StringUtils.hasText(appSecret) && StringUtils.hasText(receiveId)) {
+                credentialsCache = new Credentials(appId, appSecret, receiveId, receiveIdType);
+            }
+            return credentialsCache;
+        }
+    }
+
+    private static Map<String, String> loadFileValues(String configFile) {
+        if (!StringUtils.hasText(configFile)) {
+            return Map.of();
+        }
+        Path path = Path.of(configFile);
+        if (!Files.exists(path)) {
+            return Map.of();
+        }
+        Map<String, String> values = new HashMap<>();
+        try {
+            for (String rawLine : Files.readAllLines(path)) {
+                String line = rawLine.trim();
+                if (line.isEmpty() || line.startsWith("#") || !line.contains("=")) {
+                    continue;
+                }
+                int index = line.indexOf('=');
+                values.put(line.substring(0, index).trim(), stripQuotes(line.substring(index + 1).trim()));
+            }
+        } catch (IOException exception) {
+            log.warn("thirdparty.alert.feishu.config.read.failed path={} error={}",
+                    configFile, exception.getMessage());
+        }
+        return values;
+    }
+
+    private static String stripQuotes(String value) {
+        if (value.length() >= 2
+                && ((value.startsWith("\"") && value.endsWith("\""))
+                || (value.startsWith("'") && value.endsWith("'")))) {
+            return value.substring(1, value.length() - 1);
+        }
+        return value;
+    }
+
+    private static String firstText(String... values) {
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return "";
     }
 
     private static Map<String, Object> field(String name, String value) {
@@ -196,40 +373,6 @@ public class FeishuAlertNotifier {
         return Map.of("tag", "div", "text", Map.of("tag", "lark_md", "content", markdown));
     }
 
-    /** 飞书自定义机器人消息；机器人开启签名校验时附带 timestamp+sign。 */
-    void sendSafely(String jsonBody) {
-        try {
-            Map<String, Object> body = new LinkedHashMap<>(objectMapper.readValue(jsonBody, Map.class));
-            if (StringUtils.hasText(properties.getSecret())) {
-                String timestamp = String.valueOf(nowMillis() / 1000);
-                body.put("timestamp", timestamp);
-                body.put("sign", sign(timestamp, properties.getSecret()));
-            }
-            String response = restClient.post()
-                    .uri(properties.getWebhookUrl())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(objectMapper.writeValueAsString(body))
-                    .retrieve()
-                    .body(String.class);
-            if (response == null || !response.contains("\"code\":0")) {
-                log.warn("thirdparty.alert.feishu.send.unexpected response={}", truncate(response));
-            }
-        } catch (Exception sendException) {
-            log.warn("thirdparty.alert.feishu.send.failed error={}", sendException.getMessage());
-        }
-    }
-
-    /** 飞书签名算法：以 timestamp + "\n" + secret 为 HmacSHA256 的 key，对空串签名后 Base64。 */
-    private static String sign(String timestamp, String secret) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec((timestamp + "\n" + secret).getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            return Base64.getEncoder().encodeToString(mac.doFinal(new byte[0]));
-        } catch (Exception exception) {
-            throw new IllegalStateException("飞书告警签名计算失败", exception);
-        }
-    }
-
     /** 时间源，测试可覆盖。 */
     long nowMillis() {
         return System.currentTimeMillis();
@@ -240,6 +383,9 @@ public class FeishuAlertNotifier {
             return "";
         }
         return text.length() <= ERROR_TEXT_MAX_LENGTH ? text : text.substring(0, ERROR_TEXT_MAX_LENGTH) + "...";
+    }
+
+    private record Credentials(String appId, String appSecret, String receiveId, String receiveIdType) {
     }
 
     private static final class MuteState {

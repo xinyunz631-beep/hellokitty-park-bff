@@ -85,7 +85,7 @@ class FeishuAlertNotifierTest {
     }
 
     @Test
-    void skipsWhenDisabledOrWebhookBlank() {
+    void skipsWhenDisabledOrCredentialsMissing() {
         FeishuAlertProperties disabled = properties(10);
         disabled.setEnabled(false);
         RecordingNotifier disabledNotifier = new RecordingNotifier(disabled);
@@ -93,9 +93,12 @@ class FeishuAlertNotifierTest {
                 "HKP20260808001", new RuntimeException("x"), 1);
         assertEquals(0, disabledNotifier.sent.size());
 
-        FeishuAlertProperties blankUrl = properties(10);
-        blankUrl.setWebhookUrl("");
-        RecordingNotifier blankNotifier = new RecordingNotifier(blankUrl);
+        FeishuAlertProperties noCredentials = properties(10);
+        noCredentials.setAppId("");
+        noCredentials.setAppSecret("");
+        noCredentials.setReceiveId("");
+        noCredentials.setConfigFile("/nonexistent/hkp-feishu.env");
+        RecordingNotifier blankNotifier = new RecordingNotifier(noCredentials);
         blankNotifier.vendorCallFailed("SHENDA", "uploadBill", "http://shendahost/x",
                 "HKP20260808001", new RuntimeException("x"), 1);
         assertEquals(0, blankNotifier.sent.size());
@@ -104,7 +107,11 @@ class FeishuAlertNotifierTest {
     private static FeishuAlertProperties properties(int muteMinutes) {
         FeishuAlertProperties properties = new FeishuAlertProperties();
         properties.setEnabled(true);
-        properties.setWebhookUrl("https://open.feishu.cn/open-apis/bot/v2/hook/hkp-test");
+        properties.setAppId("cli_hkp_test");
+        properties.setAppSecret("hkp-test-secret");
+        properties.setReceiveId("oc_hkp_test_chat");
+        // 不走真实凭证文件
+        properties.setConfigFile("/nonexistent/hkp-feishu.env");
         properties.setMuteMinutes(muteMinutes);
         return properties;
     }

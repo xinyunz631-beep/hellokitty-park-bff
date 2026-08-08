@@ -94,16 +94,19 @@ hellokitty:
         payload-template: ${ZHIYOUBAO_VERIFY_PAYLOAD_TEMPLATE:}
     alert:
       feishu:
-        # 深大等三方接口调用异常时的飞书机器人告警；webhook 真实值只配置在 Nacos 或环境变量。
+        # 深大等三方接口调用异常时的飞书告警（interactive 卡片，与 xxl-job 告警同一个应用机器人）。
         enabled: ${FEISHU_ALERT_ENABLED:true}
-        webhook-url: ${FEISHU_ALERT_WEBHOOK_URL:}
-        # 机器人开启签名校验时配置；未开启留空。
-        secret: ${FEISHU_ALERT_SECRET:}
+        # 凭证文件（两台 app 主机已预置）；也可由下方 FEISHU_APP_ID/FEISHU_APP_SECRET/FEISHU_CHAT_ID 覆盖。
+        config-file: ${FEISHU_CONFIG:/etc/hellokitty-alerting/feishu.env}
+        base-url: ${FEISHU_BASE_URL:https://open.feishu.cn/open-apis}
+        app-id: ${FEISHU_APP_ID:}
+        app-secret: ${FEISHU_APP_SECRET:}
+        receive-id: ${FEISHU_RECEIVE_ID:${FEISHU_CHAT_ID:}}
+        receive-id-type: ${FEISHU_RECEIVE_ID_TYPE:chat_id}
         # 告警标题前缀，卡片底部署名。
         title-prefix: ${FEISHU_ALERT_TITLE_PREFIX:【HelloKitty三方接口告警】}
         # 环境名，展示在卡片标题和字段里；UAT 改为 UAT。
         env-name: ${FEISHU_ALERT_ENV_NAME:PROD}
         # 同类错误（厂商+操作+异常类型）抑制窗口，窗口内只计数不重复发送。
         mute-minutes: ${FEISHU_ALERT_MUTE_MINUTES:10}
-        connect-timeout: ${FEISHU_ALERT_CONNECT_TIMEOUT:3s}
-        read-timeout: ${FEISHU_ALERT_READ_TIMEOUT:5s}
+        request-timeout: ${FEISHU_ALERT_REQUEST_TIMEOUT:10s}
