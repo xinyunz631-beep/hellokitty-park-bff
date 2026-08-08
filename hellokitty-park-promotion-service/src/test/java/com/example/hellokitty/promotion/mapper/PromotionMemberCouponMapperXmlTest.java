@@ -72,7 +72,10 @@ class PromotionMemberCouponMapperXmlTest {
                 .contains("<update id=\"syncCrmCouponState\">")
                 .contains("<update id=\"syncCrmCouponStates\">")
                 .contains("coupon_status = mc.coupon_status")
-                .contains("used_order_no = mc.used_order_no")
+                .contains("lock_order_no = COALESCE(mc.lock_order_no, '')")
+                .contains("used_order_no = COALESCE(mc.used_order_no, '')")
+                .contains("c.lock_order_no IS DISTINCT FROM COALESCE(mc.lock_order_no, '')")
+                .contains("c.used_order_no IS DISTINCT FROM COALESCE(mc.used_order_no, '')")
                 .contains("c.coupon_instance_no = mc.coupon_no");
     }
 }
