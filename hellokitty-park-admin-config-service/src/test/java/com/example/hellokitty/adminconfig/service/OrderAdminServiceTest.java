@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,12 +28,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OrderAdminServiceTest {
-
-    private static final Set<String> SENSITIVE_PERMISSIONS = Set.of(
-            "API_ADMIN_ORDER_READ",
-            "ORDER_SENSITIVE_VIEW",
-            "API_ADMIN_ORDER_SENSITIVE_READ"
-    );
 
     private final OrderAdminRepository orderAdminRepository = mock(OrderAdminRepository.class);
 
@@ -230,58 +223,37 @@ class OrderAdminServiceTest {
     }
 
     @Test
-    void revealSensitiveInfoRequiresTicketRoleAndAllPermissions() {
-        AdminConsoleUser user = user("ACC_TICKET_UAT", false);
-        when(adminAccessRepository.findAccountSession("ACC_TICKET_UAT"))
-                .thenReturn(session("ACC_TICKET_UAT", "TICKET_OPERATOR"));
-        when(adminAccessRepository.findPermissionCodesByAccount("ACC_TICKET_UAT"))
-                .thenReturn(SENSITIVE_PERMISSIONS);
-        when(orderAdminRepository.revealSensitiveInfo("TKT-HKP-001", "contactPhone"))
+    void revealSensitiveInfoAllowsHotelOperatorWithoutSensitivePermissionLookup() {
+        AdminConsoleUser user = user("ACC_HOTEL_UAT", false);
+        when(adminAccessRepository.findAccountSession("ACC_HOTEL_UAT"))
+                .thenReturn(session("ACC_HOTEL_UAT", "HOTEL_OPERATOR"));
+        when(orderAdminRepository.revealSensitiveInfo("HTL-HKP-001", "contactPhone", List.of("hotel")))
                 .thenReturn(new OrderSensitiveInfoRevealView("contactPhone", "13800138000"));
 
         OrderSensitiveInfoRevealView response = service.revealSensitiveInfo(
                 user,
-                "TKT-HKP-001",
+                "HTL-HKP-001",
                 "contactPhone"
         );
 
         assertThat(response.value()).isEqualTo("13800138000");
-        verify(orderAdminRepository).revealSensitiveInfo("TKT-HKP-001", "contactPhone");
+        verify(orderAdminRepository).revealSensitiveInfo("HTL-HKP-001", "contactPhone", List.of("hotel"));
+        verify(adminAccessRepository, never()).findPermissionCodesByAccount(anyString());
     }
 
     @Test
-    void revealSensitiveInfoRejectsWithoutOrderReadPermission() {
-        assertSensitiveRevealDenied(Set.of("ORDER_SENSITIVE_VIEW", "API_ADMIN_ORDER_SENSITIVE_READ"));
-    }
-
-    @Test
-    void revealSensitiveInfoRejectsWithoutSensitiveButtonPermission() {
-        assertSensitiveRevealDenied(Set.of("API_ADMIN_ORDER_READ", "API_ADMIN_ORDER_SENSITIVE_READ"));
-    }
-
-    @Test
-    void revealSensitiveInfoRejectsWithoutSensitiveApiPermission() {
-        assertSensitiveRevealDenied(Set.of("API_ADMIN_ORDER_READ", "ORDER_SENSITIVE_VIEW"));
-    }
-
-    @Test
-    void revealSensitiveInfoRejectsNonTicketRoleEvenWithPermissions() {
-        AdminConsoleUser user = user("ACC_MALL_UAT", false);
-        when(adminAccessRepository.findAccountSession("ACC_MALL_UAT"))
-                .thenReturn(session("ACC_MALL_UAT", "MALL_OPERATOR"));
-        when(adminAccessRepository.findPermissionCodesByAccount("ACC_MALL_UAT"))
-                .thenReturn(SENSITIVE_PERMISSIONS);
-
-        assertThatThrownBy(() -> service.revealSensitiveInfo(user, "TKT-HKP-001", "memberPhone"))
+    void revealSensitiveInfoRejectsMissingAuthenticatedAccount() {
+        assertThatThrownBy(() -> service.revealSensitiveInfo(null, "HTL-HKP-001", "memberPhone"))
                 .isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("ADMIN_AUTH_ACCESS_DENIED");
+        verify(orderAdminRepository, never()).revealSensitiveInfo(anyString(), anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
     void revealSensitiveInfoAllowsSuperAdminWithoutRoleLookup() {
         AdminConsoleUser user = user("ACC_ADMIN_UAT", true);
-        when(orderAdminRepository.revealSensitiveInfo("TKT-HKP-001", "ticketIdCard"))
+        when(orderAdminRepository.revealSensitiveInfo("TKT-HKP-001", "ticketIdCard", null))
                 .thenReturn(new OrderSensitiveInfoRevealView("ticketIdCard", "33010619900101123X"));
 
         OrderSensitiveInfoRevealView response = service.revealSensitiveInfo(
@@ -291,20 +263,7 @@ class OrderAdminServiceTest {
         );
 
         assertThat(response.value()).isEqualTo("33010619900101123X");
-        verify(orderAdminRepository).revealSensitiveInfo("TKT-HKP-001", "ticketIdCard");
-    }
-
-    private void assertSensitiveRevealDenied(Set<String> permissionCodes) {
-        AdminConsoleUser user = user("ACC_TICKET_UAT", false);
-        when(adminAccessRepository.findAccountSession("ACC_TICKET_UAT"))
-                .thenReturn(session("ACC_TICKET_UAT", "TICKET_OPERATOR"));
-        when(adminAccessRepository.findPermissionCodesByAccount("ACC_TICKET_UAT"))
-                .thenReturn(permissionCodes);
-
-        assertThatThrownBy(() -> service.revealSensitiveInfo(user, "TKT-HKP-001", "memberPhone"))
-                .isInstanceOf(BizException.class)
-                .extracting(exception -> ((BizException) exception).code())
-                .isEqualTo("ADMIN_AUTH_ACCESS_DENIED");
+        verify(orderAdminRepository).revealSensitiveInfo("TKT-HKP-001", "ticketIdCard", null);
     }
 
     private AdminConsoleUser user(String accountNo, boolean superAdmin) {

@@ -37,12 +37,6 @@ public class OrderAdminService {
 
     private static final Set<String> ORDER_BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
 
-    private static final Set<String> ORDER_SENSITIVE_REQUIRED_PERMISSIONS = Set.of(
-            "API_ADMIN_ORDER_READ",
-            "ORDER_SENSITIVE_VIEW",
-            "API_ADMIN_ORDER_SENSITIVE_READ"
-    );
-
     private final OrderAdminRepository orderAdminRepository;
 
     private final AdminAccessRepository adminAccessRepository;
@@ -109,8 +103,10 @@ public class OrderAdminService {
 
     @RateLimited(resource = "admin-config-order-sensitive-info-reveal")
     public OrderSensitiveInfoRevealView revealSensitiveInfo(AdminConsoleUser user, String id, String field) {
-        assertTicketSensitiveRole(user);
-        return orderAdminRepository.revealSensitiveInfo(id, field);
+        if (user == null) {
+            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "未获取到当前登录账号");
+        }
+        return orderAdminRepository.revealSensitiveInfo(id, field, roleLimitedBusinessTypes(user, null));
     }
 
     @RateLimited(resource = "admin-config-order-aftersale-list")
@@ -410,26 +406,6 @@ public class OrderAdminService {
             return List.copyOf(businessTypes);
         }
         return businessTypes.contains(normalizedRequested) ? List.of(normalizedRequested) : List.of();
-    }
-
-    private void assertTicketSensitiveRole(AdminConsoleUser user) {
-        if (user != null && user.superAdmin()) {
-            return;
-        }
-        if (user == null) {
-            throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "没有票务订单敏感信息查看权限");
-        }
-        boolean ticketOperator = adminAccessRepository.findAccountSession(user.accountNo()).roles().stream()
-                .filter(role -> "ENABLED".equals(role.status()))
-                .map(AdminAccessSessionRoleView::roleCode)
-                .filter(StringUtils::hasText)
-                .map(roleCode -> roleCode.trim().toUpperCase(Locale.ROOT))
-                .anyMatch("TICKET_OPERATOR"::equals);
-        Set<String> permissionCodes = adminAccessRepository.findPermissionCodesByAccount(user.accountNo());
-        if (ticketOperator && permissionCodes.containsAll(ORDER_SENSITIVE_REQUIRED_PERMISSIONS)) {
-            return;
-        }
-        throw new BizException("ADMIN_AUTH_ACCESS_DENIED", "没有票务订单敏感信息查看权限");
     }
 
     private String supportedBusinessType(String businessType) {

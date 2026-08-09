@@ -277,6 +277,14 @@ public class OrderAdminRepository {
     }
 
     public OrderSensitiveInfoRevealView revealSensitiveInfo(String identity, String field) {
+        return revealSensitiveInfo(identity, field, null);
+    }
+
+    public OrderSensitiveInfoRevealView revealSensitiveInfo(
+            String identity,
+            String field,
+            List<String> businessTypes
+    ) {
         String normalizedField = field == null ? "" : field.trim();
         if (!SENSITIVE_REVEAL_FIELDS.contains(normalizedField)) {
             throw new BizException(
@@ -284,7 +292,7 @@ public class OrderAdminRepository {
                     "敏感字段仅支持 memberPhone、contactPhone、ticketIdCard"
             );
         }
-        OrderRow order = resolveOrder(identity);
+        OrderRow order = resolveOrder(identity, businessTypes);
         String value = switch (normalizedField) {
             case "memberPhone" -> memberPhone(order);
             case "contactPhone" -> trimToNull(order.contactPhone());
