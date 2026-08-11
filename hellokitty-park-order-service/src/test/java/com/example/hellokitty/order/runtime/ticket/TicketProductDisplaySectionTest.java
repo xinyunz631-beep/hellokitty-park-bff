@@ -17,8 +17,8 @@ class TicketProductDisplaySectionTest {
                 .isEqualTo(new TicketProductView.DisplaySection("annualPass", "年卡", 30, null));
         assertThat(TicketProductView.resolveDisplaySection("fastPass", "fastPass", "快速通"))
                 .isEqualTo(new TicketProductView.DisplaySection("fastPass", "快速通", 40, null));
-        assertThat(TicketProductView.resolveDisplaySection("mascot", "mascot", "明星见面会"))
-                .isEqualTo(new TicketProductView.DisplaySection("mascot", "明星见面会", 50, null));
+        assertThat(TicketProductView.resolveDisplaySection("mascot", "mascot", "见面会"))
+                .isEqualTo(new TicketProductView.DisplaySection("mascot", "见面会", 50, null));
     }
 
     @Test

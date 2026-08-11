@@ -667,11 +667,11 @@ class TicketAdminRepositoryTest {
     private TicketProductUpsertRequest ticketProductRequest(String productType, String fulfillmentType) {
         return new TicketProductUpsertRequest(
                 "HKP_TICKET_TYPE_001",
-                "doubleDay".equals(productType) ? "双日票" : ("mascot".equals(productType) ? "明星见面会" : "当日票"),
+                "doubleDay".equals(productType) ? "双日票" : ("mascot".equals(productType) ? "见面会" : "当日票"),
                 "票务商品类型保存测试",
                 productType,
                 "mascot".equals(productType) ? "mascot" : "ticket",
-                "mascot".equals(productType) ? "明星见面会" : "标准门票",
+                "mascot".equals(productType) ? "见面会" : "标准门票",
                 "dateOnly",
                 "limited",
                 fulfillmentType,
@@ -736,7 +736,7 @@ class TicketAdminRepositoryTest {
                 categorySection,
                 "combo".equals(productType) || "combo".equals(categorySection) ? "暑期套餐"
                         : ("fastPass".equals(productType) || "fastPass".equals(categorySection) ? "快速通"
-                        : ("mascot".equals(productType) || "mascot".equals(categorySection) ? "明星见面会"
+                        : ("mascot".equals(productType) || "mascot".equals(categorySection) ? "见面会"
                         : (("annualPass".equals(productType) || "annualCard".equals(categorySection)) ? "年卡" : "标准门票"))),
                 "single",
                 "daily",
