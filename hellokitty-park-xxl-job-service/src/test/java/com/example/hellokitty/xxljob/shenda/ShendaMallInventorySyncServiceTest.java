@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -297,7 +298,7 @@ class ShendaMallInventorySyncServiceTest {
     }
 
     @Test
-    void syncMallShouldStopPaginationWhenShendaWrapsPages() {
+    void syncMallShouldFailWithoutUpdatingWhenShendaWrapsBeforeAllRowsReturn() {
         ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
         properties.setStorageCode("001041");
         properties.setHotelMethodName("disabled");
@@ -306,23 +307,49 @@ class ShendaMallInventorySyncServiceTest {
         ShendaMallInventorySyncService service = service(properties, client, mapper);
 
         when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
-                .thenReturn(storageCountRows("HKPG", 1, 100));
+                .thenReturn(storageCountRowsWithRemaining("HKPG", 1, 100, 150));
         when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "100")))
-                .thenReturn(storageCountRows("HKPG", 101, 200));
-        // 深大翻页到底后会回卷重复第一页，必须识别并停止，避免死循环和重复计数。
+                .thenReturn(storageCountRowsWithRemaining("HKPG", 101, 200, 50));
+        // 深大未返回完时回卷第一页，必须整批失败，避免部分库存入库却误报同步成功。
         when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "200")))
-                .thenReturn(storageCountRows("HKPG", 1, 100));
-        when(mapper.countMatchingLocalItem(any(), any(), any(), any())).thenReturn(1);
-        when(mapper.updateInventoryRecord(any(), any(), any(), any(), any(), anyInt())).thenReturn(1);
+                .thenReturn(storageCountRowsWithRemaining("HKPG", 1, 100, 150));
 
-        ShendaMallInventorySyncResult result = service.syncByJobParam(null);
+        assertThatThrownBy(() -> service.syncByJobParam(null))
+                .hasMessageContaining("深大库存分页未完整返回");
 
-        assertThat(result.mallFetchedCount()).isEqualTo(200);
-        assertThat(result.mallMatchedCount()).isEqualTo(200);
         verify(client, times(3)).callMethod(eq("getStorageCountInfo"), any());
+        verify(mapper, never()).updateInventoryRecord(any(), any(), any(), any(), any(), anyInt());
+        verify(mapper, never()).updateSkuStock(any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void syncMallShouldFailWhenShortPageStillReportsRemainingRows() {
+        ShendaMallInventorySyncProperties properties = new ShendaMallInventorySyncProperties();
+        properties.setStorageCode("001041");
+        properties.setHotelMethodName("disabled");
+        ShendaMallInventoryClient client = mock(ShendaMallInventoryClient.class);
+        ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
+        ShendaMallInventorySyncService service = service(properties, client, mapper);
+
+        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+                .thenReturn(storageCountRowsWithRemaining("HKPG", 1, 20, 5));
+
+        assertThatThrownBy(() -> service.syncByJobParam(null))
+                .hasMessageContaining("深大库存分页未完整返回");
+
+        verify(mapper, never()).updateInventoryRecord(any(), any(), any(), any(), any(), anyInt());
     }
 
     private Map<String, Object> storageCountRows(String prefix, int fromInclusive, int toInclusive) {
+        return storageCountRowsWithRemaining(prefix, fromInclusive, toInclusive, null);
+    }
+
+    private Map<String, Object> storageCountRowsWithRemaining(
+            String prefix,
+            int fromInclusive,
+            int toInclusive,
+            Integer remainingCount
+    ) {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (int index = fromInclusive; index <= toInclusive; index++) {
             rows.add(Map.of(
@@ -332,13 +359,16 @@ class ShendaMallInventorySyncServiceTest {
                     "LEFTCOUNT", "1"
             ));
         }
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("v_sRet", "True");
+        data.put("v_sMsg", "访问成功");
+        if (remainingCount != null) {
+            data.put("v_sleftcount", String.valueOf(remainingCount));
+        }
+        data.put("DATA", rows);
         return Map.of(
                 "SUCCESS", "True",
-                "DATA", Map.of(
-                        "v_sRet", "True",
-                        "v_sMsg", "访问成功",
-                        "DATA", rows
-                )
+                "DATA", data
         );
     }
 
