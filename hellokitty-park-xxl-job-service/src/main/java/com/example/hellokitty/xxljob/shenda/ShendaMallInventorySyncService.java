@@ -16,6 +16,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -41,6 +44,9 @@ public class ShendaMallInventorySyncService {
     private static final String LEGACY_HOTEL_STOCK_METHOD = "HOTEL_ROOM_STOCK_QUERY";
 
     private static final String STORAGE_COUNT_METHOD = "getStorageCountInfo";
+
+    private static final DateTimeFormatter SHENDA_CURSOR_TIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private static final int SHENDA_PAGE_SIZE = 100;
 
@@ -215,26 +221,31 @@ public class ShendaMallInventorySyncService {
             }
             return items;
         }
-        Map<String, Object> fields = successfulFields(
-                methodName,
-                client.callMethod(methodName, mallMethodParams(methodName, storageCode, locationCode, ""))
-        );
+        String cursorTime = STORAGE_COUNT_METHOD.equals(methodName)
+                ? SHENDA_CURSOR_TIME_FORMATTER.format(LocalDateTime.now(ZoneId.systemDefault()))
+                : "";
+        Map<String, Object> firstPageParams = mallMethodParams(methodName, storageCode, locationCode, "");
+        if (StringUtils.hasText(cursorTime)) {
+            firstPageParams.put("v_sTime", cursorTime);
+        }
+        Map<String, Object> fields = successfulFields(methodName, client.callMethod(methodName, firstPageParams));
         MallInventoryPage firstPage = mallInventoryPage(fields, methodName, locationCode);
         if (firstPage.items().size() < SHENDA_PAGE_SIZE) {
             ensurePageComplete(methodName, 0, firstPage);
             return firstPage.items();
         }
-        return mallItemsPaged(methodName, storageCode, locationCode, firstPage);
+        return mallItemsPaged(methodName, storageCode, locationCode, cursorTime, firstPage);
     }
 
     /**
-     * 深大库存类 METHOD 单页最多 100 行，且翻页到底后会回卷重复老页；
-     * 用 v_nStartIndex 逐页翻页，首页不带偏移参数保持与旧调用一致，
-     * 页不满或某页首行与已见页首行重复（回卷）时停止，并按商品行去重。
+     * 深大库存 METHOD 用同一个 v_sTime 维护服务端游标，每次重复请求返回下一页；
+     * 若每页重新生成 v_sTime，游标会重置并再次返回第一页。同步期间固定游标时间，
+     * 直到剩余条数归零，并对重复页、短页残留和最大页数做完整性保护。
      */
     private List<ShendaMallInventoryItem> mallItemsPaged(String methodName,
                                                          String storageCode,
                                                          String locationCode,
+                                                         String cursorTime,
                                                          MallInventoryPage firstPage) {
         List<ShendaMallInventoryItem> items = new ArrayList<>();
         Set<String> pageFirstRowKeys = new HashSet<>();
@@ -243,7 +254,9 @@ public class ShendaMallInventorySyncService {
         for (int pageIndex = 0; pageIndex < SHENDA_MAX_PAGES; pageIndex++) {
             if (pageIndex > 0) {
                 Map<String, Object> params = mallMethodParams(methodName, storageCode, locationCode, "");
-                params.put("v_nStartIndex", String.valueOf(pageIndex * SHENDA_PAGE_SIZE));
+                if (StringUtils.hasText(cursorTime)) {
+                    params.put("v_sTime", cursorTime);
+                }
                 Map<String, Object> fields = successfulFields(methodName, client.callMethod(methodName, params));
                 page = mallInventoryPage(fields, methodName, locationCode);
             }

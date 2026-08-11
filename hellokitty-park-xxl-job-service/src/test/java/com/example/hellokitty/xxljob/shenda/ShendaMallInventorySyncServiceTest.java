@@ -3,6 +3,7 @@ package com.example.hellokitty.xxljob.shenda;
 import com.example.hellokitty.xxljob.config.ShendaMallInventorySyncProperties;
 import com.example.hellokitty.xxljob.mapper.ShendaMallInventorySyncMapper;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -51,7 +52,7 @@ class ShendaMallInventorySyncServiceTest {
         ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
         ShendaMallInventorySyncService service = service(properties, client, mapper);
 
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+        when(client.callMethod(eq("getStorageCountInfo"), any()))
                 .thenReturn(storageCountResponse("11012009607", 15));
         when(mapper.countMatchingLocalItem("", "", "11012009607", "")).thenReturn(1);
         when(mapper.updateInventoryRecord("", "", "", "11012009607", "", 15)).thenReturn(1);
@@ -78,7 +79,7 @@ class ShendaMallInventorySyncServiceTest {
         ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
         ShendaMallInventorySyncService service = service(properties, client, mapper);
 
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+        when(client.callMethod(eq("getStorageCountInfo"), any()))
                 .thenReturn(storageCountResponse("11012009607", 15));
 
         ShendaMallInventorySyncResult result = service.syncByJobParam(null);
@@ -193,7 +194,7 @@ class ShendaMallInventorySyncServiceTest {
         ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
         ShendaMallInventorySyncService service = service(properties, client, mapper);
 
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+        when(client.callMethod(eq("getStorageCountInfo"), any()))
                 .thenReturn(storageCountResponse("20100066527", 7));
         when(client.callMethod("getJxcGoodsInfoByGoodsCode", Map.of("v_sGoodsCode", "20100066527")))
                 .thenReturn(goodsInfoResponse("20100066527", "库存同步补录商品", "10701", "28.50"));
@@ -233,7 +234,7 @@ class ShendaMallInventorySyncServiceTest {
         ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
         ShendaMallInventorySyncService service = service(properties, client, mapper);
 
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+        when(client.callMethod(eq("getStorageCountInfo"), any()))
                 .thenReturn(storageCountResponse(
                         Map.of("GOODSCODE", "11012009607", "LEFTCOUNT", "15"),
                         Map.of("GOODSCODE", "20100066527", "LEFTCOUNT", "7")
@@ -278,12 +279,12 @@ class ShendaMallInventorySyncServiceTest {
         ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
         ShendaMallInventorySyncService service = service(properties, client, mapper);
 
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
-                .thenReturn(storageCountRows("HKPG", 1, 100));
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "100")))
-                .thenReturn(storageCountRows("HKPG", 101, 200));
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "200")))
-                .thenReturn(storageCountRows("HKPG", 201, 250));
+        when(client.callMethod(eq("getStorageCountInfo"), any()))
+                .thenReturn(
+                        storageCountRows("HKPG", 1, 100),
+                        storageCountRows("HKPG", 101, 200),
+                        storageCountRows("HKPG", 201, 250)
+                );
         when(mapper.countMatchingLocalItem(any(), any(), any(), any())).thenReturn(1);
         when(mapper.updateInventoryRecord(any(), any(), any(), any(), any(), anyInt())).thenReturn(1);
 
@@ -291,10 +292,18 @@ class ShendaMallInventorySyncServiceTest {
 
         assertThat(result.mallFetchedCount()).isEqualTo(250);
         assertThat(result.mallMatchedCount()).isEqualTo(250);
-        verify(client).callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041"));
-        verify(client).callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "100"));
-        verify(client).callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "200"));
-        verify(client, times(3)).callMethod(eq("getStorageCountInfo"), any());
+        @SuppressWarnings("rawtypes")
+        ArgumentCaptor<Map> paramsCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(client, times(3)).callMethod(eq("getStorageCountInfo"), paramsCaptor.capture());
+        List<Map> pageParams = paramsCaptor.getAllValues();
+        assertThat(pageParams).allSatisfy(params -> {
+            assertThat(params).containsEntry("v_sStorageCode", "001041");
+            assertThat(params).containsKey("v_sTime");
+            assertThat(params).doesNotContainKey("v_nStartIndex");
+        });
+        assertThat(pageParams).extracting(params -> params.get("v_sTime")).doesNotContainNull().containsOnly(
+                pageParams.get(0).get("v_sTime")
+        );
     }
 
     @Test
@@ -306,13 +315,13 @@ class ShendaMallInventorySyncServiceTest {
         ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
         ShendaMallInventorySyncService service = service(properties, client, mapper);
 
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
-                .thenReturn(storageCountRowsWithRemaining("HKPG", 1, 100, 150));
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "100")))
-                .thenReturn(storageCountRowsWithRemaining("HKPG", 101, 200, 50));
-        // 深大未返回完时回卷第一页，必须整批失败，避免部分库存入库却误报同步成功。
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041", "v_nStartIndex", "200")))
-                .thenReturn(storageCountRowsWithRemaining("HKPG", 1, 100, 150));
+        // 即使固定游标，若深大未返回完时仍回卷第一页，也必须整批失败。
+        when(client.callMethod(eq("getStorageCountInfo"), any()))
+                .thenReturn(
+                        storageCountRowsWithRemaining("HKPG", 1, 100, 150),
+                        storageCountRowsWithRemaining("HKPG", 101, 200, 50),
+                        storageCountRowsWithRemaining("HKPG", 1, 100, 150)
+                );
 
         assertThatThrownBy(() -> service.syncByJobParam(null))
                 .hasMessageContaining("深大库存分页未完整返回");
@@ -331,7 +340,7 @@ class ShendaMallInventorySyncServiceTest {
         ShendaMallInventorySyncMapper mapper = mock(ShendaMallInventorySyncMapper.class);
         ShendaMallInventorySyncService service = service(properties, client, mapper);
 
-        when(client.callMethod("getStorageCountInfo", Map.of("v_sStorageCode", "001041")))
+        when(client.callMethod(eq("getStorageCountInfo"), any()))
                 .thenReturn(storageCountRowsWithRemaining("HKPG", 1, 20, 5));
 
         assertThatThrownBy(() -> service.syncByJobParam(null))

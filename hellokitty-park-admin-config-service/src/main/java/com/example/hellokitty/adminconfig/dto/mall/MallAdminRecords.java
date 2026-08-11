@@ -158,6 +158,7 @@ public final class MallAdminRecords {
     }
 
     public record ProductUpsertRequest(
+            @NotBlank(message = "productCode 不能为空，请填写真实商品编码")
             String productCode,
             String spuId,
             @NotBlank(message = "title 不能为空")
