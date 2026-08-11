@@ -1746,7 +1746,7 @@ public class TicketAdminRepository {
     }
 
     private boolean requiresZhiyoubaoGoodsCode(String productType, String categorySection, String fulfillmentType) {
-        // 年卡下单也要推送智游宝出票；快速通和明星见面会走本地票码，豁免智游宝编码。
+        // 年卡下单也要推送智游宝出票；快速通和见面会走本地票码，豁免智游宝编码。
         return ("TICKET_VOUCHER".equals(fulfillmentType) || "ANNUAL_CARD_ASSET".equals(fulfillmentType))
                 && !isLocalVoucherProduct(productType, categorySection);
     }
@@ -2385,7 +2385,7 @@ public class TicketAdminRepository {
             return "快速通";
         }
         if ("mascot".equalsIgnoreCase(type) || "mascot".equalsIgnoreCase(section)) {
-            return "明星见面会";
+            return "见面会";
         }
         return "标准门票";
     }
