@@ -108,7 +108,7 @@ public class OrderAdminRepository {
 
     private static final Set<String> ORDER_PRODUCT_TYPES = Set.of(
             "singleDay", "sameDay", "doubleDay", "annualPass", "monthPass", "activityPass",
-            "multiUseCard", "fastPass", "combo", "night", "channel"
+            "multiUseCard", "fastPass", "mascot", "combo", "night", "channel"
     );
 
     private static final Set<String> CHANNELS = Set.of("miniProgram", "admin", "wechat", "ota", "offline");

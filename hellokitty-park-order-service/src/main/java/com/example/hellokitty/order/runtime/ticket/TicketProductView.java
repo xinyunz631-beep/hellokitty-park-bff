@@ -149,6 +149,7 @@ public record TicketProductView(
             case "ticket" -> 20;
             case "annualPass" -> 30;
             case "fastPass" -> 40;
+            case "mascot" -> 50;
             default -> 900;
         };
         return new DisplaySection(key, name, sortOrder, null);
@@ -162,6 +163,9 @@ public record TicketProductView(
         }
         if ("fastPass".equalsIgnoreCase(type) || "fastPass".equalsIgnoreCase(section)) {
             return "fastPass";
+        }
+        if ("mascot".equalsIgnoreCase(type) || "mascot".equalsIgnoreCase(section)) {
+            return "mascot";
         }
         if ("annualPass".equalsIgnoreCase(type)
                 || "annualCard".equalsIgnoreCase(type)
