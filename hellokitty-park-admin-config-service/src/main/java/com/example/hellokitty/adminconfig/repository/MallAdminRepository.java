@@ -171,7 +171,7 @@ public class MallAdminRepository {
     }
 
     public MallAdminRecords.ProductView upsertProduct(MallAdminRecords.ProductUpsertRequest request) {
-        String productCode = firstText(request.productCode(), request.spuId(), nextBusinessCode("MALL_PRODUCT"));
+        String productCode = requireText(request.productCode(), "productCode");
         String spuId = firstText(request.spuId(), productCode);
         String operator = normalizeOperator(request.operator());
         OffsetDateTime now = OffsetDateTime.now();
