@@ -149,13 +149,15 @@ class TicketAdminRepositoryTest {
     }
 
     @Test
-    void upsertProductShouldAcceptSameDayAndDoubleDayTypes() {
-        for (String productType : List.of("sameDay", "doubleDay")) {
+    void upsertProductShouldAcceptSameDayDoubleDayAndMascotTypes() {
+        for (String productType : List.of("sameDay", "doubleDay", "mascot")) {
+            String categorySection = "mascot".equals(productType) ? "mascot" : "ticket";
+            String fulfillmentType = "mascot".equals(productType) ? "LOCAL_FAST_PASS_VOUCHER" : "TICKET_VOUCHER";
             TicketProductRow savedProduct = productRow(
                     "HKP_TICKET_TYPE_001",
                     productType,
-                    "ticket",
-                    "TICKET_VOUCHER",
+                    categorySection,
+                    fulfillmentType,
                     skuRulesJson("HKP_TICKET_TYPE_001", 6800L)
             );
             int[] lookupCount = {0};
@@ -172,7 +174,7 @@ class TicketAdminRepositoryTest {
             });
             TicketAdminRepository upsertRepository = new TicketAdminRepository(upsertMapper, new ObjectMapper());
 
-            var response = upsertRepository.upsertProduct(ticketProductRequest(productType));
+            var response = upsertRepository.upsertProduct(ticketProductRequest(productType, fulfillmentType));
 
             assertThat(persistedProductType[0]).isEqualTo(productType);
             assertThat(response.productType()).isEqualTo(productType);
@@ -665,11 +667,11 @@ class TicketAdminRepositoryTest {
     private TicketProductUpsertRequest ticketProductRequest(String productType, String fulfillmentType) {
         return new TicketProductUpsertRequest(
                 "HKP_TICKET_TYPE_001",
-                "doubleDay".equals(productType) ? "双日票" : "当日票",
+                "doubleDay".equals(productType) ? "双日票" : ("mascot".equals(productType) ? "明星见面会" : "当日票"),
                 "票务商品类型保存测试",
                 productType,
-                "ticket",
-                "标准门票",
+                "mascot".equals(productType) ? "mascot" : "ticket",
+                "mascot".equals(productType) ? "明星见面会" : "标准门票",
                 "dateOnly",
                 "limited",
                 fulfillmentType,
@@ -734,7 +736,8 @@ class TicketAdminRepositoryTest {
                 categorySection,
                 "combo".equals(productType) || "combo".equals(categorySection) ? "暑期套餐"
                         : ("fastPass".equals(productType) || "fastPass".equals(categorySection) ? "快速通"
-                        : (("annualPass".equals(productType) || "annualCard".equals(categorySection)) ? "年卡" : "标准门票")),
+                        : ("mascot".equals(productType) || "mascot".equals(categorySection) ? "明星见面会"
+                        : (("annualPass".equals(productType) || "annualCard".equals(categorySection)) ? "年卡" : "标准门票"))),
                 "single",
                 "daily",
                 fulfillmentType,

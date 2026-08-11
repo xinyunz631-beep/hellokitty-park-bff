@@ -79,7 +79,8 @@ public class TicketRuntimeRepository {
             "monthPass",
             "activityPass",
             "multiUseCard",
-            "fastPass"
+            "fastPass",
+            "mascot"
     );
 
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
@@ -1648,21 +1649,21 @@ public class TicketRuntimeRepository {
         if ("annualPass".equals(productType)) {
             return "ANNUAL_CARD_ASSET";
         }
-        if (isFastPass(productType, categorySection)) {
+        if (isLocalVoucherProduct(productType, categorySection)) {
             return "LOCAL_FAST_PASS_VOUCHER";
         }
         return "TICKET_VOUCHER";
     }
 
     private boolean defaultRealNameRequired(String productType, String categorySection, String fulfillmentType) {
-        return !"LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) && !isFastPass(productType, categorySection);
+        return !"LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) && !isLocalVoucherProduct(productType, categorySection);
     }
 
     private List<String> defaultRequiredFields(String productType, String categorySection, String fulfillmentType) {
         if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
             return List.of("holderName", "holderIdCard", "holderPhone");
         }
-        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isFastPass(productType, categorySection)) {
+        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isLocalVoucherProduct(productType, categorySection)) {
             return List.of();
         }
         return List.of("travelerName", "travelerIdCard", "travelerPhone");
@@ -1672,7 +1673,7 @@ public class TicketRuntimeRepository {
         if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
             return "annualAdultHolder";
         }
-        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isFastPass(productType, categorySection)) {
+        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isLocalVoucherProduct(productType, categorySection)) {
             return "noRealName";
         }
         return "singleTraveler";
@@ -1682,7 +1683,7 @@ public class TicketRuntimeRepository {
         if ("ANNUAL_CARD_ASSET".equals(fulfillmentType) || "annualPass".equals(productType)) {
             return List.of("ID_CARD", "PHYSICAL_CARD");
         }
-        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isFastPass(productType, categorySection)) {
+        if ("LOCAL_FAST_PASS_VOUCHER".equals(fulfillmentType) || isLocalVoucherProduct(productType, categorySection)) {
             return List.of("QR_CODE");
         }
         return List.of("ID_CARD", "QR_CODE");
@@ -1715,13 +1716,16 @@ public class TicketRuntimeRepository {
     }
 
     private boolean requiresZhiyoubaoGoodsCode(String productType, String categorySection, String fulfillmentType) {
-        // 年卡下单也要推送智游宝出票，与普通门票一样要求维护智游宝商品编码；仅快速通走本地票码豁免。
+        // 年卡下单也要推送智游宝出票；快速通和明星见面会走本地票码，豁免智游宝编码。
         return ("TICKET_VOUCHER".equals(fulfillmentType) || "ANNUAL_CARD_ASSET".equals(fulfillmentType))
-                && !isFastPass(productType, categorySection);
+                && !isLocalVoucherProduct(productType, categorySection);
     }
 
-    private boolean isFastPass(String productType, String categorySection) {
-        return "fastPass".equals(productType) || "fastPass".equals(categorySection);
+    private boolean isLocalVoucherProduct(String productType, String categorySection) {
+        return "fastPass".equals(productType)
+                || "fastPass".equals(categorySection)
+                || "mascot".equals(productType)
+                || "mascot".equals(categorySection);
     }
 
     private List<TicketProductView.SkuRule> normalizeSkuRules(
@@ -2366,6 +2370,9 @@ public class TicketRuntimeRepository {
         }
         if ("fastPass".equalsIgnoreCase(type) || "fastPass".equalsIgnoreCase(section)) {
             return "快速通";
+        }
+        if ("mascot".equalsIgnoreCase(type) || "mascot".equalsIgnoreCase(section)) {
+            return "明星见面会";
         }
         return "标准门票";
     }
