@@ -6820,7 +6820,7 @@ class UnifiedOrderServiceTest {
 
     @Test
     void aggregateZhiyoubaoDuplicateQrCallbackWithSameUsedNumShouldNotIgnoreAsRegression() {
-        // 一张票多二维码：智游宝按码重复推 usedNum=1；callback.usedNum 是整单进度，不能把未核销单位票也算进去。
+        // 未携带 checkNum/checkBatchNo 的兼容回调仍按累计进度处理，不能把重复 usedNum=1 累加。
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         UnifiedOrderService service = service(
                 lifecycleMapper,
@@ -6922,6 +6922,165 @@ class UnifiedOrderServiceTest {
                 any(String.class),
                 any(String.class),
                 eq(null)
+        );
+    }
+
+    @Test
+    void aggregateZhiyoubaoDistinctCheckBatchCallbacksShouldAccumulateUsage() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                mock(OrderPayClient.class),
+                mock(OrderThirdPartyService.class)
+        );
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 8, 11, 10, 51, 0, 0, ZoneOffset.ofHours(8));
+        String orderNo = "TKT2026081110474718185222H";
+        String aggregateOrderCode = orderNo + "-1";
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow(orderNo, "PART_USED", "PART_USED", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-TICKET-ADULT-001",
+                "TICKET",
+                "当日成人票（1日升级2日）",
+                "ticket",
+                "HKP",
+                29000L,
+                2,
+                58000L,
+                "{\"visitDate\":\"2026-08-11\",\"zhiyoubaoGoodsCode\":\"PST202607091174328\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow usedTicket = aggregateCallbackFulfillment(
+                "FF-1", orderNo, aggregateOrderCode, 1, "FULFILLED", 1, "BATCH-1", "BATCH-1");
+        OrderLifecycleMapper.FulfillmentRow unusedTicket = aggregateCallbackFulfillment(
+                "FF-2", orderNo, aggregateOrderCode, 2, "WAIT_USE", 0, "BATCH-1", "BATCH-1");
+
+        when(lifecycleMapper.findTicketFulfillmentForCallback(orderNo, aggregateOrderCode, null))
+                .thenReturn(unusedTicket);
+        when(lifecycleMapper.findOrderForUpdate(orderNo)).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(orderNo)).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments(orderNo, "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(usedTicket, unusedTicket));
+        when(lifecycleMapper.findTicketInstanceByTicketNo(any())).thenReturn(null);
+
+        OrderOperationResponse response = service.handleZhiyoubaoOrderStatusCallback(
+                new ZhiyoubaoOrderStatusCallbackRequest(
+                        orderNo,
+                        aggregateOrderCode,
+                        null,
+                        null,
+                        "check",
+                        "check",
+                        "check",
+                        1,
+                        2,
+                        0,
+                        ZhiyoubaoCallbackBusinessType.TICKET_VERIFY,
+                        Map.of(
+                                "status", "check",
+                                "checkNum", "1",
+                                "total", "2",
+                                "checkBatchNo", "BATCH-2",
+                                "source", "CALLBACK"
+                        )
+                )
+        );
+
+        assertThat(response.status()).isEqualTo("USED");
+        assertThat(response.data()).containsEntry("usedNum", 2);
+        verify(lifecycleMapper).updateFulfillmentFromCallback(
+                eq("FF-1"), eq("FULFILLED"), any(), any(), eq(null)
+        );
+        verify(lifecycleMapper).updateFulfillmentFromCallback(
+                eq("FF-2"),
+                eq("FULFILLED"),
+                any(),
+                argThat(payload -> payload.contains("\"processedCheckBatchNos\":\"BATCH-1,BATCH-2\"")
+                        && payload.contains("\"usedNum\":2")
+                        && payload.contains("\"checkNum\":1")),
+                eq(null)
+        );
+        verify(lifecycleMapper).updateStatus(
+                orderNo, List.of("PART_USED"), "USED", "FULFILLED", null, null
+        );
+    }
+
+    @Test
+    void aggregateZhiyoubaoDuplicateCheckBatchCallbackShouldRemainIdempotent() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                mock(OrderPayClient.class),
+                mock(OrderThirdPartyService.class)
+        );
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 8, 11, 10, 51, 0, 0, ZoneOffset.ofHours(8));
+        String orderNo = "TKT20260811080537244852229";
+        String aggregateOrderCode = orderNo + "-1";
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow(orderNo, "PART_USED", "PART_USED", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-TICKET-ADULT-001",
+                "TICKET",
+                "当日成人票（1日升级2日）",
+                "ticket",
+                "HKP",
+                29000L,
+                2,
+                58000L,
+                "{\"visitDate\":\"2026-08-11\",\"zhiyoubaoGoodsCode\":\"PST202607091174328\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow usedTicket = aggregateCallbackFulfillment(
+                "FF-1", orderNo, aggregateOrderCode, 1, "FULFILLED", 1, "BATCH-1", "BATCH-1");
+        OrderLifecycleMapper.FulfillmentRow unusedTicket = aggregateCallbackFulfillment(
+                "FF-2", orderNo, aggregateOrderCode, 2, "WAIT_USE", 0, "BATCH-1", "BATCH-1");
+
+        when(lifecycleMapper.findTicketFulfillmentForCallback(orderNo, aggregateOrderCode, null))
+                .thenReturn(unusedTicket);
+        when(lifecycleMapper.findOrderForUpdate(orderNo)).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(orderNo)).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments(orderNo, "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(usedTicket, unusedTicket));
+        when(lifecycleMapper.findTicketInstanceByTicketNo(any())).thenReturn(null);
+
+        OrderOperationResponse response = service.handleZhiyoubaoOrderStatusCallback(
+                new ZhiyoubaoOrderStatusCallbackRequest(
+                        orderNo,
+                        aggregateOrderCode,
+                        null,
+                        null,
+                        "check",
+                        "check",
+                        "check",
+                        1,
+                        2,
+                        0,
+                        ZhiyoubaoCallbackBusinessType.TICKET_VERIFY,
+                        Map.of(
+                                "status", "check",
+                                "checkNum", "1",
+                                "total", "2",
+                                "checkBatchNo", "BATCH-1",
+                                "source", "CALLBACK"
+                        )
+                )
+        );
+
+        assertThat(response.status()).isEqualTo("PART_USED");
+        assertThat(response.data()).containsEntry("usedNum", 1);
+        verify(lifecycleMapper).updateFulfillmentFromCallback(
+                eq("FF-2"),
+                eq("WAIT_USE"),
+                any(),
+                argThat(payload -> payload.contains("\"processedCheckBatchNos\":\"BATCH-1\"")
+                        && !payload.contains("BATCH-1,BATCH-1")),
+                eq(null)
+        );
+        verify(lifecycleMapper).updateStatus(
+                orderNo, List.of("PART_USED"), "PART_USED", "PART_USED", null, null
+        );
+        verify(lifecycleMapper, never()).insertStatusEvent(
+                any(), any(), any(), any(), any(), any(), any()
         );
     }
 
@@ -7730,6 +7889,38 @@ class UnifiedOrderServiceTest {
                         + ",\"totalNum\":" + aggregateQuantity
                         + ",\"fields\":{\"usedNum\":\"" + groupUsedNum
                         + "\",\"totalNum\":\"" + aggregateQuantity + "\"}}}",
+                null
+        );
+    }
+
+    private OrderLifecycleMapper.FulfillmentRow aggregateCallbackFulfillment(
+            String fulfillmentNo,
+            String orderNo,
+            String aggregateOrderCode,
+            int ticketIndex,
+            String fulfillmentStatus,
+            int unitUsedNum,
+            String checkBatchNo,
+            String processedCheckBatchNos
+    ) {
+        String localTicketCode = aggregateOrderCode + "-" + ticketIndex;
+        return new OrderLifecycleMapper.FulfillmentRow(
+                fulfillmentNo,
+                orderNo,
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                fulfillmentStatus,
+                "ZHIYOUBAO",
+                aggregateOrderCode,
+                localTicketCode,
+                "{\"usedNum\":" + unitUsedNum + ",\"totalNum\":1,\"groupUsedNum\":1,\"groupTotalNum\":2,"
+                        + "\"fields\":{\"subOrderCode\":\"" + aggregateOrderCode
+                        + "\",\"aggregateQuantity\":\"2\",\"ticketIndex\":\"" + ticketIndex
+                        + "\",\"usedNum\":\"" + unitUsedNum
+                        + "\",\"totalNum\":\"1\",\"groupUsedNum\":\"1\",\"localTicketCode\":\""
+                        + localTicketCode + "\",\"checkBatchNo\":\"" + checkBatchNo
+                        + "\",\"processedCheckBatchNos\":\"" + processedCheckBatchNos + "\"}}",
                 null
         );
     }
