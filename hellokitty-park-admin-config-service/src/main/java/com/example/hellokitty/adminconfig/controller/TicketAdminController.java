@@ -359,11 +359,14 @@ public class TicketAdminController {
     }
 
     @GetMapping("/verifications")
-    @Operation(summary = "分页查询票码核销流水", description = "读取票码 verify 操作流水，支持票码、订单、商品和状态筛选。")
+    @Operation(summary = "分页查询票码核销流水", description = "读取票码 verify 操作流水，支持票码、订单、门票类型、核销时间和状态筛选。")
     @RateLimited(resource = "admin-config-http-ticket-verification-list")
     public ApiResponse<PageResult<Map<String, Object>>> verifications(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String productType,
+            @RequestParam(required = false) String startAt,
+            @RequestParam(required = false) String endAt,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(required = false) Integer current,
             @RequestParam(defaultValue = "20") int size,
@@ -371,8 +374,10 @@ public class TicketAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询票码核销流水 keyword={} status={} page={} size={}", keyword, status, resolvedPage, resolvedSize);
-        return ApiResponse.ok(ticketAdminService.verifications(keyword, status, resolvedPage, resolvedSize));
+        log.info("查询票码核销流水 keyword={} status={} productType={} startAt={} endAt={} page={} size={}",
+                keyword, status, productType, startAt, endAt, resolvedPage, resolvedSize);
+        return ApiResponse.ok(ticketAdminService.verifications(
+                keyword, status, productType, startAt, endAt, resolvedPage, resolvedSize));
     }
 
     @PostMapping("/verifications/manual")

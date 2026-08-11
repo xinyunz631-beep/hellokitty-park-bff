@@ -477,6 +477,7 @@
 | 票码实例 | GET | `/api/admin-config/ticket/instances/{ticketNo}` | path `ticketNo` | `TicketInstance` | 返回票码详情，并附带 `operationLogs[]` 操作流水 |
 | 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/void` | `reason`, `operator?` | `TicketInstance` | 将票码置为 `voided`、清零剩余次数，并写入 `admin_ticket_instance_operation_log`；操作人按控制台登录态写 `账号编号/登录名` |
 | 票码实例 | POST | `/api/admin-config/ticket/instances/{ticketNo}/resend` | 无 | `TicketInstance` | 记录最近补发时间和补发次数，并写入操作流水；操作人按控制台登录态写 `账号编号/登录名`，不伪造三方触达结果 |
+| 票务核销 | GET | `/api/admin-config/ticket/verifications` | query `keyword?`, `status?`, `productType?`, `startAt?`, `endAt?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketVerificationRecord>` | 读取票码 `verify` 操作流水；`keyword` 覆盖流水号、票码、订单号和票名，支持门票类型和核销操作时间（分钟格式 `YYYY-MM-DD HH:mm`）筛选 |
 | 年卡资产 | GET | `/api/admin-config/ticket/annual-cards` | query `keyword?`, `mobile?`, `idCard?`, `orderNo?`, `memberNo?`, `cardNo?`, `status?`, `productCode?`, `createdAtStart?`, `createdAtEnd?`, `activatedAtStart?`, `activatedAtEnd?`, `page/current=1`, `size/pageSize=20` | `PageResult<AnnualCardAsset>` | 查询会员年卡资产，支持会员、手机号、证件、订单、卡号、状态和商品过滤 |
 | 年卡资产 | GET | `/api/admin-config/ticket/annual-cards/{cardId}` | path `cardId/cardNo/orderItemNo` | `AnnualCardAsset` | 查询年卡详情，返回商品、持有人、有效期、激活、入园方式、订单和操作日志字段 |
 | 年卡资产 | POST | `/api/admin-config/ticket/annual-cards/{cardId}/activate` | `{ "faceCaptureConfirmed": true, "physicalCardNo?": "...", "activationStoreId?": "...", "activationStoreName?": "...", "remark?": "..." }` | `AnnualCardAsset` | 仅允许 `PENDING_ACTIVATION` 年卡线下人脸确认后激活；`activationStoreName` 可缺省或为空；后端按 `cardRule` 计算有效期、回填会员编号并同步年卡履约快照；`activatedBy/activationLogs[].operator/statusLogs[].operator` 按控制台登录态写 `账号编号/登录名` |
@@ -504,7 +505,7 @@
 - 票码作废必须提交 `reason`，后端写入操作流水，`operationType=void`；补发写入 `operationType=resend`，只记录补发动作，不伪造三方短信、模板消息或文件触达成功。
 - 票码作废仅允许 `unused/partiallyUsed`，其他状态返回 `ADMIN_TICKET_INSTANCE_VOID_STATUS_INVALID`；票码不存在返回 `ADMIN_TICKET_INSTANCE_NOT_FOUND`。
 - `TicketProductAuditView.auditId` 形如 `{productCode}_AUDIT`；`checks[]` 包含 `basic/sku/channel/traveler/zhiyoubao/inventory`，状态为 `passed/failed`，用于发布审核页直接展示阻断项；`zhiyoubao` 检查只阻断普通智游宝门票，年卡、快速通和明星见面会返回通过。
-- 原生票务核销流水 `/ticket/verifications` 已可读，票务商品结构化字段深度落库继续按后续业务批次推进。
+- 原生票务核销流水 `/ticket/verifications` 支持票码、订单号、门票类型、核销时间和状态筛选；票务商品结构化字段深度落库继续按后续业务批次推进。
 - 管理接口必须携带控制台 `Authorization: Bearer <accessToken>`；需具备 `API_ADMIN_TICKET_*` 对应 API 权限。
 
 ### 商城中心

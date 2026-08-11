@@ -727,14 +727,39 @@ public class TicketAdminRepository {
         return toTicketInstance(resolveTicketInstance(row.ticketNo()), true);
     }
 
-    public PageResult<Map<String, Object>> verifications(String keyword, String status, int page, int size) {
+    public PageResult<Map<String, Object>> verifications(
+            String keyword,
+            String status,
+            String productType,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
         PageWindow window = pageWindow(page, size);
         String normalizedKeyword = trimToNull(keyword);
         String normalizedStatus = normalizeVerificationStatus(status);
-        long total = ticketAdminMapper.countTicketVerificationRows(normalizedKeyword, normalizedStatus, null);
+        String normalizedProductType = normalizeOptionalProductType(productType);
+        OffsetDateTime verifyStart = parseApiTime(startAt);
+        OffsetDateTime verifyEnd = parseApiTime(endAt);
+        if (verifyStart != null && verifyEnd != null && verifyEnd.isBefore(verifyStart)) {
+            throw new BizException("ADMIN_TICKET_VERIFICATION_TIME_RANGE_INVALID", "核销时间结束时间必须晚于或等于开始时间");
+        }
+        OffsetDateTime endExclusive = verifyEnd == null ? null : verifyEnd.plusMinutes(1);
+        long total = ticketAdminMapper.countTicketVerificationRows(
+                normalizedKeyword,
+                normalizedStatus,
+                normalizedProductType,
+                verifyStart,
+                endExclusive,
+                null
+        );
         List<Map<String, Object>> list = ticketAdminMapper.findTicketVerificationRows(
                         normalizedKeyword,
                         normalizedStatus,
+                        normalizedProductType,
+                        verifyStart,
+                        endExclusive,
                         null,
                         window.limit(),
                         window.offset()
@@ -929,6 +954,9 @@ public class TicketAdminRepository {
         String normalizedDeviceNo = requireText(trimToNull(deviceNo), "deviceNo");
         PageWindow window = pageWindow(page, Math.min(pageSize, 100));
         return ticketAdminMapper.findTicketVerificationRows(
+                        null,
+                        null,
+                        null,
                         null,
                         null,
                         normalizedDeviceNo,

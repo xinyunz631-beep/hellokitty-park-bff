@@ -265,6 +265,9 @@ public class AdminExportCenterService {
             case "ticketVerification" -> pageRows(ticketAdminService.verifications(
                     text(filters.get("keyword")),
                     text(filters.get("status")),
+                    text(filters.get("productType")),
+                    text(filters.get("startAt")),
+                    text(filters.get("endAt")),
                     1,
                     size
             ));
