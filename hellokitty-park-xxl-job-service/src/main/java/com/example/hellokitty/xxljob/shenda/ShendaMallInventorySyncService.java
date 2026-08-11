@@ -219,9 +219,10 @@ public class ShendaMallInventorySyncService {
                 methodName,
                 client.callMethod(methodName, mallMethodParams(methodName, storageCode, locationCode, ""))
         );
-        List<ShendaMallInventoryItem> firstPage = extractMallItems(fields, methodName, locationCode);
-        if (firstPage.size() < SHENDA_PAGE_SIZE) {
-            return firstPage;
+        MallInventoryPage firstPage = mallInventoryPage(fields, methodName, locationCode);
+        if (firstPage.items().size() < SHENDA_PAGE_SIZE) {
+            ensurePageComplete(methodName, 0, firstPage);
+            return firstPage.items();
         }
         return mallItemsPaged(methodName, storageCode, locationCode, firstPage);
     }
@@ -234,25 +235,25 @@ public class ShendaMallInventorySyncService {
     private List<ShendaMallInventoryItem> mallItemsPaged(String methodName,
                                                          String storageCode,
                                                          String locationCode,
-                                                         List<ShendaMallInventoryItem> firstPage) {
+                                                         MallInventoryPage firstPage) {
         List<ShendaMallInventoryItem> items = new ArrayList<>();
         Set<String> pageFirstRowKeys = new HashSet<>();
         Set<String> seenItemKeys = new HashSet<>();
-        List<ShendaMallInventoryItem> pageItems = firstPage;
+        MallInventoryPage page = firstPage;
         for (int pageIndex = 0; pageIndex < SHENDA_MAX_PAGES; pageIndex++) {
             if (pageIndex > 0) {
                 Map<String, Object> params = mallMethodParams(methodName, storageCode, locationCode, "");
                 params.put("v_nStartIndex", String.valueOf(pageIndex * SHENDA_PAGE_SIZE));
                 Map<String, Object> fields = successfulFields(methodName, client.callMethod(methodName, params));
-                pageItems = extractMallItems(fields, methodName, locationCode);
+                page = mallInventoryPage(fields, methodName, locationCode);
             }
+            List<ShendaMallInventoryItem> pageItems = page.items();
             if (pageItems.isEmpty()) {
+                ensurePageComplete(methodName, pageIndex, page);
                 break;
             }
             if (!pageFirstRowKeys.add(itemKey(pageItems.get(0)))) {
-                log.info("shenda.inventory.sync.page-wrap methodName={} pageIndex={} reason=duplicate-first-row",
-                        methodName, pageIndex);
-                break;
+                throw incompletePagination(methodName, pageIndex, page.remainingCount(), "深大返回重复页");
             }
             for (ShendaMallInventoryItem item : pageItems) {
                 if (seenItemKeys.add(itemKey(item))) {
@@ -260,10 +261,73 @@ public class ShendaMallInventorySyncService {
                 }
             }
             if (pageItems.size() < SHENDA_PAGE_SIZE) {
+                ensurePageComplete(methodName, pageIndex, page);
                 break;
+            }
+            if (pageIndex == SHENDA_MAX_PAGES - 1) {
+                throw incompletePagination(methodName, pageIndex, page.remainingCount(), "超过最大翻页次数");
             }
         }
         return items;
+    }
+
+    private MallInventoryPage mallInventoryPage(
+            Map<String, Object> fields,
+            String methodName,
+            String locationCode
+    ) {
+        return new MallInventoryPage(
+                extractMallItems(fields, methodName, locationCode),
+                remainingCount(fields)
+        );
+    }
+
+    private Integer remainingCount(Map<String, Object> fields) {
+        Object dataPayload = firstValue(fields, "DATA", "data");
+        if (!(dataPayload instanceof Map<?, ?> map)) {
+            return null;
+        }
+        Object value = firstValue(
+                toStringMap(map),
+                "v_sleftcount",
+                "v_sLeftCount",
+                "V_SLEFTCOUNT",
+                "leftCount",
+                "LEFTCOUNT"
+        );
+        if (value == null) {
+            return null;
+        }
+        try {
+            return Math.max(0, new BigDecimal(String.valueOf(value).trim()).intValue());
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private void ensurePageComplete(String methodName, int pageIndex, MallInventoryPage page) {
+        if (page.remainingCount() != null && page.remainingCount() > 0) {
+            throw incompletePagination(methodName, pageIndex, page.remainingCount(), "深大仍报告存在剩余数据");
+        }
+    }
+
+    private BizException incompletePagination(
+            String methodName,
+            int pageIndex,
+            Integer remainingCount,
+            String reason
+    ) {
+        log.error(
+                "shenda.inventory.sync.pagination-incomplete methodName={} pageIndex={} remainingCount={} reason={}",
+                methodName,
+                pageIndex,
+                remainingCount,
+                reason
+        );
+        return new BizException(
+                "XXL_SHENDA_INVENTORY_PAGINATION_INCOMPLETE",
+                "深大库存分页未完整返回，已取消本次同步：" + reason
+        );
     }
 
     private String itemKey(ShendaMallInventoryItem item) {
@@ -823,6 +887,13 @@ public class ShendaMallInventorySyncService {
     }
 
     private record SyncMethods(String mallMethodName, String hotelMethodName, String storageCode, String locationCode) {
+    }
+
+    private record MallInventoryPage(List<ShendaMallInventoryItem> items, Integer remainingCount) {
+
+        private MallInventoryPage {
+            items = items == null ? List.of() : List.copyOf(items);
+        }
     }
 
     private record SyncStats(
