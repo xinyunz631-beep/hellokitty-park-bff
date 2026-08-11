@@ -2305,7 +2305,14 @@ public class UnifiedOrderService {
             int returnNum
     ) {
         int aggregateQuantity = fulfillments.size();
-        int resolvedUsedNum = Math.min(Math.max(usedNum, 0), aggregateQuantity);
+        AggregateCallbackUsage aggregateUsage = resolveAggregateCallbackUsage(
+                fulfillments,
+                callbackFields,
+                callbackType,
+                usedNum,
+                aggregateQuantity
+        );
+        int resolvedUsedNum = aggregateUsage.usedNum();
         int resolvedReturnNum = callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                 ? Math.min(returnNum > 0 ? returnNum : aggregateQuantity - resolvedUsedNum,
                         aggregateQuantity - resolvedUsedNum)
@@ -2393,15 +2400,18 @@ public class UnifiedOrderService {
             mergedFields.put("groupUsedNum", String.valueOf(resolvedUsedNum));
             mergedFields.put("groupTotalNum", String.valueOf(Math.max(totalNum, aggregateQuantity)));
             mergedFields.put("groupReturnNum", String.valueOf(resolvedReturnNum));
+            putIfText(mergedFields, "processedCheckBatchNos", aggregateUsage.processedCheckBatchNos());
             mergedFields.put("ticketStatus", unitFulfillmentStatus);
             voucherPayload.put("fields", mergedFields);
             voucherPayload.put("callback", jsonPayload(
                     "orderCode", orderCode,
                     "subOrderCode", subOrderCode,
                     "ticketCode", ticketCode,
-                    "usedNum", usedNum,
+                    "usedNum", resolvedUsedNum,
+                    "checkNum", aggregateUsage.incremental() ? usedNum : null,
                     "totalNum", totalNum,
                     "returnNum", returnNum,
+                    "checkBatchNo", aggregateUsage.checkBatchNo(),
                     "callbackType", callbackType.code(),
                     "callbackTypeDisplay", callbackType.displayName(),
                     "fields", callbackFields
@@ -2465,7 +2475,6 @@ public class UnifiedOrderService {
                 orderTransition.canceledAt()
         );
         boolean aggregateChanged = !Objects.equals(row.orderStatus(), orderTransition.orderStatus())
-                || !Objects.equals(anchor.fulfillmentStatus(), orderTransition.orderFulfillmentStatus())
                 || currentUsedNum != resolvedUsedNum
                 || resolvedReturnNum > 0;
         // 主动查询只同步履约状态，不写订单时间线；聚合单同样仅记录真实回调。
@@ -2490,9 +2499,11 @@ public class UnifiedOrderService {
                             "ticketCode", ticketCode,
                             "localTicketCode", aggregateDisplayTicketCode,
                             "voucherCode", aggregateDisplayTicketCode,
-                            "usedNum", usedNum,
+                            "usedNum", resolvedUsedNum,
+                            "checkNum", aggregateUsage.incremental() ? usedNum : null,
                             "totalNum", totalNum,
                             "returnNum", returnNum,
+                            "checkBatchNo", aggregateUsage.checkBatchNo(),
                             "aggregateQuantity", aggregateQuantity,
                             "orderFulfillmentStatus", orderTransition.orderFulfillmentStatus()
                     ))
@@ -2538,9 +2549,11 @@ public class UnifiedOrderService {
                 jsonPayload(
                         "fulfillmentNo", anchor.fulfillmentNo(),
                         "fulfillmentStatus", orderTransition.orderFulfillmentStatus(),
-                        "usedNum", usedNum,
+                        "usedNum", resolvedUsedNum,
+                        "checkNum", aggregateUsage.incremental() ? usedNum : null,
                         "totalNum", totalNum,
                         "returnNum", returnNum,
+                        "checkBatchNo", aggregateUsage.checkBatchNo(),
                         "aggregateQuantity", aggregateQuantity,
                         "callbackType", callbackType.code(),
                         "callbackTypeDisplay", callbackType.displayName(),
@@ -2549,6 +2562,78 @@ public class UnifiedOrderService {
                 ),
                 OffsetDateTime.now()
         );
+    }
+
+    /**
+     * 智游宝主动查询返回的是累计核销数；真实核销回调中的 checkNum 是本次核销数。
+     *
+     * <p>聚合出票时同一子订单包含多张本地票，必须按不同 checkBatchNo 累加 checkNum。
+     * 已处理批次随履约快照持久化，配合订单行锁抵御 RabbitMQ/智游宝重复投递。</p>
+     */
+    private AggregateCallbackUsage resolveAggregateCallbackUsage(
+            List<OrderLifecycleMapper.FulfillmentRow> fulfillments,
+            Map<String, String> callbackFields,
+            ZhiyoubaoCallbackBusinessType callbackType,
+            int incomingUsedNum,
+            int aggregateQuantity
+    ) {
+        int clampedIncoming = Math.min(Math.max(incomingUsedNum, 0), aggregateQuantity);
+        boolean incremental = callbackType == ZhiyoubaoCallbackBusinessType.TICKET_VERIFY
+                && !isZhiyoubaoActiveQuery(callbackFields)
+                && StringUtils.hasText(callbackFields.get("checkNum"));
+        if (!incremental) {
+            return new AggregateCallbackUsage(clampedIncoming, null, null, false);
+        }
+
+        String checkBatchNo = firstNonBlank(
+                callbackFields.get("checkBatchNo"),
+                callbackFields.get("oAssistCheckNo")
+        );
+        if (!StringUtils.hasText(checkBatchNo)) {
+            log.warn("order.zhiyoubao.aggregate.callback.incremental.batch-missing orderNo={} checkNum={}",
+                    fulfillments.isEmpty() ? null : fulfillments.get(0).orderNo(), incomingUsedNum);
+            return new AggregateCallbackUsage(clampedIncoming, null, null, false);
+        }
+
+        LinkedHashSet<String> processedBatchNos = new LinkedHashSet<>();
+        for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            Map<String, String> fields = voucherFields(payloadMapOf(fulfillment.voucherPayload()));
+            addProcessedCheckBatchNos(processedBatchNos, fields.get("processedCheckBatchNos"));
+            putProcessedCheckBatchNo(processedBatchNos, fields.get("checkBatchNo"));
+            if (!StringUtils.hasText(fields.get("checkBatchNo"))) {
+                putProcessedCheckBatchNo(processedBatchNos, fields.get("oAssistCheckNo"));
+            }
+        }
+
+        int currentUsedNum = currentAggregateZhiyoubaoUsedNum(fulfillments);
+        boolean duplicate = processedBatchNos.contains(checkBatchNo);
+        if (!duplicate) {
+            processedBatchNos.add(checkBatchNo);
+        }
+        int resolvedUsedNum = duplicate
+                ? currentUsedNum
+                : Math.min(currentUsedNum + clampedIncoming, aggregateQuantity);
+        return new AggregateCallbackUsage(
+                resolvedUsedNum,
+                checkBatchNo,
+                String.join(",", processedBatchNos),
+                true
+        );
+    }
+
+    private void addProcessedCheckBatchNos(Set<String> target, String batchNos) {
+        if (!StringUtils.hasText(batchNos)) {
+            return;
+        }
+        for (String batchNo : batchNos.split(",")) {
+            putProcessedCheckBatchNo(target, batchNo);
+        }
+    }
+
+    private void putProcessedCheckBatchNo(Set<String> target, String batchNo) {
+        if (StringUtils.hasText(batchNo)) {
+            target.add(batchNo.trim());
+        }
     }
 
     private OrderOperationResponse autoApproveAndRefundZhiyoubaoReturn(
@@ -10065,6 +10150,14 @@ public class UnifiedOrderService {
     }
 
     private record OrderListTimeWindow(OffsetDateTime startAt, OffsetDateTime endExclusive) {
+    }
+
+    private record AggregateCallbackUsage(
+            int usedNum,
+            String checkBatchNo,
+            String processedCheckBatchNos,
+            boolean incremental
+    ) {
     }
 
     private record StatusTransition(
