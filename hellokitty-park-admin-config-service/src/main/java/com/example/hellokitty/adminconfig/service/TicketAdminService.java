@@ -227,8 +227,16 @@ public class TicketAdminService {
     }
 
     @RateLimited(resource = "admin-config-ticket-verification-list")
-    public PageResult<Map<String, Object>> verifications(String keyword, String status, int page, int size) {
-        return ticketAdminRepository.verifications(keyword, status, page, size);
+    public PageResult<Map<String, Object>> verifications(
+            String keyword,
+            String status,
+            String productType,
+            String startAt,
+            String endAt,
+            int page,
+            int size
+    ) {
+        return ticketAdminRepository.verifications(keyword, status, productType, startAt, endAt, page, size);
     }
 
     @RateLimited(resource = "admin-config-ticket-annual-card-list")

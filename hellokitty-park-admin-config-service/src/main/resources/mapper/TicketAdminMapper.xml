@@ -840,6 +840,21 @@
         <if test="verifyPoint != null">
            AND l.verify_point = #{verifyPoint}
         </if>
+        <if test="productType != null">
+           AND EXISTS (
+             SELECT 1
+               FROM admin_ticket_product p
+              WHERE p.deleted = FALSE
+                AND (p.product_code = t.product_code OR p.id::text = t.product_id)
+                AND p.product_type = #{productType}
+           )
+        </if>
+        <if test="startAt != null">
+           AND l.operated_at &gt;= #{startAt}
+        </if>
+        <if test="endExclusive != null">
+           AND l.operated_at &lt; #{endExclusive}
+        </if>
         <if test="keyword != null">
            AND (l.log_id ILIKE CONCAT('%', #{keyword}, '%')
                 OR l.ticket_no ILIKE CONCAT('%', #{keyword}, '%')

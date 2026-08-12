@@ -220,12 +220,18 @@ public interface TicketAdminMapper {
     long countTicketVerificationRows(
             @Param("keyword") String keyword,
             @Param("status") String status,
+            @Param("productType") String productType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
             @Param("verifyPoint") String verifyPoint
     );
 
     List<TicketVerificationRow> findTicketVerificationRows(
             @Param("keyword") String keyword,
             @Param("status") String status,
+            @Param("productType") String productType,
+            @Param("startAt") OffsetDateTime startAt,
+            @Param("endExclusive") OffsetDateTime endExclusive,
             @Param("verifyPoint") String verifyPoint,
             @Param("limit") int limit,
             @Param("offset") int offset
