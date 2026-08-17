@@ -25,7 +25,8 @@ class MemberAdminKcoinBalanceContractTest {
                 mapper,
                 mock(AdminExportTaskDispatcher.class),
                 mock(AdminExportFileStorage.class),
-                new ObjectMapper()
+                new ObjectMapper(),
+                mock(org.springframework.data.redis.core.StringRedisTemplate.class)
         );
         String memberNo = "HKP_MEMBER_ASSET_001";
         when(mapper.findProfileRowByMemberNo(memberNo, null, null))
@@ -68,7 +69,8 @@ class MemberAdminKcoinBalanceContractTest {
                 mock(MemberAdminMapper.class),
                 mock(AdminExportTaskDispatcher.class),
                 mock(AdminExportFileStorage.class),
-                new ObjectMapper()
+                new ObjectMapper(),
+                mock(org.springframework.data.redis.core.StringRedisTemplate.class)
         );
         MemberProfileRow row = memberProfileRow("HKP_MEMBER_ASSET_002");
         Method exportMethod = MemberAdminRepository.class.getDeclaredMethod(

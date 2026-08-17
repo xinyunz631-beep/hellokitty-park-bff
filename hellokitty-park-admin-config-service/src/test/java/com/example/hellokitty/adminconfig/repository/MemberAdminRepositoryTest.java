@@ -50,11 +50,14 @@ class MemberAdminRepositoryTest {
 
     private final AdminExportFileStorage exportFileStorage = mock(AdminExportFileStorage.class);
 
+    private final org.springframework.data.redis.core.StringRedisTemplate redisTemplate = mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+
     private final MemberAdminRepository repository = new MemberAdminRepository(
             mapper,
             exportTaskDispatcher,
             exportFileStorage,
-            new ObjectMapper()
+            new ObjectMapper(),
+            redisTemplate
     );
 
     @Test

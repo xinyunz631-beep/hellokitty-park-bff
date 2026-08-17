@@ -63,6 +63,7 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredE
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.id.BusinessNoGenerator;
+import com.example.hellokitty.common.redis.CrmRedisKeys;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
@@ -72,6 +73,7 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -236,16 +238,20 @@ public class MemberAdminRepository {
 
     private final ObjectMapper objectMapper;
 
+    private final StringRedisTemplate redisTemplate;
+
     public MemberAdminRepository(
             MemberAdminMapper memberAdminMapper,
             AdminExportTaskDispatcher exportTaskDispatcher,
             AdminExportFileStorage exportFileStorage,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            StringRedisTemplate redisTemplate
     ) {
         this.memberAdminMapper = memberAdminMapper;
         this.exportTaskDispatcher = exportTaskDispatcher;
         this.exportFileStorage = exportFileStorage;
         this.objectMapper = objectMapper;
+        this.redisTemplate = redisTemplate;
     }
 
     public PageResult<ProfileView> findProfiles(
@@ -1520,6 +1526,7 @@ public class MemberAdminRepository {
     public BenefitView upsertBenefit(BenefitUpsertRequest request) {
         String benefitNo = requireText(request.benefitNo(), "benefitNo");
         String publishStatus = normalizePublishStatus(request.publishStatus());
+        MemberBenefitRow existing = memberAdminMapper.findBenefitRowByNo(benefitNo);
         int affected = memberAdminMapper.upsertBenefit(
                 benefitNo,
                 requireText(request.levelCode(), "levelCode"),
@@ -1548,6 +1555,7 @@ public class MemberAdminRepository {
         if (affected <= 0) {
             throw new IllegalStateException("保存会员权益失败");
         }
+        evictBenefitCache(benefitNo, existing, request);
         return findBenefit(benefitNo);
     }
 
@@ -2638,6 +2646,28 @@ public class MemberAdminRepository {
         }
         String linkedGrowthSchemeId = scope.linkedGrowthSchemeIdBySchemeId().get(memberSchemeId);
         return linkedGrowthSchemeId != null && linkedGrowthSchemeId.equals(trimToNull(row.schemeId()));
+    }
+
+    private void evictBenefitCache(String benefitNo, MemberBenefitRow existing, BenefitUpsertRequest request) {
+        LinkedHashSet<String> levelCodes = new LinkedHashSet<>();
+        if (existing != null) {
+            levelCodes.addAll(benefitLevelCodes(existing));
+        }
+        if (StringUtils.hasText(request.levelCode())) {
+            levelCodes.add(request.levelCode().trim());
+        }
+        if (request.targetLevelCodes() != null) {
+            request.targetLevelCodes().stream()
+                    .filter(StringUtils::hasText)
+                    .map(String::trim)
+                    .forEach(levelCodes::add);
+        }
+        redisTemplate.delete(CrmRedisKeys.benefitItem(benefitNo));
+        for (String levelCode : levelCodes) {
+            String normalizedLevelCode = levelCode.toUpperCase(Locale.ROOT);
+            redisTemplate.delete(CrmRedisKeys.benefitActiveList(normalizedLevelCode));
+            redisTemplate.delete(CrmRedisKeys.benefitAllList(normalizedLevelCode));
+        }
     }
 
     private List<String> benefitLevelCodes(MemberBenefitRow row) {
