@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-18 | [跨业态门票套餐 productType=package](changes/2026-08-18-ticket-package.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 新增类型/新增接口/拆单履约 | `GET /api/bff/tickets/packages/{productCode}`、`/api/bff/tickets/products**`、`/api/bff/orders**`、`/api/admin-config/ticket/products**` | 新增独立套餐 Tab 与 7 子项；不要复用 combo；本轮不改 hkp-mp，hkp-admin 可配置套餐 | 待发布 admin-config(含V116),order(含V7),promotion,bff,hkp-admin |
 | 2026-08-12 | [管理端票务核销筛选条件](changes/2026-08-12-admin-ticket-verification-filters.md) | 后端管理平台、hkp-admin | 查询参数新增/导出筛选对齐 | `GET /api/admin-config/ticket/verifications` | 核销记录新增门票类型、核销时间筛选，导出沿用相同条件 | 待 admin-config、hkp-admin 提交并发布 UAT |
 | 2026-08-07 | [管理端已核销券实例状态同步](changes/2026-08-07-admin-redeemed-coupon-instance-status-sync.md) | 后端管理平台、hkp-admin | 数据一致性修复/导出中文化/无字段变更 | `/api/admin-config/marketing/coupon-instances`、`/statistics`、`/export` | 真实已核销券可被 `couponStatus=USED` 筛出；导出表头及状态类值改为中文并补核销时间；前端无需改 | 生产只读确认 69 张 USED 的 CRM 状态滞后；待发布 promotion（含 V15）、admin-config |
 | 2026-08-01 | [商城深大上报补齐净运费](changes/2026-08-01-mall-shenda-freight-sync.md) | 小程序、hkp-mp、深大结转 | 行为修复/无前端字段变更 | 商城支付后深大 `uploadBill` / 退款单据 | 未满 200 元的 10 元运费写入深大 GoodsInfo，收款与实际收入对齐；前端无改 | order 2 个定向用例通过；待发布 order |

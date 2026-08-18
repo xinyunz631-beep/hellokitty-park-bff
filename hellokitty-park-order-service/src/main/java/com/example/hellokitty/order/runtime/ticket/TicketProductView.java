@@ -59,7 +59,9 @@ public record TicketProductView(
         String effectiveAt,
         String expiredAt,
         String operator,
-        String updatedAt
+        String updatedAt,
+        List<PackageItem> packageItems,
+        PackageInfo packageInfo
 ) {
 
     /**
@@ -76,6 +78,101 @@ public record TicketProductView(
                 String color
         ) {
         }
+    }
+
+    public record PackageItem(
+            String itemNo,
+            String itemType,
+            String itemTypeText,
+            String itemName,
+            int quantity,
+            Long unitOriginalPriceCent,
+            Long unitSettlePriceCent,
+            String audienceText,
+            String location,
+            String description,
+            List<String> includes,
+            String bookingRule,
+            String usageRule,
+            String usageRuleNote,
+            String fulfillmentType,
+            String fulfillmentTypeText,
+            String refProductCode,
+            String couponTemplateId
+    ) {
+    }
+
+    public record PackageInfo(
+            long salePriceCent,
+            long originalPriceCent,
+            String saleChannel,
+            String saleChannelText,
+            String saleEndDate,
+            int advancePurchaseDays,
+            String advancePurchaseText,
+            String refundRule,
+            String refundRuleCode,
+            int itemCount,
+            boolean soldOut,
+            String soldOutItemName,
+            List<PackageItem> items
+    ) {
+    }
+
+    public static PackageInfo buildPackageInfo(
+            String productType,
+            long minPrice,
+            String saleEndAt,
+            String refundRule,
+            List<String> channels,
+            List<PackageItem> packageItems,
+            String soldOutItemName
+    ) {
+        if (!"package".equalsIgnoreCase(productType)) {
+            return null;
+        }
+        List<PackageItem> items = packageItems == null ? List.of() : packageItems;
+        long originalPriceCent = items.stream()
+                .mapToLong(item -> Math.max(item.unitOriginalPriceCent() == null ? 0L : item.unitOriginalPriceCent(), 0L)
+                        * Math.max(item.quantity(), 1))
+                .sum();
+        if (originalPriceCent <= 0L) {
+            originalPriceCent = minPrice;
+        }
+        String saleChannel = (channels == null || channels.isEmpty() || channels.contains("miniProgram"))
+                ? "miniProgram"
+                : channels.get(0);
+        return new PackageInfo(
+                minPrice,
+                originalPriceCent,
+                saleChannel,
+                "miniProgram".equals(saleChannel) ? "会员小程序" : saleChannel,
+                extractDate(saleEndAt),
+                1,
+                "需提前一天购买",
+                firstText(refundRule, "入园后不可部分退款"),
+                "NO_PARTIAL_REFUND_AFTER_ENTRY",
+                items.size(),
+                StringUtilsHasText(soldOutItemName),
+                soldOutItemName,
+                items
+        );
+    }
+
+    private static boolean StringUtilsHasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private static String firstText(String value, String fallback) {
+        return StringUtilsHasText(value) ? value.trim() : fallback;
+    }
+
+    private static String extractDate(String dateTime) {
+        if (!StringUtilsHasText(dateTime)) {
+            return null;
+        }
+        String text = dateTime.trim();
+        return text.length() >= 10 ? text.substring(0, 10) : text;
     }
 
     public record ImageAsset(
@@ -146,6 +243,7 @@ public record TicketProductView(
         // 套餐分区优先展示（业务要求暑期套餐 Tab 在标准门票前）。
         int sortOrder = switch (key) {
             case "combo" -> 10;
+            case "package" -> 15;
             case "ticket" -> 20;
             case "annualPass" -> 30;
             case "fastPass" -> 40;
@@ -160,6 +258,9 @@ public record TicketProductView(
         String section = categorySection == null ? "" : categorySection.trim();
         if ("combo".equalsIgnoreCase(type) || "combo".equalsIgnoreCase(section)) {
             return "combo";
+        }
+        if ("package".equalsIgnoreCase(type) || "package".equalsIgnoreCase(section)) {
+            return "package";
         }
         if ("fastPass".equalsIgnoreCase(type) || "fastPass".equalsIgnoreCase(section)) {
             return "fastPass";

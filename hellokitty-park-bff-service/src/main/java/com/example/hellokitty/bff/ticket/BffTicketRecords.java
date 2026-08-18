@@ -66,7 +66,48 @@ public final class BffTicketRecords {
             String effectiveAt,
             String expiredAt,
             String operator,
-            String updatedAt
+            String updatedAt,
+            List<PackageItem> packageItems,
+            PackageInfo packageInfo
+    ) {
+    }
+
+    public record PackageItem(
+            String itemNo,
+            String itemType,
+            String itemTypeText,
+            String itemName,
+            int quantity,
+            Long unitOriginalPriceCent,
+            Long unitSettlePriceCent,
+            String audienceText,
+            String location,
+            String description,
+            List<String> includes,
+            String bookingRule,
+            String usageRule,
+            String usageRuleNote,
+            String fulfillmentType,
+            String fulfillmentTypeText,
+            String refProductCode,
+            String couponTemplateId
+    ) {
+    }
+
+    public record PackageInfo(
+            long salePriceCent,
+            long originalPriceCent,
+            String saleChannel,
+            String saleChannelText,
+            String saleEndDate,
+            int advancePurchaseDays,
+            String advancePurchaseText,
+            String refundRule,
+            String refundRuleCode,
+            int itemCount,
+            boolean soldOut,
+            String soldOutItemName,
+            List<PackageItem> items
     ) {
     }
 

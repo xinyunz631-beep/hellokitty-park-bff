@@ -13,6 +13,8 @@ class TicketProductDisplaySectionTest {
                 .isEqualTo(new TicketProductView.DisplaySection("ticket", "标准门票", 20, null));
         assertThat(TicketProductView.resolveDisplaySection("combo", "combo", "暑期套餐"))
                 .isEqualTo(new TicketProductView.DisplaySection("combo", "暑期套餐", 10, null));
+        assertThat(TicketProductView.resolveDisplaySection("package", "package", "套餐"))
+                .isEqualTo(new TicketProductView.DisplaySection("package", "套餐", 15, null));
         assertThat(TicketProductView.resolveDisplaySection("annualPass", "annualCard", "年卡"))
                 .isEqualTo(new TicketProductView.DisplaySection("annualPass", "年卡", 30, null));
         assertThat(TicketProductView.resolveDisplaySection("fastPass", "fastPass", "快速通"))
@@ -24,6 +26,7 @@ class TicketProductDisplaySectionTest {
     @Test
     void shouldPreferBusinessTypeOverTicketLikeSection() {
         assertThat(TicketProductView.normalizeDisplaySectionKey("combo", "ticket")).isEqualTo("combo");
+        assertThat(TicketProductView.normalizeDisplaySectionKey("package", "ticket")).isEqualTo("package");
         assertThat(TicketProductView.normalizeDisplaySectionKey("fastPass", "ticket")).isEqualTo("fastPass");
         assertThat(TicketProductView.normalizeDisplaySectionKey("mascot", "ticket")).isEqualTo("mascot");
         assertThat(TicketProductView.normalizeDisplaySectionKey("sameDay", "parentChild")).isEqualTo("ticket");

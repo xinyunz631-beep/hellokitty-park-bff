@@ -506,6 +506,38 @@
         FOR UPDATE OF ct
     </select>
 
+    <select id="selectTemplateForPackageGrant" resultMap="PromotionCouponTemplateRecordMap">
+        SELECT
+            ct.template_no,
+            ct.template_name,
+            ct.scene_type,
+            ct.coupon_type,
+            ct.threshold_amount_cent,
+            ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
+            ct.validity_type,
+            ct.valid_days_after_claim,
+            ct.target_scope,
+            ct.refund_return_policy,
+            ct.mutual_group_code,
+            ct.stack_mode = 'STACKABLE' AS stackable,
+            ct.holiday_available,
+            ct.issue_start_at,
+            ct.issue_end_at,
+            ct.valid_start_at,
+            ct.valid_end_at,
+            ct.total_stock,
+            ct.issued_stock,
+            ct.per_user_limit,
+            0 AS claimed_count
+        FROM promotion_coupon_template ct
+        WHERE ct.template_no = #{templateNo}
+          AND ct.status = 'ENABLED'
+          AND ct.deleted = FALSE
+        FOR UPDATE OF ct
+    </select>
+
     <select id="selectExchangeTemplateForUpdate" resultMap="PromotionCouponTemplateRecordMap">
         SELECT
             ct.template_no,

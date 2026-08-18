@@ -131,6 +131,11 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public PromotionCouponTemplateRecord lockTemplateForPackageGrant(String templateNo) {
+        return memberCouponMapper.selectTemplateForPackageGrant(templateNo);
+    }
+
+    @Override
     public void issueCoupon(
             String couponNo,
             PromotionCouponTemplateRecord template,

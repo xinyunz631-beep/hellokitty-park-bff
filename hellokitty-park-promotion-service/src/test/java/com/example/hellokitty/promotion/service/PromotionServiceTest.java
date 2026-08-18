@@ -1473,6 +1473,11 @@ class PromotionServiceTest {
         }
 
         @Override
+        public PromotionCouponTemplateRecord lockTemplateForPackageGrant(String templateNo) {
+            return exchangeTemplate;
+        }
+
+        @Override
         public void issueCoupon(
                 String couponNo,
                 PromotionCouponTemplateRecord template,

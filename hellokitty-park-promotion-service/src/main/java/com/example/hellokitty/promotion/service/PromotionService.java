@@ -537,6 +537,59 @@ public class PromotionService {
     }
 
     /**
+     * 套餐支付成功后按模板发放会员券，供 POS 核销。
+     */
+    @Transactional
+    public Map<String, Object> issuePackageCoupons(Map<String, Object> request) {
+        String userId = textValue(request.get("userId"));
+        String orderNo = textValue(request.get("orderNo"));
+        String source = firstNonBlank(textValue(request.get("source")), "PACKAGE_GRANT");
+        String sourceName = firstNonBlank(textValue(request.get("sourceName")), "套餐发放");
+        if (!StringUtils.hasText(userId)) {
+            throw new BizException("PROMOTION_PACKAGE_USER_REQUIRED", "套餐发券缺少用户");
+        }
+        List<Map<String, Object>> items = listMapValue(request.get("items"));
+        if (items.isEmpty()) {
+            throw new BizException("PROMOTION_PACKAGE_ITEM_REQUIRED", "套餐发券至少需要一个子项");
+        }
+        OffsetDateTime bizTime = OffsetDateTime.now();
+        List<String> couponNos = new ArrayList<>();
+        for (Map<String, Object> item : items) {
+            String templateNo = firstNonBlank(textValue(item.get("templateNo")), textValue(item.get("templateId")));
+            int quantity = Math.max(intValue(item.get("quantity"), 1), 1);
+            if (!StringUtils.hasText(templateNo)) {
+                throw new BizException("PROMOTION_PACKAGE_TEMPLATE_REQUIRED", "套餐发券缺少券模板编号");
+            }
+            PromotionCouponTemplateRecord template = dataRepository.lockTemplateForPackageGrant(templateNo);
+            if (template == null) {
+                throw new BizException("PROMOTION_PACKAGE_TEMPLATE_NOT_FOUND", "套餐券模板不存在或已停用");
+            }
+            for (int index = 0; index < quantity; index++) {
+                PromotionCouponAssetView coupon = issueCoupon(
+                        userId,
+                        template,
+                        bizTime,
+                        source,
+                        sourceName,
+                        null,
+                        null,
+                        orderNo,
+                        textValue(item.get("itemNo")),
+                        orderNo
+                );
+                couponNos.add(coupon.couponNo());
+            }
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("orderNo", orderNo);
+        response.put("couponNos", couponNos);
+        if (!couponNos.isEmpty()) {
+            response.put("couponNo", couponNos.get(0));
+        }
+        return response;
+    }
+
+    /**
      * 下单前锁定试算快照和已选择优惠券。
      */
     @Transactional
@@ -1335,7 +1388,9 @@ public class PromotionService {
             String giftObjectId,
             String batchId
     ) {
-        requireClaimable(template);
+        if (!"PACKAGE_GRANT".equals(source)) {
+            requireClaimable(template);
+        }
         String couponNo = nextNo("CP");
         dataRepository.issueCoupon(couponNo, template, userId, source, sourceName, activityId, activityName, giftId, giftObjectId, batchId);
         PromotionCouponAssetRecord asset = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
@@ -1509,6 +1564,38 @@ public class PromotionService {
             }
         }
         return "";
+    }
+
+    private String textValue(Object value) {
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    private int intValue(Object value, int defaultValue) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).trim());
+        } catch (NumberFormatException exception) {
+            return defaultValue;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> listMapValue(Object value) {
+        if (value instanceof List<?> list) {
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> map) {
+                    items.add((Map<String, Object>) map);
+                }
+            }
+            return items;
+        }
+        return List.of();
     }
 
     private String normalizeExchangeCode(String value) {

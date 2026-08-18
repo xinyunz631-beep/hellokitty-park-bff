@@ -122,6 +122,21 @@ public class TicketRuntimeController {
         return ApiResponse.ok(product);
     }
 
+    @GetMapping("/packages/{productCode}")
+    @Operation(summary = "查询小程序套餐商品详情", description = "跨业态套餐专用详情，返回 7 项明细、出行人规则和指定日库存。")
+    @RateLimited(resource = "order-runtime-http-mini-program-ticket-package-detail")
+    public ApiResponse<TicketProductView> packageProduct(
+            @PathVariable String productCode,
+            @RequestParam(required = false) String visitDate
+    ) {
+        log.info("内部查询小程序套餐商品详情 productCode={} visitDate={}", productCode, visitDate);
+        TicketProductView product = requireDisplayableProduct(productCode);
+        if (!"package".equalsIgnoreCase(product.productType())) {
+            throw new BizException("BFF_TICKET_PACKAGE_NOT_FOUND", "不是跨业态套餐商品");
+        }
+        return ApiResponse.ok(product);
+    }
+
     @GetMapping("/products/{productCode}/calendar")
     @Operation(summary = "查询小程序票务库存日历", description = "BFF 使用，只返回已发布商品的 onSale 日历行，草稿和待审核商品不可售。")
     @RateLimited(resource = "order-runtime-http-mini-program-ticket-calendar")
@@ -190,6 +205,7 @@ public class TicketRuntimeController {
         List<TicketProductView> visibleProducts = result.list().stream()
                 .filter(this::currentlyInProductSalePeriod)
                 .filter(product -> !currentDay || currentlyInDailySaleWindow(product))
+                .filter(product -> !"package".equalsIgnoreCase(product.productType()) || targetDate.isAfter(LocalDate.now(clock)))
                 .toList();
         return new PageResult<>(
                 visibleProducts.size(),
@@ -249,6 +265,7 @@ public class TicketRuntimeController {
                     }
                     List<TicketCalendarBatchResponse.CalendarDayView> days = calendar.days().stream()
                             .map(day -> markPastCalendarDay(day, today))
+                            .map(day -> markPackageAdvanceCalendarDay(calendar.productCode(), day, today))
                             .toList();
                     boolean allPastUnsaleable = days.stream().allMatch(day -> "NOT_SALEABLE".equals(day.saleStatus())
                             && PAST_VISIT_DATE_REASON.equals(day.restrictionReason()));
@@ -324,6 +341,44 @@ public class TicketRuntimeController {
                 PAST_VISIT_DATE_REASON,
                 skuInventories
         );
+    }
+
+    private TicketCalendarBatchResponse.CalendarDayView markPackageAdvanceCalendarDay(
+            String productCode,
+            TicketCalendarBatchResponse.CalendarDayView day,
+            LocalDate today
+    ) {
+        if (day == null || productCode == null) {
+            return day;
+        }
+        TicketProductView product;
+        try {
+            product = ticketRuntimeService.product(productCode);
+        } catch (RuntimeException exception) {
+            return day;
+        }
+        if (product == null || !"package".equalsIgnoreCase(product.productType()) || isAfterToday(day.date(), today)) {
+            return day;
+        }
+        return new TicketCalendarBatchResponse.CalendarDayView(
+                day.date(),
+                day.minPriceCent(),
+                0,
+                "NOT_SALEABLE",
+                "需提前一天购买",
+                day.skuInventories()
+        );
+    }
+
+    private boolean isAfterToday(String date, LocalDate today) {
+        if (date == null || date.isBlank()) {
+            return false;
+        }
+        try {
+            return LocalDate.parse(date.trim()).isAfter(today);
+        } catch (DateTimeParseException exception) {
+            return false;
+        }
     }
 
     private TicketInventoryDayView markPastInventoryDay(TicketInventoryDayView day, LocalDate today) {
