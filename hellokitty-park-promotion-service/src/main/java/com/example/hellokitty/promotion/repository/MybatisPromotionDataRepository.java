@@ -400,6 +400,8 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
                 defaultText(record.getCouponType()),
                 value(record.getThresholdAmountCent()),
                 value(record.getDiscountAmountCent()),
+                record.getDiscountPercent(),
+                record.getMaxDiscountCent(),
                 record.getMutualGroupCode(),
                 defaultText(record.getTargetScope()),
                 readTargetIds(record.getTargetIdsJson()),

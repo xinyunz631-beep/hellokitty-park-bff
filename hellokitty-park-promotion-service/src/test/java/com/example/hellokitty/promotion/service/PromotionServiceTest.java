@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -320,6 +321,117 @@ class PromotionServiceTest {
             assertThat(coupon.couponType()).isEqualTo("gift");
             assertThat(coupon.targetScope()).isEqualTo("ITEM");
             assertThat(coupon.targetIds()).containsExactly("20100066527");
+        });
+    }
+
+    @Test
+    void percentCouponShouldDiscountMatchingTicketByHalf() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.coupons = List.of(weekdayPercentCoupon("50.00", null));
+        PromotionService service = promotionService(repository);
+
+        PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                PromotionSceneType.TICKET,
+                "openid-1",
+                "NORMAL",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem(
+                                "L1",
+                                "10940",
+                                PromotionItemType.TICKET,
+                                "成人票（1日升级2日）",
+                                "ADULT_TICKET",
+                                null,
+                                27000,
+                                1,
+                                Map.of("visitDate", "2026-08-19")
+                        ),
+                        new PromotionQuoteItem(
+                                "L2",
+                                "10943",
+                                PromotionItemType.TICKET,
+                                "当日成人票",
+                                "ADULT_TICKET",
+                                null,
+                                29000,
+                                1,
+                                Map.of("visitDate", "2026-08-19")
+                        )
+                ),
+                0,
+                List.of("CP_TICKET_PERCENT_50"),
+                Map.of("visitDate", "2026-08-19")
+        ));
+
+        assertThat(response.discountAmountCent()).isEqualTo(13500);
+        assertThat(response.payableAmountCent()).isEqualTo(42500);
+        assertThat(response.appliedDiscounts()).singleElement().satisfies(discount -> {
+            assertThat(discount.discountType()).isEqualTo("COUPON_PERCENT");
+            assertThat(discount.discountAmountCent()).isEqualTo(13500);
+            assertThat(discount.affectedLineNos()).containsExactly("L1");
+        });
+        assertThat(response.availableCoupons()).singleElement().satisfies(coupon -> {
+            assertThat(coupon.selected()).isTrue();
+            assertThat(coupon.couponType()).isEqualTo("PERCENT");
+            assertThat(coupon.discountPercent()).isEqualByComparingTo("50.00");
+            assertThat(coupon.discountAmountCent()).isZero();
+        });
+    }
+
+    @Test
+    void percentCouponShouldCapDiscountByMaxAmount() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.coupons = List.of(weekdayPercentCoupon("5", 10000L));
+        PromotionService service = promotionService(repository);
+
+        PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                PromotionSceneType.TICKET,
+                "openid-1",
+                "NORMAL",
+                "WECHAT",
+                List.of(new PromotionQuoteItem(
+                        "L1",
+                        "10940",
+                        PromotionItemType.TICKET,
+                        "成人票（1日升级2日）",
+                        "ADULT_TICKET",
+                        null,
+                        27000,
+                        1,
+                        Map.of()
+                )),
+                0,
+                List.of("CP_TICKET_PERCENT_50"),
+                Map.of()
+        ));
+
+        assertThat(response.discountAmountCent()).isEqualTo(10000);
+        assertThat(response.payableAmountCent()).isEqualTo(17000);
+    }
+
+    @Test
+    void availablePercentCouponShouldExposeDiscountPercent() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.coupons = List.of(weekdayPercentCoupon("50.00", null));
+        PromotionService service = promotionService(repository);
+
+        var response = service.availableCoupons(
+                PromotionSceneType.TICKET,
+                "openid-1",
+                27000,
+                List.of("10940"),
+                List.of(),
+                LocalDate.of(2026, 8, 19),
+                null,
+                null
+        );
+
+        assertThat(response.coupons()).singleElement().satisfies(coupon -> {
+            assertThat(coupon.couponType()).isEqualTo("PERCENT");
+            assertThat(coupon.discountPercent()).isEqualByComparingTo("50.00");
+            assertThat(coupon.discountAmountCent()).isZero();
+            assertThat(coupon.available()).isTrue();
         });
     }
 
@@ -1267,6 +1379,39 @@ class PromotionServiceTest {
         record.setUsedAt(OffsetDateTime.parse("2026-06-22T10:30:00+08:00"));
         record.setRefundReturnPolicy(refundReturnPolicy);
         return record;
+    }
+
+    private MemberCoupon weekdayPercentCoupon(String discountPercent, Long maxDiscountCent) {
+        return new MemberCoupon(
+                "CP_TICKET_PERCENT_50",
+                "TPL_TICKET_PERCENT_50",
+                "仅工作日5折券",
+                "openid-1",
+                PromotionSceneType.TICKET,
+                "PERCENT",
+                0L,
+                0L,
+                new BigDecimal(discountPercent),
+                maxDiscountCent,
+                "mutex_default",
+                "ITEM",
+                List.of("10940"),
+                false,
+                false,
+                OffsetDateTime.now().plusDays(30),
+                CouponStatus.AVAILABLE
+        );
+    }
+
+    private PromotionService promotionService(TrackingPromotionDataRepository repository) {
+        return new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
     }
 
     private MemberCoupon zeroValueGiftCoupon() {

@@ -13,6 +13,8 @@
         <result column="coupon_type" property="couponType"/>
         <result column="threshold_amount_cent" property="thresholdAmountCent"/>
         <result column="discount_amount_cent" property="discountAmountCent"/>
+        <result column="discount_percent" property="discountPercent"/>
+        <result column="max_discount_cent" property="maxDiscountCent"/>
         <result column="mutual_group_code" property="mutualGroupCode"/>
         <result column="target_scope" property="targetScope"/>
         <result column="target_ids_json" property="targetIdsJson"/>
@@ -134,6 +136,8 @@
             ct.coupon_type,
             ct.threshold_amount_cent,
             ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
             ct.mutual_group_code,
             ct.target_scope,
             COALESCE(ct.target_ids::text, '[]') AS target_ids_json,

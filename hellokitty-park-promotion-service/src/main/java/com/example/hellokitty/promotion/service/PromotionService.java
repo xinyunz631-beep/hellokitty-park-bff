@@ -53,6 +53,8 @@ import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -1627,21 +1629,93 @@ public class PromotionService {
                 .filter(coupon -> selectedCouponNos.contains(coupon.getCouponNo()))
                 .filter(coupon -> posGiftRedemption == null
                         || !coupon.getCouponNo().equals(posGiftRedemption.coupon().getCouponNo()))
-                .map(coupon -> new PromotionCandidate(
-                        coupon.getCouponNo(),
-                        coupon.getCouponName(),
-                        "COUPON_AMOUNT",
-                        coupon.getDiscountAmountCent(),
-                        false,
-                        true,
-                        coupon.getCouponNo(),
-                        coupon.getMutualGroupCode(),
-                        coupon.isStackable(),
-                        false,
-                        60,
-                        List.of()
-                ))
+                .map(coupon -> {
+                    List<String> affectedLineNos = couponAffectedLineNos(coupon, request);
+                    return new PromotionCandidate(
+                            coupon.getCouponNo(),
+                            coupon.getCouponName(),
+                            percentCoupon(coupon) ? "COUPON_PERCENT" : "COUPON_AMOUNT",
+                            couponDiscountAmountCent(coupon, request, affectedLineNos),
+                            false,
+                            true,
+                            coupon.getCouponNo(),
+                            coupon.getMutualGroupCode(),
+                            coupon.isStackable(),
+                            false,
+                            60,
+                            affectedLineNos
+                    );
+                })
                 .toList();
+    }
+
+    private boolean percentCoupon(MemberCoupon coupon) {
+        return "PERCENT".equalsIgnoreCase(firstNonBlank(coupon.getCouponType(), ""));
+    }
+
+    private List<String> couponAffectedLineNos(MemberCoupon coupon, PromotionQuoteRequest request) {
+        String scope = firstNonBlank(coupon.getTargetScope(), "ORDER");
+        Set<String> targetIds = coupon.getTargetIds().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (targetIds.isEmpty() || !("ITEM".equalsIgnoreCase(scope) || "SKU".equalsIgnoreCase(scope))) {
+            return List.of();
+        }
+        return request.items().stream()
+                .filter(item -> couponTargetsItem(item, targetIds))
+                .map(PromotionQuoteItem::lineNo)
+                .toList();
+    }
+
+    private boolean couponTargetsItem(PromotionQuoteItem item, Set<String> targetIds) {
+        if (targetIds.contains(item.itemId())) {
+            return true;
+        }
+        if (item.attributes() == null || item.attributes().isEmpty()) {
+            return false;
+        }
+        return item.attributes().values().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .anyMatch(targetIds::contains);
+    }
+
+    private long couponDiscountAmountCent(
+            MemberCoupon coupon,
+            PromotionQuoteRequest request,
+            List<String> affectedLineNos
+    ) {
+        if (!percentCoupon(coupon)) {
+            return coupon.getDiscountAmountCent();
+        }
+        long baseAmount = request.items().stream()
+                .filter(item -> affectedLineNos.isEmpty() || affectedLineNos.contains(item.lineNo()))
+                .mapToLong(PromotionQuoteItem::amountCent)
+                .sum();
+        return percentCouponDiscount(baseAmount, coupon.getDiscountPercent(), coupon.getMaxDiscountCent());
+    }
+
+    private long percentCouponDiscount(long amountCent, BigDecimal discountPercent, Long maxDiscountCent) {
+        int payPercent = normalizedPayPercent(discountPercent);
+        if (amountCent <= 0 || payPercent <= 0 || payPercent >= 100) {
+            return 0;
+        }
+        long discount = amountCent * (100L - payPercent) / 100L;
+        if (maxDiscountCent != null && maxDiscountCent > 0) {
+            return Math.min(discount, maxDiscountCent);
+        }
+        return discount;
+    }
+
+    private int normalizedPayPercent(BigDecimal discountPercent) {
+        if (discountPercent == null || discountPercent.signum() <= 0) {
+            return 0;
+        }
+        BigDecimal normalized = discountPercent.compareTo(BigDecimal.TEN) <= 0
+                ? discountPercent.multiply(BigDecimal.TEN)
+                : discountPercent;
+        return normalized.setScale(0, RoundingMode.HALF_UP).intValue();
     }
 
     /**
@@ -1785,6 +1859,8 @@ public class PromotionService {
                         coupon.getCouponType(),
                         coupon.getThresholdAmountCent(),
                         coupon.getDiscountAmountCent(),
+                        coupon.getDiscountPercent(),
+                        coupon.getMaxDiscountCent(),
                         coupon.getTargetScope(),
                         coupon.getTargetIds(),
                         coupon.getStatus(),
