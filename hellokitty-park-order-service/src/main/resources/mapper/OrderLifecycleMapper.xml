@@ -34,6 +34,8 @@
             <arg column="paid_at" javaType="java.time.OffsetDateTime"/>
             <arg column="created_at" javaType="java.time.OffsetDateTime"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="parent_order_no" javaType="java.lang.String"/>
+            <arg column="order_type" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -196,7 +198,9 @@
         context_payload::text AS context_payload,
         paid_at,
         created_at,
-        updated_at
+        updated_at,
+        parent_order_no,
+        order_type
     </sql>
 
     <sql id="ScopedOrderVisibilityPredicate">
@@ -278,6 +282,7 @@
                 )
             )
         )
+        AND parent_order_no IS NULL
     </sql>
 
     <sql id="PendingMallReviewPredicate">
@@ -1332,4 +1337,79 @@
             'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
         )
     </insert>
+
+    <update id="updateOrderPackageLink">
+        UPDATE park_order
+           SET parent_order_no = #{parentOrderNo},
+               order_type = #{orderType},
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+    </update>
+
+    <select id="findChildOrders" resultMap="OrderRowMap">
+        SELECT <include refid="OrderColumns"/>
+          FROM park_order
+         WHERE parent_order_no = #{parentOrderNo}
+           AND deleted = FALSE
+         ORDER BY id ASC
+    </select>
+
+    <resultMap id="PackageFulfillmentRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$PackageFulfillmentRow">
+        <constructor>
+            <arg column="parent_order_no" javaType="java.lang.String"/>
+            <arg column="child_order_no" javaType="java.lang.String"/>
+            <arg column="item_no" javaType="java.lang.String"/>
+            <arg column="item_type" javaType="java.lang.String"/>
+            <arg column="item_name" javaType="java.lang.String"/>
+            <arg column="quantity" javaType="_int"/>
+            <arg column="used_quantity" javaType="_int"/>
+            <arg column="fulfillment_type" javaType="java.lang.String"/>
+            <arg column="verify_source" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <insert id="insertPackageFulfillment">
+        INSERT INTO park_package_fulfillment (
+            parent_order_no, child_order_no, item_no, item_type, item_name, quantity,
+            used_quantity, fulfillment_type, verify_source, status, coupon_no, payload,
+            created_at, updated_at
+        ) VALUES (
+            #{parentOrderNo}, #{childOrderNo}, #{itemNo}, #{itemType}, #{itemName}, #{quantity},
+            0, #{fulfillmentType}, #{verifySource}, #{status}, #{couponNo}, CAST(#{payload} AS jsonb),
+            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (parent_order_no, item_no) DO NOTHING
+    </insert>
+
+    <select id="findPackageFulfillments" resultMap="PackageFulfillmentRowMap">
+        SELECT parent_order_no,
+               child_order_no,
+               item_no,
+               item_type,
+               item_name,
+               quantity,
+               used_quantity,
+               fulfillment_type,
+               verify_source,
+               status,
+               coupon_no,
+               payload::text AS payload
+          FROM park_package_fulfillment
+         WHERE parent_order_no = #{parentOrderNo}
+         ORDER BY id ASC
+    </select>
+
+    <update id="markPackageFulfillmentUsed">
+        UPDATE park_package_fulfillment
+           SET used_quantity = #{usedQuantity},
+               status = #{status},
+               updated_at = CURRENT_TIMESTAMP
+         WHERE parent_order_no = #{parentOrderNo}
+           AND item_no = #{itemNo}
+    </update>
 </mapper>

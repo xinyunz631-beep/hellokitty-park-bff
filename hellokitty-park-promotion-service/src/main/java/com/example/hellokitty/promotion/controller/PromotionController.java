@@ -42,6 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 营销促销服务对 BFF 暴露的内部接口。
@@ -194,6 +195,13 @@ public class PromotionController {
     ) {
         log.info("promotion.coupons.refund-return orderNo={} refundNo={}", request.orderNo(), request.refundNo());
         return ApiResponse.ok(promotionService.refundReturnCoupons(request));
+    }
+
+    @PostMapping("/internal/coupons/issue")
+    @Operation(summary = "套餐发放会员券", description = "订单支付成功后按券模板给会员发券，供 POS 核销餐饮/旅拍/商品抵扣券。")
+    public ApiResponse<Map<String, Object>> issuePackageCoupons(@RequestBody Map<String, Object> request) {
+        log.info("promotion.internal.coupons.issue orderNo={}", request == null ? null : request.get("orderNo"));
+        return ApiResponse.ok(promotionService.issuePackageCoupons(request == null ? Map.of() : request));
     }
 
     /**

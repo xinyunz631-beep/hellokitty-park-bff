@@ -53,6 +53,8 @@ import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -534,6 +536,59 @@ public class PromotionService {
         log.info("优惠券兑换成功 userId={} templateNo={} couponNo={}",
                 request.userId(), template.getTemplateNo(), coupon.couponNo());
         return new PromotionCouponClaimResponse(coupon);
+    }
+
+    /**
+     * 套餐支付成功后按模板发放会员券，供 POS 核销。
+     */
+    @Transactional
+    public Map<String, Object> issuePackageCoupons(Map<String, Object> request) {
+        String userId = textValue(request.get("userId"));
+        String orderNo = textValue(request.get("orderNo"));
+        String source = firstNonBlank(textValue(request.get("source")), "PACKAGE_GRANT");
+        String sourceName = firstNonBlank(textValue(request.get("sourceName")), "套餐发放");
+        if (!StringUtils.hasText(userId)) {
+            throw new BizException("PROMOTION_PACKAGE_USER_REQUIRED", "套餐发券缺少用户");
+        }
+        List<Map<String, Object>> items = listMapValue(request.get("items"));
+        if (items.isEmpty()) {
+            throw new BizException("PROMOTION_PACKAGE_ITEM_REQUIRED", "套餐发券至少需要一个子项");
+        }
+        OffsetDateTime bizTime = OffsetDateTime.now();
+        List<String> couponNos = new ArrayList<>();
+        for (Map<String, Object> item : items) {
+            String templateNo = firstNonBlank(textValue(item.get("templateNo")), textValue(item.get("templateId")));
+            int quantity = Math.max(intValue(item.get("quantity"), 1), 1);
+            if (!StringUtils.hasText(templateNo)) {
+                throw new BizException("PROMOTION_PACKAGE_TEMPLATE_REQUIRED", "套餐发券缺少券模板编号");
+            }
+            PromotionCouponTemplateRecord template = dataRepository.lockTemplateForPackageGrant(templateNo);
+            if (template == null) {
+                throw new BizException("PROMOTION_PACKAGE_TEMPLATE_NOT_FOUND", "套餐券模板不存在或已停用");
+            }
+            for (int index = 0; index < quantity; index++) {
+                PromotionCouponAssetView coupon = issueCoupon(
+                        userId,
+                        template,
+                        bizTime,
+                        source,
+                        sourceName,
+                        null,
+                        null,
+                        orderNo,
+                        textValue(item.get("itemNo")),
+                        orderNo
+                );
+                couponNos.add(coupon.couponNo());
+            }
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("orderNo", orderNo);
+        response.put("couponNos", couponNos);
+        if (!couponNos.isEmpty()) {
+            response.put("couponNo", couponNos.get(0));
+        }
+        return response;
     }
 
     /**
@@ -1335,7 +1390,9 @@ public class PromotionService {
             String giftObjectId,
             String batchId
     ) {
-        requireClaimable(template);
+        if (!"PACKAGE_GRANT".equals(source)) {
+            requireClaimable(template);
+        }
         String couponNo = nextNo("CP");
         dataRepository.issueCoupon(couponNo, template, userId, source, sourceName, activityId, activityName, giftId, giftObjectId, batchId);
         PromotionCouponAssetRecord asset = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
@@ -1511,6 +1568,38 @@ public class PromotionService {
         return "";
     }
 
+    private String textValue(Object value) {
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    private int intValue(Object value, int defaultValue) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).trim());
+        } catch (NumberFormatException exception) {
+            return defaultValue;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> listMapValue(Object value) {
+        if (value instanceof List<?> list) {
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> map) {
+                    items.add((Map<String, Object>) map);
+                }
+            }
+            return items;
+        }
+        return List.of();
+    }
+
     private String normalizeExchangeCode(String value) {
         if (!StringUtils.hasText(value)) {
             return value;
@@ -1540,21 +1629,93 @@ public class PromotionService {
                 .filter(coupon -> selectedCouponNos.contains(coupon.getCouponNo()))
                 .filter(coupon -> posGiftRedemption == null
                         || !coupon.getCouponNo().equals(posGiftRedemption.coupon().getCouponNo()))
-                .map(coupon -> new PromotionCandidate(
-                        coupon.getCouponNo(),
-                        coupon.getCouponName(),
-                        "COUPON_AMOUNT",
-                        coupon.getDiscountAmountCent(),
-                        false,
-                        true,
-                        coupon.getCouponNo(),
-                        coupon.getMutualGroupCode(),
-                        coupon.isStackable(),
-                        false,
-                        60,
-                        List.of()
-                ))
+                .map(coupon -> {
+                    List<String> affectedLineNos = couponAffectedLineNos(coupon, request);
+                    return new PromotionCandidate(
+                            coupon.getCouponNo(),
+                            coupon.getCouponName(),
+                            percentCoupon(coupon) ? "COUPON_PERCENT" : "COUPON_AMOUNT",
+                            couponDiscountAmountCent(coupon, request, affectedLineNos),
+                            false,
+                            true,
+                            coupon.getCouponNo(),
+                            coupon.getMutualGroupCode(),
+                            coupon.isStackable(),
+                            false,
+                            60,
+                            affectedLineNos
+                    );
+                })
                 .toList();
+    }
+
+    private boolean percentCoupon(MemberCoupon coupon) {
+        return "PERCENT".equalsIgnoreCase(firstNonBlank(coupon.getCouponType(), ""));
+    }
+
+    private List<String> couponAffectedLineNos(MemberCoupon coupon, PromotionQuoteRequest request) {
+        String scope = firstNonBlank(coupon.getTargetScope(), "ORDER");
+        Set<String> targetIds = coupon.getTargetIds().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (targetIds.isEmpty() || !("ITEM".equalsIgnoreCase(scope) || "SKU".equalsIgnoreCase(scope))) {
+            return List.of();
+        }
+        return request.items().stream()
+                .filter(item -> couponTargetsItem(item, targetIds))
+                .map(PromotionQuoteItem::lineNo)
+                .toList();
+    }
+
+    private boolean couponTargetsItem(PromotionQuoteItem item, Set<String> targetIds) {
+        if (targetIds.contains(item.itemId())) {
+            return true;
+        }
+        if (item.attributes() == null || item.attributes().isEmpty()) {
+            return false;
+        }
+        return item.attributes().values().stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .anyMatch(targetIds::contains);
+    }
+
+    private long couponDiscountAmountCent(
+            MemberCoupon coupon,
+            PromotionQuoteRequest request,
+            List<String> affectedLineNos
+    ) {
+        if (!percentCoupon(coupon)) {
+            return coupon.getDiscountAmountCent();
+        }
+        long baseAmount = request.items().stream()
+                .filter(item -> affectedLineNos.isEmpty() || affectedLineNos.contains(item.lineNo()))
+                .mapToLong(PromotionQuoteItem::amountCent)
+                .sum();
+        return percentCouponDiscount(baseAmount, coupon.getDiscountPercent(), coupon.getMaxDiscountCent());
+    }
+
+    private long percentCouponDiscount(long amountCent, BigDecimal discountPercent, Long maxDiscountCent) {
+        int payPercent = normalizedPayPercent(discountPercent);
+        if (amountCent <= 0 || payPercent <= 0 || payPercent >= 100) {
+            return 0;
+        }
+        long discount = amountCent * (100L - payPercent) / 100L;
+        if (maxDiscountCent != null && maxDiscountCent > 0) {
+            return Math.min(discount, maxDiscountCent);
+        }
+        return discount;
+    }
+
+    private int normalizedPayPercent(BigDecimal discountPercent) {
+        if (discountPercent == null || discountPercent.signum() <= 0) {
+            return 0;
+        }
+        BigDecimal normalized = discountPercent.compareTo(BigDecimal.TEN) <= 0
+                ? discountPercent.multiply(BigDecimal.TEN)
+                : discountPercent;
+        return normalized.setScale(0, RoundingMode.HALF_UP).intValue();
     }
 
     /**
@@ -1698,6 +1859,8 @@ public class PromotionService {
                         coupon.getCouponType(),
                         coupon.getThresholdAmountCent(),
                         coupon.getDiscountAmountCent(),
+                        coupon.getDiscountPercent(),
+                        coupon.getMaxDiscountCent(),
                         coupon.getTargetScope(),
                         coupon.getTargetIds(),
                         coupon.getStatus(),

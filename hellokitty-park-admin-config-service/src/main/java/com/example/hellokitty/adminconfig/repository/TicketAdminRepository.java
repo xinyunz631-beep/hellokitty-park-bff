@@ -42,6 +42,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -81,7 +82,24 @@ public class TicketAdminRepository {
             "activityPass",
             "multiUseCard",
             "fastPass",
-            "mascot"
+            "mascot",
+            "package"
+    );
+
+    private static final Set<String> PACKAGE_ITEM_TYPES = Set.of(
+            "DINING",
+            "TICKET",
+            "PHOTO",
+            "FAST_PASS",
+            "MASCOT",
+            "THEATER",
+            "MALL_COUPON"
+    );
+
+    private static final Set<String> PACKAGE_FULFILLMENT_TYPES = Set.of(
+            "MEMBER_COUPON",
+            "ZHIYOUBAO",
+            "APK"
     );
 
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
@@ -111,6 +129,9 @@ public class TicketAdminRepository {
     };
 
     private static final TypeReference<List<TicketProductView.SkuRule>> SKU_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<TicketProductView.PackageItem>> PACKAGE_ITEM_LIST_TYPE = new TypeReference<>() {
     };
 
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
@@ -254,7 +275,13 @@ public class TicketAdminRepository {
         String dailySaleEndTime = normalizeDailySaleTime(request.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
         validateDailySaleWindow(dailySaleStartTime, dailySaleEndTime);
         String productType = normalizeProductType(request.productType());
-        String categorySection = defaultText(request.categorySection(), "ticket");
+        String categorySection = defaultText(
+                request.categorySection(),
+                "package".equals(productType) ? "package" : "ticket"
+        );
+        if ("package".equals(productType)) {
+            categorySection = "package";
+        }
         String fulfillmentType = normalizeFulfillmentType(request.fulfillmentType(), productType, categorySection);
         validateProductFulfillment(productType, fulfillmentType);
         boolean realNameRequired = request.realNameRequired() == null
@@ -346,7 +373,8 @@ public class TicketAdminRepository {
                 parseApiTime(firstText(request.effectiveAt(), request.saleStartAt())),
                 parseApiTime(firstText(request.expiredAt(), request.saleEndAt())),
                 operator,
-                now
+                now,
+                writeJson(normalizePackageItems(request.packageItems(), productType), List.of())
         );
         if (affected <= 0) {
             throw new IllegalStateException("保存票务商品失败");
@@ -1169,7 +1197,8 @@ public class TicketAdminRepository {
                 formatTime(row.effectiveAt()),
                 formatTime(row.expiredAt()),
                 row.operator(),
-                formatTime(row.updatedAt())
+                formatTime(row.updatedAt()),
+                readList(row.packageItems(), PACKAGE_ITEM_LIST_TYPE, List.of())
         );
     }
 
@@ -2059,6 +2088,110 @@ public class TicketAdminRepository {
         ));
     }
 
+    private List<TicketProductView.PackageItem> normalizePackageItems(
+            List<TicketProductView.PackageItem> packageItems,
+            String productType
+    ) {
+        if (!"package".equals(productType)) {
+            return List.of();
+        }
+        if (packageItems == null || packageItems.isEmpty()) {
+            throw new BizException("ADMIN_TICKET_PACKAGE_ITEMS_REQUIRED", "跨业态套餐必须配置子项");
+        }
+        Set<String> itemNos = new HashSet<>();
+        List<TicketProductView.PackageItem> normalized = new ArrayList<>();
+        int index = 1;
+        for (TicketProductView.PackageItem item : packageItems) {
+            if (item == null) {
+                continue;
+            }
+            String itemType = requirePackageItemType(item.itemType());
+            String fulfillmentType = requirePackageFulfillmentType(item.fulfillmentType(), itemType);
+            String itemNo = firstText(item.itemNo(), "PKG_ITEM_" + itemType + "_" + index);
+            if (!itemNos.add(itemNo)) {
+                throw new BizException("ADMIN_TICKET_PACKAGE_ITEM_NO_DUPLICATE", "套餐子项 itemNo 不能重复");
+            }
+            int quantity = Math.max(item.quantity(), 1);
+            if ("MEMBER_COUPON".equals(fulfillmentType) && !StringUtils.hasText(item.couponTemplateId())) {
+                throw new BizException("ADMIN_TICKET_PACKAGE_COUPON_REQUIRED", "发券子项必须填写券模板编号");
+            }
+            normalized.add(new TicketProductView.PackageItem(
+                    itemNo,
+                    itemType,
+                    defaultText(item.itemTypeText(), packageItemTypeText(itemType)),
+                    requireText(item.itemName(), "packageItems.itemName"),
+                    quantity,
+                    item.unitOriginalPriceCent(),
+                    item.unitSettlePriceCent(),
+                    trimToNull(item.audienceText()),
+                    trimToNull(item.location()),
+                    trimToNull(item.description()),
+                    defaultList(item.includes(), List.of()),
+                    trimToNull(item.bookingRule()),
+                    trimToNull(item.usageRule()),
+                    trimToNull(item.usageRuleNote()),
+                    fulfillmentType,
+                    defaultText(item.fulfillmentTypeText(), packageFulfillmentTypeText(fulfillmentType)),
+                    trimToNull(item.refProductCode()),
+                    trimToNull(item.couponTemplateId())
+            ));
+            index++;
+        }
+        if (normalized.isEmpty()) {
+            throw new BizException("ADMIN_TICKET_PACKAGE_ITEMS_REQUIRED", "跨业态套餐必须配置子项");
+        }
+        return List.copyOf(normalized);
+    }
+
+    private String requirePackageItemType(String itemType) {
+        String normalized = requireText(itemType, "packageItems.itemType").toUpperCase(Locale.ROOT).replace('-', '_');
+        if (!PACKAGE_ITEM_TYPES.contains(normalized)) {
+            throw new BizException("ADMIN_TICKET_PACKAGE_ITEM_TYPE_INVALID", "不支持的套餐子项类型：" + itemType);
+        }
+        return normalized;
+    }
+
+    private String requirePackageFulfillmentType(String fulfillmentType, String itemType) {
+        String normalized = trimToNull(fulfillmentType);
+        if (normalized == null) {
+            return defaultPackageFulfillmentType(itemType);
+        }
+        normalized = normalized.toUpperCase(Locale.ROOT).replace('-', '_');
+        if (!PACKAGE_FULFILLMENT_TYPES.contains(normalized)) {
+            throw new BizException("ADMIN_TICKET_PACKAGE_FULFILLMENT_INVALID", "不支持的套餐履约方式：" + fulfillmentType);
+        }
+        return normalized;
+    }
+
+    private String defaultPackageFulfillmentType(String itemType) {
+        return switch (itemType) {
+            case "TICKET" -> "ZHIYOUBAO";
+            case "FAST_PASS", "MASCOT", "THEATER" -> "APK";
+            default -> "MEMBER_COUPON";
+        };
+    }
+
+    private String packageItemTypeText(String itemType) {
+        return switch (itemType) {
+            case "DINING" -> "餐饮";
+            case "TICKET" -> "门票";
+            case "PHOTO" -> "旅拍";
+            case "FAST_PASS" -> "设备速享";
+            case "MASCOT" -> "见面会";
+            case "THEATER" -> "剧场";
+            case "MALL_COUPON" -> "商品券";
+            default -> itemType;
+        };
+    }
+
+    private String packageFulfillmentTypeText(String fulfillmentType) {
+        return switch (fulfillmentType) {
+            case "ZHIYOUBAO" -> "智游宝出票，作为订单主二维码";
+            case "APK" -> "扫主二维码核销";
+            default -> "支付成功发会员券，POS 核销";
+        };
+    }
+
     private InventoryIdentity parseInventoryIdentity(String value) {
         String[] parts = requireText(value, "inventoryId").split("~", -1);
         if (parts.length != 4) {
@@ -2414,6 +2547,9 @@ public class TicketAdminRepository {
         }
         if ("mascot".equalsIgnoreCase(type) || "mascot".equalsIgnoreCase(section)) {
             return "见面会";
+        }
+        if ("package".equalsIgnoreCase(type) || "package".equalsIgnoreCase(section)) {
+            return "套餐";
         }
         return "标准门票";
     }

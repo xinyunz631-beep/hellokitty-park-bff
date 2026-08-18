@@ -96,6 +96,17 @@ public class BffTicketController {
         return orderClient.miniProgramTicketProduct(productCode);
     }
 
+    @GetMapping("/packages/{productCode}")
+    @Operation(summary = "查询套餐商品详情", description = "跨业态套餐专用详情，返回 packageInfo 全量 7 项、出行人规则和指定日可售信息。登录 GET，不签名。")
+    @RateLimited(resource = "bff-ticket-package-detail")
+    public ApiResponse<BffTicketRecords.ProductView> packageProduct(
+            @PathVariable String productCode,
+            @RequestParam(required = false) String visitDate
+    ) {
+        log.info("bff.tickets.package productCode={} visitDate={}", productCode, visitDate);
+        return orderClient.miniProgramTicketPackage(productCode, visitDate);
+    }
+
     @GetMapping("/products/{productCode}/calendar")
     @Operation(summary = "查询票务库存日历", description = "按商品、票种和日期查询可售库存；草稿和待审核商品返回空日历，最终价格和库存以下单确认接口二次校验为准。")
     @RateLimited(resource = "bff-ticket-calendar")

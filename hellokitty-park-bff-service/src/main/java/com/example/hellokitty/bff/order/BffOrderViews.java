@@ -64,7 +64,13 @@ public final class BffOrderViews {
                 sanitizedView.paidAt(),
                 sanitizedView.payExpireAt(),
                 sanitizedView.createdAt(),
-                sanitizedView.updatedAt()
+                sanitizedView.updatedAt(),
+                sanitizedView.orderType(),
+                sanitizedView.parentOrderNo(),
+                sanitizedView.qrDisplayStatus(),
+                sanitizedView.packageDetail(),
+                sanitizedView.packageItemCount(),
+                sanitizedView.packageFulfilledCount()
         );
     }
 

@@ -221,6 +221,12 @@ public interface OrderClient extends ModuleStatusClient {
     @GetMapping("/runtime/tickets/products/{productCode}")
     ApiResponse<BffTicketRecords.ProductView> miniProgramTicketProduct(@PathVariable("productCode") String productCode);
 
+    @GetMapping("/runtime/tickets/packages/{productCode}")
+    ApiResponse<BffTicketRecords.ProductView> miniProgramTicketPackage(
+            @PathVariable("productCode") String productCode,
+            @RequestParam(value = "visitDate", required = false) String visitDate
+    );
+
     @GetMapping("/runtime/tickets/products/{productCode}/calendar")
     ApiResponse<PageResult<BffTicketRecords.InventoryDayView>> miniProgramTicketCalendar(
             @PathVariable("productCode") String productCode,

@@ -114,6 +114,11 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public PromotionCouponTemplateRecord lockTemplateForPackageGrant(String templateNo) {
+        return null;
+    }
+
+    @Override
     public void issueCoupon(
             String couponNo,
             PromotionCouponTemplateRecord template,

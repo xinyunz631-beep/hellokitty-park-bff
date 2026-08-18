@@ -1,5 +1,6 @@
 package com.example.hellokitty.promotion.domain;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -23,6 +24,10 @@ public class MemberCoupon {
     private final long thresholdAmountCent;
 
     private final long discountAmountCent;
+
+    private final BigDecimal discountPercent;
+
+    private final Long maxDiscountCent;
 
     private final String mutualGroupCode;
 
@@ -86,6 +91,46 @@ public class MemberCoupon {
             OffsetDateTime validEndAt,
             CouponStatus status
     ) {
+        this(
+                couponNo,
+                templateNo,
+                couponName,
+                userId,
+                sceneType,
+                couponType,
+                thresholdAmountCent,
+                discountAmountCent,
+                null,
+                null,
+                mutualGroupCode,
+                targetScope,
+                targetIds,
+                stackable,
+                holidayAvailable,
+                validEndAt,
+                status
+        );
+    }
+
+    public MemberCoupon(
+            String couponNo,
+            String templateNo,
+            String couponName,
+            String userId,
+            PromotionSceneType sceneType,
+            String couponType,
+            long thresholdAmountCent,
+            long discountAmountCent,
+            BigDecimal discountPercent,
+            Long maxDiscountCent,
+            String mutualGroupCode,
+            String targetScope,
+            List<String> targetIds,
+            boolean stackable,
+            boolean holidayAvailable,
+            OffsetDateTime validEndAt,
+            CouponStatus status
+    ) {
         this.couponNo = couponNo;
         this.templateNo = templateNo;
         this.couponName = couponName;
@@ -94,6 +139,8 @@ public class MemberCoupon {
         this.couponType = couponType;
         this.thresholdAmountCent = thresholdAmountCent;
         this.discountAmountCent = discountAmountCent;
+        this.discountPercent = discountPercent;
+        this.maxDiscountCent = maxDiscountCent;
         this.mutualGroupCode = mutualGroupCode;
         this.targetScope = targetScope;
         this.targetIds = targetIds == null ? List.of() : List.copyOf(targetIds);
@@ -133,6 +180,14 @@ public class MemberCoupon {
 
     public long getDiscountAmountCent() {
         return discountAmountCent;
+    }
+
+    public BigDecimal getDiscountPercent() {
+        return discountPercent;
+    }
+
+    public Long getMaxDiscountCent() {
+        return maxDiscountCent;
     }
 
     public String getMutualGroupCode() {

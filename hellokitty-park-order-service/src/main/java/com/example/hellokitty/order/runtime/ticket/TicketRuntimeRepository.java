@@ -80,7 +80,8 @@ public class TicketRuntimeRepository {
             "activityPass",
             "multiUseCard",
             "fastPass",
-            "mascot"
+            "mascot",
+            "package"
     );
 
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
@@ -110,6 +111,9 @@ public class TicketRuntimeRepository {
     };
 
     private static final TypeReference<List<TicketProductView.SkuRule>> SKU_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<List<TicketProductView.PackageItem>> PACKAGE_ITEM_LIST_TYPE = new TypeReference<>() {
     };
 
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
@@ -1126,7 +1130,17 @@ public class TicketRuntimeRepository {
                 formatTime(row.effectiveAt()),
                 formatTime(row.expiredAt()),
                 row.operator(),
-                formatTime(row.updatedAt())
+                formatTime(row.updatedAt()),
+                readList(row.packageItems(), PACKAGE_ITEM_LIST_TYPE, List.of()),
+                TicketProductView.buildPackageInfo(
+                        row.productType(),
+                        row.minPrice(),
+                        formatTime(row.saleEndAt()),
+                        row.refundRule(),
+                        readList(row.channels(), STRING_LIST_TYPE, List.of("miniProgram")),
+                        readList(row.packageItems(), PACKAGE_ITEM_LIST_TYPE, List.of()),
+                        null
+                )
         );
     }
 
@@ -2373,6 +2387,9 @@ public class TicketRuntimeRepository {
         }
         if ("mascot".equalsIgnoreCase(type) || "mascot".equalsIgnoreCase(section)) {
             return "见面会";
+        }
+        if ("package".equalsIgnoreCase(type) || "package".equalsIgnoreCase(section)) {
+            return "套餐";
         }
         return "标准门票";
     }

@@ -3,6 +3,7 @@ package com.example.hellokitty.promotion.dto;
 import com.example.hellokitty.promotion.domain.CouponStatus;
 import com.example.hellokitty.promotion.domain.PromotionSceneType;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -17,6 +18,8 @@ public record PromotionCouponView(
         String couponType,
         long thresholdAmountCent,
         long discountAmountCent,
+        BigDecimal discountPercent,
+        Long maxDiscountCent,
         String targetScope,
         List<String> targetIds,
         CouponStatus status,

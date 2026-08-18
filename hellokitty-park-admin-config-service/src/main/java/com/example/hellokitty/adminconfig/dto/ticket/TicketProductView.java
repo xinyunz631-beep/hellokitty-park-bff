@@ -59,8 +59,75 @@ public record TicketProductView(
         String effectiveAt,
         String expiredAt,
         String operator,
-        String updatedAt
+        String updatedAt,
+        List<PackageItem> packageItems
 ) {
+    public TicketProductView(
+            String id,
+            String productCode,
+            int sortOrder,
+            String title,
+            String subtitle,
+            String productType,
+            String categorySection,
+            String classifyName,
+            String admissionMode,
+            String capacityMode,
+            String fulfillmentType,
+            boolean realNameRequired,
+            List<String> requiredFields,
+            String travelerSlotMode,
+            List<String> verificationMethods,
+            List<String> entryMethods,
+            String usageInstructionHtml,
+            Map<String, Object> cardRule,
+            List<ImageAsset> coverImages,
+            List<String> tags,
+            String badgeText,
+            long minPrice,
+            long maxPrice,
+            String stockMode,
+            String saleStartAt,
+            String saleEndAt,
+            String dailySaleStartTime,
+            String dailySaleEndTime,
+            String visitStartAt,
+            String visitEndAt,
+            List<String> blackoutDates,
+            String entryTimeText,
+            String entryAddress,
+            String servicePhone,
+            String notice,
+            String refundRule,
+            boolean offlineSaleEnabled,
+            String offlineIssueMode,
+            List<String> posTerminalScope,
+            List<String> gateDeviceScope,
+            List<String> verificationChannels,
+            boolean idCardVerificationRequired,
+            boolean memberCodeVerificationRequired,
+            boolean manualFallbackEnabled,
+            List<TicketAddon> addons,
+            List<AuditRecord> auditRecords,
+            List<SkuRule> skuRules,
+            String publishStatus,
+            List<String> channels,
+            String effectiveAt,
+            String expiredAt,
+            String operator,
+            String updatedAt
+    ) {
+        this(
+                id, productCode, sortOrder, title, subtitle, productType, categorySection, classifyName, admissionMode,
+                capacityMode, fulfillmentType, realNameRequired, requiredFields, travelerSlotMode, verificationMethods,
+                entryMethods, usageInstructionHtml, cardRule, coverImages, tags, badgeText, minPrice, maxPrice, stockMode,
+                saleStartAt, saleEndAt, dailySaleStartTime, dailySaleEndTime, visitStartAt, visitEndAt, blackoutDates,
+                entryTimeText, entryAddress, servicePhone, notice, refundRule, offlineSaleEnabled, offlineIssueMode,
+                posTerminalScope, gateDeviceScope, verificationChannels, idCardVerificationRequired,
+                memberCodeVerificationRequired, manualFallbackEnabled, addons, auditRecords, skuRules, publishStatus,
+                channels, effectiveAt, expiredAt, operator, updatedAt, List.of()
+        );
+    }
 
     public record ImageAsset(
             String id,
@@ -93,6 +160,28 @@ public record TicketProductView(
             Integer packagePersonCount,
             String packageComposition,
             String dayMode
+    ) {
+    }
+
+    public record PackageItem(
+            String itemNo,
+            String itemType,
+            String itemTypeText,
+            String itemName,
+            int quantity,
+            Long unitOriginalPriceCent,
+            Long unitSettlePriceCent,
+            String audienceText,
+            String location,
+            String description,
+            List<String> includes,
+            String bookingRule,
+            String usageRule,
+            String usageRuleNote,
+            String fulfillmentType,
+            String fulfillmentTypeText,
+            String refProductCode,
+            String couponTemplateId
     ) {
     }
 

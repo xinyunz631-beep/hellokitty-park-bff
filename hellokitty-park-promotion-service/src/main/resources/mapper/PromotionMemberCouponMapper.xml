@@ -13,6 +13,8 @@
         <result column="coupon_type" property="couponType"/>
         <result column="threshold_amount_cent" property="thresholdAmountCent"/>
         <result column="discount_amount_cent" property="discountAmountCent"/>
+        <result column="discount_percent" property="discountPercent"/>
+        <result column="max_discount_cent" property="maxDiscountCent"/>
         <result column="mutual_group_code" property="mutualGroupCode"/>
         <result column="target_scope" property="targetScope"/>
         <result column="target_ids_json" property="targetIdsJson"/>
@@ -134,6 +136,8 @@
             ct.coupon_type,
             ct.threshold_amount_cent,
             ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
             ct.mutual_group_code,
             ct.target_scope,
             COALESCE(ct.target_ids::text, '[]') AS target_ids_json,
@@ -503,6 +507,38 @@
           AND ct.status = 'ENABLED'
           AND ct.deleted = FALSE
           AND #{bizTime} BETWEEN ct.issue_start_at AND ct.issue_end_at
+        FOR UPDATE OF ct
+    </select>
+
+    <select id="selectTemplateForPackageGrant" resultMap="PromotionCouponTemplateRecordMap">
+        SELECT
+            ct.template_no,
+            ct.template_name,
+            ct.scene_type,
+            ct.coupon_type,
+            ct.threshold_amount_cent,
+            ct.discount_amount_cent,
+            ct.discount_percent,
+            ct.max_discount_cent,
+            ct.validity_type,
+            ct.valid_days_after_claim,
+            ct.target_scope,
+            ct.refund_return_policy,
+            ct.mutual_group_code,
+            ct.stack_mode = 'STACKABLE' AS stackable,
+            ct.holiday_available,
+            ct.issue_start_at,
+            ct.issue_end_at,
+            ct.valid_start_at,
+            ct.valid_end_at,
+            ct.total_stock,
+            ct.issued_stock,
+            ct.per_user_limit,
+            0 AS claimed_count
+        FROM promotion_coupon_template ct
+        WHERE ct.template_no = #{templateNo}
+          AND ct.status = 'ENABLED'
+          AND ct.deleted = FALSE
         FOR UPDATE OF ct
     </select>
 

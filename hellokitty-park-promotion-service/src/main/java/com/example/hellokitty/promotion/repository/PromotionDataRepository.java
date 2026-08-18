@@ -72,6 +72,11 @@ public interface PromotionDataRepository {
     PromotionCouponTemplateRecord lockClaimableTemplate(String userId, String templateNo, OffsetDateTime bizTime);
 
     /**
+     * 锁定套餐发放用券模板，不要求在领券活动窗口内。
+     */
+    PromotionCouponTemplateRecord lockTemplateForPackageGrant(String templateNo);
+
+    /**
      * 锁定兑换码对应券模板。
      */
     PromotionCouponTemplateRecord lockExchangeTemplate(String userId, String exchangeCode, OffsetDateTime bizTime);

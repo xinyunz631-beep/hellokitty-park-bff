@@ -99,7 +99,8 @@ public interface TicketAdminMapper {
             @Param("effectiveAt") OffsetDateTime effectiveAt,
             @Param("expiredAt") OffsetDateTime expiredAt,
             @Param("operator") String operator,
-            @Param("now") OffsetDateTime now
+            @Param("now") OffsetDateTime now,
+            @Param("packageItems") String packageItems
     );
 
     int updateProductStatus(
@@ -364,8 +365,76 @@ public interface TicketAdminMapper {
             OffsetDateTime effectiveAt,
             OffsetDateTime expiredAt,
             String operator,
-            OffsetDateTime updatedAt
+            OffsetDateTime updatedAt,
+            String packageItems
     ) {
+        public TicketProductRow(
+                String id,
+                String productCode,
+                int sortOrder,
+                String title,
+                String subtitle,
+                String productType,
+                String categorySection,
+                String classifyName,
+                String admissionMode,
+                String capacityMode,
+                String fulfillmentType,
+                boolean realNameRequired,
+                String requiredFields,
+                String travelerSlotMode,
+                String verificationMethods,
+                String entryMethods,
+                String usageInstructionHtml,
+                String cardRule,
+                String coverImages,
+                String tags,
+                String badgeText,
+                long minPrice,
+                long maxPrice,
+                String stockMode,
+                OffsetDateTime saleStartAt,
+                OffsetDateTime saleEndAt,
+                String dailySaleStartTime,
+                String dailySaleEndTime,
+                LocalDate visitStartAt,
+                LocalDate visitEndAt,
+                String blackoutDates,
+                String entryTimeText,
+                String entryAddress,
+                String servicePhone,
+                String notice,
+                String refundRule,
+                boolean offlineSaleEnabled,
+                String offlineIssueMode,
+                String posTerminalScope,
+                String gateDeviceScope,
+                String verificationChannels,
+                boolean idCardVerificationRequired,
+                boolean memberCodeVerificationRequired,
+                boolean manualFallbackEnabled,
+                String addons,
+                String auditRecords,
+                String skuRules,
+                String publishStatus,
+                String channels,
+                OffsetDateTime effectiveAt,
+                OffsetDateTime expiredAt,
+                String operator,
+                OffsetDateTime updatedAt
+        ) {
+            this(
+                    id, productCode, sortOrder, title, subtitle, productType, categorySection, classifyName,
+                    admissionMode, capacityMode, fulfillmentType, realNameRequired, requiredFields, travelerSlotMode,
+                    verificationMethods, entryMethods, usageInstructionHtml, cardRule, coverImages, tags, badgeText,
+                    minPrice, maxPrice, stockMode, saleStartAt, saleEndAt, dailySaleStartTime, dailySaleEndTime,
+                    visitStartAt, visitEndAt, blackoutDates, entryTimeText, entryAddress, servicePhone, notice,
+                    refundRule, offlineSaleEnabled, offlineIssueMode, posTerminalScope, gateDeviceScope,
+                    verificationChannels, idCardVerificationRequired, memberCodeVerificationRequired,
+                    manualFallbackEnabled, addons, auditRecords, skuRules, publishStatus, channels, effectiveAt,
+                    expiredAt, operator, updatedAt, "[]"
+            );
+        }
     }
 
     record TicketInventoryRow(

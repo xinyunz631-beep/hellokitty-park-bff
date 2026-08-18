@@ -58,6 +58,7 @@
             <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
             <arg column="operator" javaType="java.lang.String"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="package_items" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -234,7 +235,8 @@
         p.effective_at,
         p.expired_at,
         p.operator_name AS operator,
-        p.updated_at
+        p.updated_at,
+        COALESCE(p.package_items, '[]'::jsonb)::text AS package_items
     </sql>
 
     <sql id="TicketProductFilters">

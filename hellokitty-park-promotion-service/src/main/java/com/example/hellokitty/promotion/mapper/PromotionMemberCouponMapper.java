@@ -93,6 +93,8 @@ public interface PromotionMemberCouponMapper {
             @Param("bizTime") OffsetDateTime bizTime
     );
 
+    PromotionCouponTemplateRecord selectTemplateForPackageGrant(@Param("templateNo") String templateNo);
+
     /**
      * 增加模板已发券库存。
      */

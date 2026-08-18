@@ -131,6 +131,11 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
     }
 
     @Override
+    public PromotionCouponTemplateRecord lockTemplateForPackageGrant(String templateNo) {
+        return memberCouponMapper.selectTemplateForPackageGrant(templateNo);
+    }
+
+    @Override
     public void issueCoupon(
             String couponNo,
             PromotionCouponTemplateRecord template,
@@ -395,6 +400,8 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
                 defaultText(record.getCouponType()),
                 value(record.getThresholdAmountCent()),
                 value(record.getDiscountAmountCent()),
+                record.getDiscountPercent(),
+                record.getMaxDiscountCent(),
                 record.getMutualGroupCode(),
                 defaultText(record.getTargetScope()),
                 readTargetIds(record.getTargetIdsJson()),

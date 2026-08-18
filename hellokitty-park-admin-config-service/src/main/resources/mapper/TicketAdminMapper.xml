@@ -59,6 +59,7 @@
             <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
             <arg column="operator" javaType="java.lang.String"/>
             <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="package_items" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
@@ -231,7 +232,8 @@
         p.effective_at,
         p.expired_at,
         p.operator_name AS operator,
-        p.updated_at
+        p.updated_at,
+        COALESCE(p.package_items, '[]'::jsonb)::text AS package_items
     </sql>
 
     <sql id="TicketProductFilters">
@@ -379,7 +381,8 @@
             created_at,
             updated_at,
             deleted,
-            version
+            version,
+            package_items
         ) VALUES (
             #{productCode},
             (
@@ -441,7 +444,8 @@
             #{now},
             #{now},
             FALSE,
-            0
+            0,
+            CAST(#{packageItems} AS jsonb)
         )
         ON CONFLICT (product_code) DO UPDATE SET
             title = EXCLUDED.title,
@@ -496,7 +500,8 @@
             updated_by = EXCLUDED.updated_by,
             updated_at = EXCLUDED.updated_at,
             deleted = FALSE,
-            version = admin_ticket_product.version + 1
+            version = admin_ticket_product.version + 1,
+            package_items = EXCLUDED.package_items
     </insert>
 
     <update id="updateProductStatus">

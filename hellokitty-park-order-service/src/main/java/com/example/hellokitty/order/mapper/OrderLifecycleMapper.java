@@ -456,6 +456,37 @@ public interface OrderLifecycleMapper {
             @Param("nextRetryAt") OffsetDateTime nextRetryAt
     );
 
+    int updateOrderPackageLink(
+            @Param("orderNo") String orderNo,
+            @Param("parentOrderNo") String parentOrderNo,
+            @Param("orderType") String orderType
+    );
+
+    List<OrderRow> findChildOrders(@Param("parentOrderNo") String parentOrderNo);
+
+    int insertPackageFulfillment(
+            @Param("parentOrderNo") String parentOrderNo,
+            @Param("childOrderNo") String childOrderNo,
+            @Param("itemNo") String itemNo,
+            @Param("itemType") String itemType,
+            @Param("itemName") String itemName,
+            @Param("quantity") int quantity,
+            @Param("fulfillmentType") String fulfillmentType,
+            @Param("verifySource") String verifySource,
+            @Param("status") String status,
+            @Param("couponNo") String couponNo,
+            @Param("payload") String payload
+    );
+
+    List<PackageFulfillmentRow> findPackageFulfillments(@Param("parentOrderNo") String parentOrderNo);
+
+    int markPackageFulfillmentUsed(
+            @Param("parentOrderNo") String parentOrderNo,
+            @Param("itemNo") String itemNo,
+            @Param("usedQuantity") int usedQuantity,
+            @Param("status") String status
+    );
+
     record OrderRow(
             String orderNo,
             String userId,
@@ -484,8 +515,48 @@ public interface OrderLifecycleMapper {
             String contextPayload,
             OffsetDateTime paidAt,
             OffsetDateTime createdAt,
-            OffsetDateTime updatedAt
+            OffsetDateTime updatedAt,
+            String parentOrderNo,
+            String orderType
     ) {
+        public OrderRow(
+                String orderNo,
+                String userId,
+                String platform,
+                String appId,
+                String externalUserId,
+                String sceneType,
+                String orderStatus,
+                String paymentChannel,
+                String channel,
+                String memberLevel,
+                long originalAmountCent,
+                long freightAmountCent,
+                long discountAmountCent,
+                long freightDiscountCent,
+                long payableAmountCent,
+                String quoteSnapshotNo,
+                String promotionSnapshotNo,
+                String selectedCouponNos,
+                String payNo,
+                String fulfillmentStatus,
+                String refundStatus,
+                String contactName,
+                String contactPhone,
+                String remark,
+                String contextPayload,
+                OffsetDateTime paidAt,
+                OffsetDateTime createdAt,
+                OffsetDateTime updatedAt
+        ) {
+            this(
+                    orderNo, userId, platform, appId, externalUserId, sceneType, orderStatus, paymentChannel, channel,
+                    memberLevel, originalAmountCent, freightAmountCent, discountAmountCent, freightDiscountCent,
+                    payableAmountCent, quoteSnapshotNo, promotionSnapshotNo, selectedCouponNos, payNo, fulfillmentStatus,
+                    refundStatus, contactName, contactPhone, remark, contextPayload, paidAt, createdAt, updatedAt,
+                    null, null
+            );
+        }
     }
 
     record OrderItemRow(
@@ -605,6 +676,22 @@ public interface OrderLifecycleMapper {
             String trackingNumber,
             String payload,
             OffsetDateTime updatedAt
+    ) {
+    }
+
+    record PackageFulfillmentRow(
+            String parentOrderNo,
+            String childOrderNo,
+            String itemNo,
+            String itemType,
+            String itemName,
+            int quantity,
+            int usedQuantity,
+            String fulfillmentType,
+            String verifySource,
+            String status,
+            String couponNo,
+            String payload
     ) {
     }
 }

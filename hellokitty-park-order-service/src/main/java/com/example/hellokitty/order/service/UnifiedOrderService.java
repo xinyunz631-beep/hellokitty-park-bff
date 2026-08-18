@@ -194,6 +194,8 @@ public class UnifiedOrderService {
 
     private OrderRefundPublisher orderRefundPublisher;
 
+    private PackageOrderFulfillmentService packageOrderFulfillmentService;
+
     @Autowired
     public UnifiedOrderService(
             OrderCatalogMapper catalogMapper,
@@ -312,6 +314,11 @@ public class UnifiedOrderService {
     @Autowired(required = false)
     public void setOrderRefundPublisher(OrderRefundPublisher orderRefundPublisher) {
         this.orderRefundPublisher = orderRefundPublisher;
+    }
+
+    @Autowired(required = false)
+    public void setPackageOrderFulfillmentService(PackageOrderFulfillmentService packageOrderFulfillmentService) {
+        this.packageOrderFulfillmentService = packageOrderFulfillmentService;
     }
 
     public OrderConfirmResponse confirm(String userId, OrderUnifiedRequest request) {
@@ -746,6 +753,22 @@ public class UnifiedOrderService {
         OffsetDateTime updatedAt = latestUpdatedAt(row.updatedAt(), aftersale, logistics, review);
         long version = snapshotVersion(updatedAt);
         List<OrderStatusSnapshotView.TicketVoucherSummary> ticketSummaries = ticketVoucherSummaries(row);
+        OrderStatusSnapshotView.PackageSummary packageSummary = null;
+        String orderType = row.orderType();
+        String qrDisplayStatus = null;
+        if (packageOrderFulfillmentService != null) {
+            orderType = packageOrderFulfillmentService.orderType(row);
+            qrDisplayStatus = packageOrderFulfillmentService.qrDisplayStatus(row);
+            int itemCount = packageOrderFulfillmentService.packageItemCount(row);
+            int fulfilledCount = packageOrderFulfillmentService.packageFulfilledCount(row);
+            if (itemCount > 0) {
+                packageSummary = new OrderStatusSnapshotView.PackageSummary(
+                        fulfilledCount == itemCount,
+                        fulfilledCount,
+                        itemCount
+                );
+            }
+        }
         return new OrderStatusSnapshotView(
                 row.orderNo(),
                 row.sceneType(),
@@ -760,7 +783,10 @@ public class UnifiedOrderService {
                 version,
                 updatedAt,
                 "TICKET".equalsIgnoreCase(row.sceneType()) ? version : 0L,
-                ticketSummaries
+                ticketSummaries,
+                orderType,
+                qrDisplayStatus,
+                packageSummary
         );
     }
 
@@ -1225,6 +1251,9 @@ public class UnifiedOrderService {
     ) {
         if (isHotelPackageChildTicketOrder(row)) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "酒店套票门票请在酒店订单发起退款");
+        }
+        if (packageOrderFulfillmentService != null) {
+            packageOrderFulfillmentService.assertRefundable(row.orderNo());
         }
         if (!isRefundableOrderStatus(row.orderStatus(), operatorType)) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "当前订单状态不允许退款");
@@ -3255,7 +3284,7 @@ public class UnifiedOrderService {
         List<OrderSubmitItem> items = new ArrayList<>();
         List<PreparedInventoryLock> locks = new ArrayList<>();
         switch (sceneType) {
-            case "TICKET" -> prepareTicket(request, context, items, locks);
+            case "TICKET" -> prepareTicket(request, context, items, locks, validateTicketGoodsCodeBeforeQuote);
             case "MALL" -> prepareMall(request, channel, items, locks);
             case "HOTEL" -> prepareHotel(request, context, items, locks);
             default -> throw new BizException("ORDER_SCENE_NOT_SUPPORTED", "暂不支持的订单场景：" + sceneType);
@@ -3298,7 +3327,8 @@ public class UnifiedOrderService {
             OrderUnifiedRequest request,
             Map<String, String> context,
             List<OrderSubmitItem> items,
-            List<PreparedInventoryLock> locks
+            List<PreparedInventoryLock> locks,
+            boolean creating
     ) {
         for (OrderSelectionItem selection : request.items()) {
             int quantity = positiveQuantity(selection.quantity());
@@ -3318,6 +3348,9 @@ public class UnifiedOrderService {
             Map<String, String> attributes = attributesOf(row.attributes());
             attributes.putAll(selection.attributes() == null ? Map.of() : selection.attributes());
             attributes.put("visitDate", visitDate.toString());
+            if ("package".equalsIgnoreCase(attributes.get("productType")) && packageOrderFulfillmentService != null) {
+                packageOrderFulfillmentService.validatePurchase(request, visitDate, attributes, creating);
+            }
             OrderSubmitItem item = new OrderSubmitItem(
                     required(selection.lineNo(), "lineNo"),
                     row.itemId(),
@@ -3669,7 +3702,13 @@ public class UnifiedOrderService {
     private void fulfillAfterPaid(String orderNo, String sceneType) {
         try {
             switch (sceneType) {
-                case "TICKET" -> fulfillTicket(orderNo);
+                case "TICKET" -> {
+                    if (packageOrderFulfillmentService != null && packageOrderFulfillmentService.isPackageTicketOrder(orderNo)) {
+                        packageOrderFulfillmentService.fulfillAfterPaid(orderNo, this::fulfillTicket);
+                    } else {
+                        fulfillTicket(orderNo);
+                    }
+                }
                 case "HOTEL" -> fulfillHotel(orderNo);
                 case "MALL" -> fulfillMall(orderNo);
                 default -> lifecycleMapper.updateStatus(orderNo, List.of("PAID"), "FULFILLED", "SUCCESS", null, null);
@@ -8538,6 +8577,10 @@ public class UnifiedOrderService {
         }
         context = enrichAftersaleContext(row, context);
         context = enrichLogisticsContext(row, context, listView);
+        Map<String, Object> packageDetail = packageOrderFulfillmentService == null
+                ? null
+                : packageOrderFulfillmentService.packageDetail(row, listView);
+        String orderType = packageOrderFulfillmentService == null ? row.orderType() : packageOrderFulfillmentService.orderType(row);
         return new OrderView(
                 row.orderNo(),
                 row.userId(),
@@ -8565,7 +8608,13 @@ public class UnifiedOrderService {
                 row.paidAt(),
                 payExpireAt(row),
                 row.createdAt(),
-                row.updatedAt()
+                row.updatedAt(),
+                orderType,
+                row.parentOrderNo(),
+                packageOrderFulfillmentService == null ? null : packageOrderFulfillmentService.qrDisplayStatus(row),
+                packageDetail,
+                packageDetail == null ? null : (packageOrderFulfillmentService == null ? null : packageOrderFulfillmentService.packageItemCount(row)),
+                packageDetail == null ? null : (packageOrderFulfillmentService == null ? null : packageOrderFulfillmentService.packageFulfilledCount(row))
         );
     }
 
