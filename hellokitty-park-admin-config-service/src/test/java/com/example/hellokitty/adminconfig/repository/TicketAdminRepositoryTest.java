@@ -182,6 +182,51 @@ class TicketAdminRepositoryTest {
     }
 
     @Test
+    void upsertProductShouldAlignMascotSectionAndReplaceStaleFastPassClassifyName() {
+        TicketProductRow existingProduct = productRow(
+                "HKP_TICKET_TYPE_001",
+                "fastPass",
+                "fastPass",
+                "LOCAL_FAST_PASS_VOUCHER",
+                skuRulesJson("HKP_TICKET_TYPE_001", 6800L),
+                "offline"
+        );
+        TicketProductRow savedProduct = productRow(
+                "HKP_TICKET_TYPE_001",
+                "mascot",
+                "mascot",
+                "LOCAL_FAST_PASS_VOUCHER",
+                skuRulesJson("HKP_TICKET_TYPE_001", 6800L),
+                "offline"
+        );
+        int[] lookupCount = {0};
+        String[] persistedSection = {null};
+        String[] persistedClassifyName = {null};
+        TicketAdminMapper upsertMapper = mock(TicketAdminMapper.class, invocation -> {
+            if ("findProductRowByIdentity".equals(invocation.getMethod().getName())) {
+                return lookupCount[0]++ == 0 ? existingProduct : savedProduct;
+            }
+            if ("upsertProduct".equals(invocation.getMethod().getName())) {
+                persistedSection[0] = invocation.getArgument(4, String.class);
+                persistedClassifyName[0] = invocation.getArgument(5, String.class);
+                return 1;
+            }
+            return RETURNS_DEFAULTS.answer(invocation);
+        });
+        TicketAdminRepository upsertRepository = new TicketAdminRepository(upsertMapper, new ObjectMapper());
+
+        upsertRepository.upsertProduct(ticketProductRequest(
+                "mascot",
+                "fastPass",
+                null,
+                "LOCAL_FAST_PASS_VOUCHER"
+        ));
+
+        assertThat(persistedSection[0]).isEqualTo("mascot");
+        assertThat(persistedClassifyName[0]).isEqualTo("见面会");
+    }
+
+    @Test
     void upsertProductShouldRejectDoubleDayWithoutZhiyoubaoVoucherFulfillment() {
         assertThatThrownBy(() -> repository.upsertProduct(ticketProductRequest(
                 "doubleDay",
@@ -665,13 +710,27 @@ class TicketAdminRepositoryTest {
     }
 
     private TicketProductUpsertRequest ticketProductRequest(String productType, String fulfillmentType) {
+        return ticketProductRequest(
+                productType,
+                "mascot".equals(productType) ? "mascot" : "ticket",
+                "mascot".equals(productType) ? "见面会" : "标准门票",
+                fulfillmentType
+        );
+    }
+
+    private TicketProductUpsertRequest ticketProductRequest(
+            String productType,
+            String categorySection,
+            String classifyName,
+            String fulfillmentType
+    ) {
         return new TicketProductUpsertRequest(
                 "HKP_TICKET_TYPE_001",
                 "doubleDay".equals(productType) ? "双日票" : ("mascot".equals(productType) ? "见面会" : "当日票"),
                 "票务商品类型保存测试",
                 productType,
-                "mascot".equals(productType) ? "mascot" : "ticket",
-                "mascot".equals(productType) ? "见面会" : "标准门票",
+                categorySection,
+                classifyName,
                 "dateOnly",
                 "limited",
                 fulfillmentType,
@@ -725,6 +784,17 @@ class TicketAdminRepositoryTest {
             String fulfillmentType,
             String skuRules
     ) {
+        return productRow(productCode, productType, categorySection, fulfillmentType, skuRules, "published");
+    }
+
+    private TicketProductRow productRow(
+            String productCode,
+            String productType,
+            String categorySection,
+            String fulfillmentType,
+            String skuRules,
+            String publishStatus
+    ) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-21T02:40:00+08:00");
         return new TicketProductRow(
                 productCode,
@@ -777,7 +847,7 @@ class TicketAdminRepositoryTest {
                 "[]",
                 "[]",
                 skuRules,
-                "published",
+                publishStatus,
                 "[\"miniProgram\"]",
                 now.minusDays(1),
                 now.plusDays(30),
