@@ -110,6 +110,8 @@ public class TicketAdminRepository {
 
     private static final Set<String> TICKET_INSTANCE_VOIDABLE_STATUSES = Set.of("unused", "partiallyUsed");
 
+    private static final Set<String> SEEDED_CLASSIFY_NAMES = Set.of("套票", "年卡", "快速通", "见面会", "套餐", "标准门票");
+
     private static final int MAX_CALENDAR_BATCH_PRODUCTS = 20;
 
     private static final int MAX_CALENDAR_BATCH_RANGE_DAYS = 62;
@@ -275,13 +277,13 @@ public class TicketAdminRepository {
         String dailySaleEndTime = normalizeDailySaleTime(request.dailySaleEndTime(), DEFAULT_DAILY_SALE_END_TIME);
         validateDailySaleWindow(dailySaleStartTime, dailySaleEndTime);
         String productType = normalizeProductType(request.productType());
-        String categorySection = defaultText(
-                request.categorySection(),
-                "package".equals(productType) ? "package" : "ticket"
+        String categorySection = alignCategorySection(
+                productType,
+                defaultText(
+                        request.categorySection(),
+                        "package".equals(productType) ? "package" : "ticket"
+                )
         );
-        if ("package".equals(productType)) {
-            categorySection = "package";
-        }
         String fulfillmentType = normalizeFulfillmentType(request.fulfillmentType(), productType, categorySection);
         validateProductFulfillment(productType, fulfillmentType);
         boolean realNameRequired = request.realNameRequired() == null
@@ -2522,16 +2524,37 @@ public class TicketAdminRepository {
 
 
     /**
-     * 管理端旧版表单尚未提交 classifyName 时：更新保留原值，新建按分区种子；
-     * 发布前仍由 publish 校验强制非空。
+     * 见面会、快速通、套餐保存时强制分区与商品类型一致，避免旧表单残留 fastPass 把见面会仍分到快速通。
      */
+    private String alignCategorySection(String productType, String categorySection) {
+        if ("package".equals(productType)) {
+            return "package";
+        }
+        if ("mascot".equals(productType)) {
+            return "mascot";
+        }
+        if ("fastPass".equals(productType)) {
+            return "fastPass";
+        }
+        return categorySection;
+    }
+
     private String resolveClassifyName(String requested, String existingClassifyName, String productType, String categorySection) {
+        String seeded = seedClassifyName(productType, categorySection);
         if (StringUtils.hasText(requested)) {
             return requested.trim();
         }
         if (StringUtils.hasText(existingClassifyName)) {
-            return existingClassifyName.trim();
+            String current = existingClassifyName.trim();
+            if (SEEDED_CLASSIFY_NAMES.contains(current) && !current.equals(seeded)) {
+                return seeded;
+            }
+            return current;
         }
+        return seeded;
+    }
+
+    private String seedClassifyName(String productType, String categorySection) {
         String section = categorySection == null ? "" : categorySection.trim();
         String type = productType == null ? "" : productType.trim();
         if ("combo".equalsIgnoreCase(type) || "combo".equalsIgnoreCase(section)) {
@@ -2542,11 +2565,11 @@ public class TicketAdminRepository {
                 || "annualCard".equalsIgnoreCase(section)) {
             return "年卡";
         }
-        if ("fastPass".equalsIgnoreCase(type) || "fastPass".equalsIgnoreCase(section)) {
-            return "快速通";
-        }
         if ("mascot".equalsIgnoreCase(type) || "mascot".equalsIgnoreCase(section)) {
             return "见面会";
+        }
+        if ("fastPass".equalsIgnoreCase(type) || "fastPass".equalsIgnoreCase(section)) {
+            return "快速通";
         }
         if ("package".equalsIgnoreCase(type) || "package".equalsIgnoreCase(section)) {
             return "套餐";

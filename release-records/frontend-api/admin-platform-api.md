@@ -461,8 +461,8 @@
 | --- | --- | --- | --- | --- | --- |
 | 票务商品 | GET | `/api/admin-config/ticket/products` | query `keyword?`, `publishStatus?`, `productType?`, `categorySection?`, `channel?`, `page/current=1`, `size/pageSize=20` | `PageResult<TicketProductView>` | 分页查询门票、当日票、双日票、年卡、套票、跨业态套餐、渠道票、快速通、明星见面会；`productType=sameDay` 可筛当日票，`productType=doubleDay` 可筛双日票，`productType=package` 可筛套餐，`categorySection=fastPass/mascot/package` 可直接筛快速通、明星见面会或套餐分区 |
 | 票务商品 | GET | `/api/admin-config/ticket/products/{id}` | path `id=productCode/dbId` | `TicketProductView` | 查询票务商品详情，返回票种实名、核验、每日售卖时间、入园时间、加购和审计记录 |
-| 票务商品 | POST | `/api/admin-config/ticket/products` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` | 新增票务商品；未传 `productCode` 时后端生成 |
-| 票务商品 | PUT | `/api/admin-config/ticket/products/{id}` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` / 业务错误 | 编辑票务商品；未传 `productCode` 时沿用 path 对应商品编码；已发布商品返回 `TICKET_PRODUCT_PUBLISHED_LOCKED` |
+| 票务商品 | POST | `/api/admin-config/ticket/products` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` | 新增票务商品；未传 `productCode` 时后端生成；`productType=mascot` 时强制 `categorySection=mascot`，分类名若仍是「快速通」等种子值会改成「见面会」 |
+| 票务商品 | PUT | `/api/admin-config/ticket/products/{id}` | `TicketProductUpsertRequest`，`productCode` 可省略 | `TicketProductView` / 业务错误 | 编辑票务商品；未传 `productCode` 时沿用 path 对应商品编码；已发布商品返回 `TICKET_PRODUCT_PUBLISHED_LOCKED`；选见面会时同样强制分区和分类名，避免残留快速通 |
 | 票务商品 | POST | `/api/admin-config/ticket/products/sort` | `{ "orderedIds": ["商品数据库ID", "..."] }` | `{ "updatedCount": 2, "orderedIds": ["..."] }` | 批量调整展示排序；`orderedIds` 必须覆盖全部未删除商品且不可重复；已发布商品允许排序，不触发正文写保护 |
 | 票务商品 | PATCH | `/api/admin-config/ticket/products/{id}/status` | `{ "publishStatus": "pendingReview", "operator": "admin" }` | `TicketProductView` | 提交审核、审核通过、下线或归档 |
 | 票务审核 | POST | `/api/admin-config/ticket/products/{id}/submit-review` | `{ "operator": "admin", "remark": "提交审核" }` | `TicketProductView` | 独立提交发布审核路径，推进 `pendingReview` 并追加 `auditRecords` |
