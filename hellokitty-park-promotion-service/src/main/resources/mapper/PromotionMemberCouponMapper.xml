@@ -677,7 +677,6 @@
             FALSE,
             0
         )
-        ON CONFLICT (coupon_instance_no) DO NOTHING
     </insert>
 
     <update id="increaseClaimActivityClaimedCount">
