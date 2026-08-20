@@ -848,8 +848,18 @@ public class UnifiedOrderService {
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
-        if (List.of("WAIT_USE", "FULFILLING", "FULFILLED", "USED", "COMPLETED").contains(row.orderStatus())) {
+        if (List.of("WAIT_USE", "FULFILLED", "USED", "COMPLETED").contains(row.orderStatus())) {
             log.info("order.payment.paid.idempotent orderNo={} status={}", row.orderNo(), row.orderStatus());
+            return;
+        }
+        if ("FULFILLING".equals(row.orderStatus()) && !"FAILED".equals(row.fulfillmentStatus())) {
+            log.info("order.payment.paid.idempotent orderNo={} status={} fulfillment={}",
+                    row.orderNo(), row.orderStatus(), row.fulfillmentStatus());
+            return;
+        }
+        if ("FULFILLING".equals(row.orderStatus()) && "FAILED".equals(row.fulfillmentStatus())) {
+            log.info("order.payment.paid.retryFailedFulfillment orderNo={}", row.orderNo());
+            scheduleFulfillAfterPaid(row.orderNo(), row.sceneType());
             return;
         }
         if (isRefundingOrRefunded(row)) {

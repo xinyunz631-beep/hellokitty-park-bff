@@ -127,7 +127,18 @@ public class PackageOrderFulfillmentService {
                 for (TicketProductView.PackageItem item : entry.getValue()) {
                     String couponNo = null;
                     if ("MEMBER_COUPON".equalsIgnoreCase(item.fulfillmentType())) {
-                        couponNo = issueCoupons(parent, childOrderNo, item);
+                        try {
+                            couponNo = issueCoupons(parent, childOrderNo, item);
+                        } catch (RuntimeException exception) {
+                            log.error(
+                                    "order.package.coupon.issue.failed parentOrderNo={} childOrderNo={} itemNo={} error={}",
+                                    orderNo,
+                                    childOrderNo,
+                                    item.itemNo(),
+                                    exception.getMessage(),
+                                    exception
+                            );
+                        }
                     }
                     lifecycleMapper.insertPackageFulfillment(
                             orderNo,
