@@ -157,7 +157,24 @@ public class PackageOrderFulfillmentService {
                 }
             }
         }
-        ticketFulfiller.accept(orderNo);
+        try {
+            ticketFulfiller.accept(orderNo);
+        } catch (RuntimeException exception) {
+            log.error(
+                    "order.package.ticket.issue.failed parentOrderNo={} error={}",
+                    orderNo,
+                    exception.getMessage(),
+                    exception
+            );
+        }
+        lifecycleMapper.updateStatus(
+                orderNo,
+                List.of("PAID", "FULFILLING", "WAIT_USE"),
+                "WAIT_USE",
+                "WAIT_USE",
+                null,
+                null
+        );
         log.info("order.package.fulfilled parentOrderNo={} itemTypes={}", orderNo, grouped.keySet());
     }
 
@@ -278,8 +295,20 @@ public class PackageOrderFulfillmentService {
         lifecycleMapper.updatePaid(childOrderNo, parent.payNo(), parent.paymentChannel(), OffsetDateTime.now());
         lifecycleMapper.updateStatus(childOrderNo, List.of("PAID"), "WAIT_USE", "WAIT_USE", null, null);
         lifecycleMapper.updateOrderPackageLink(childOrderNo, parent.orderNo(), itemType);
+        Map<String, String> parentAttributes = parentItemAttributes(parent.orderNo());
         int line = 1;
         for (TicketProductView.PackageItem item : items) {
+            Map<String, String> attributes = new LinkedHashMap<>();
+            attributes.put("itemNo", item.itemNo());
+            attributes.put("fulfillmentType", defaultText(item.fulfillmentType(), ""));
+            attributes.put("couponTemplateId", defaultText(item.couponTemplateId(), ""));
+            attributes.put("parentOrderNo", parent.orderNo());
+            if ("ZHIYOUBAO".equalsIgnoreCase(item.fulfillmentType())) {
+                attributes.put("visitDate", defaultText(parentAttributes.get("visitDate"), ""));
+                attributes.put("travelers", defaultText(parentAttributes.get("travelers"), ""));
+                attributes.put("zhiyoubaoGoodsCode", firstText(item.refProductCode(), parentAttributes.get("zhiyoubaoGoodsCode")));
+                attributes.put("productType", "package");
+            }
             lifecycleMapper.insertOrderItem(
                     childOrderNo,
                     "LINE-" + line++,
@@ -291,12 +320,7 @@ public class PackageOrderFulfillmentService {
                     Math.max(item.unitSettlePriceCent() == null ? 0L : item.unitSettlePriceCent(), 0L),
                     Math.max(item.quantity(), 1),
                     Math.max(item.unitSettlePriceCent() == null ? 0L : item.unitSettlePriceCent(), 0L) * Math.max(item.quantity(), 1),
-                    toJson(Map.of(
-                            "itemNo", item.itemNo(),
-                            "fulfillmentType", defaultText(item.fulfillmentType(), ""),
-                            "couponTemplateId", defaultText(item.couponTemplateId(), ""),
-                            "parentOrderNo", parent.orderNo()
-                    ))
+                    toJson(attributes)
             );
         }
     }
@@ -445,6 +469,14 @@ public class PackageOrderFulfillmentService {
 
     private String parentOrderNo(OrderRow row) {
         return row == null ? null : (StringUtils.hasText(row.parentOrderNo()) ? row.parentOrderNo() : row.orderNo());
+    }
+
+    private Map<String, String> parentItemAttributes(String parentOrderNo) {
+        List<OrderItemRow> items = lifecycleMapper.findOrderItems(parentOrderNo);
+        if (items == null || items.isEmpty()) {
+            return Map.of();
+        }
+        return readStringMap(items.get(0).attributes());
     }
 
     private List<Map<String, Object>> readTravelers(String json) {

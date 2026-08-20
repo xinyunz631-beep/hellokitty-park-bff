@@ -862,6 +862,12 @@ public class UnifiedOrderService {
             scheduleFulfillAfterPaid(row.orderNo(), row.sceneType());
             return;
         }
+        if ("PAID".equals(row.orderStatus())) {
+            log.info("order.payment.paid.alreadyPaid orderNo={} fulfillment={}",
+                    row.orderNo(), row.fulfillmentStatus());
+            scheduleFulfillAfterPaid(row.orderNo(), row.sceneType());
+            return;
+        }
         if (isRefundingOrRefunded(row)) {
             log.info(
                     "order.payment.paid.ignored.refund orderNo={} payNo={} status={} refundStatus={}",
@@ -5340,7 +5346,7 @@ public class UnifiedOrderService {
     }
 
     /**
-     * 仅套票（productType=combo）向智游宝传 credentials；
+     * 套票（productType=combo）和跨业态套餐（productType=package）向智游宝传 credentials；
      * 年卡/单日票/双日票/快速通等其它票型一律不传，避免非实名票被拒。
      */
     private List<ZhiyoubaoCredential> zhiyoubaoCredentials(
@@ -5350,6 +5356,10 @@ public class UnifiedOrderService {
     ) {
         Map<String, String> attributes = attributesOf(item.attributes());
         boolean comboPackage = "combo".equalsIgnoreCase(firstNonBlank(
+                attributes.get("productType"),
+                item.categoryId(),
+                ""
+        )) || "package".equalsIgnoreCase(firstNonBlank(
                 attributes.get("productType"),
                 item.categoryId(),
                 ""
@@ -6280,6 +6290,14 @@ public class UnifiedOrderService {
     }
 
     private void refundAfterTicketIssueFailure(OrderLifecycleMapper.OrderRow row, String issueError) {
+        if (isPackageFulfillmentOrder(row)) {
+            log.warn(
+                    "order.ticket.issue.failed.skipRefund package orderNo={} error={}",
+                    row.orderNo(),
+                    firstNonBlank(issueError, "智游宝出票失败")
+            );
+            return;
+        }
         Map<String, Object> thirdpartyPayload = jsonPayload(
                 "vendor", "ZHIYOUBAO",
                 "status", "ISSUE_FAILED",
@@ -9668,6 +9686,16 @@ public class UnifiedOrderService {
         }
         String lower = normalized.toLowerCase(Locale.ROOT);
         return "annualpass".equals(lower) || "annual_pass".equals(lower) || "annual-pass".equals(lower);
+    }
+
+    private boolean isPackageFulfillmentOrder(OrderLifecycleMapper.OrderRow row) {
+        if (row == null) {
+            return false;
+        }
+        if ("package".equalsIgnoreCase(row.orderType()) || StringUtils.hasText(row.parentOrderNo())) {
+            return true;
+        }
+        return packageOrderFulfillmentService != null && packageOrderFulfillmentService.isPackageTicketOrder(row.orderNo());
     }
 
     private boolean isRefundingOrRefunded(OrderLifecycleMapper.OrderRow row) {
