@@ -282,7 +282,19 @@
                 )
             )
         )
-        AND parent_order_no IS NULL
+    </sql>
+
+    <sql id="ScopedPackageListPredicate">
+        AND NOT (
+            parent_order_no IS NULL
+            AND COALESCE(order_type, '') = 'package'
+            AND EXISTS (
+                SELECT 1
+                  FROM park_order package_child
+                 WHERE package_child.parent_order_no = park_order.order_no
+                   AND package_child.deleted = FALSE
+            )
+        )
     </sql>
 
     <sql id="PendingMallReviewPredicate">
@@ -535,6 +547,7 @@
         SELECT COUNT(1)
           FROM park_order
          WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <include refid="ScopedPackageListPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
@@ -552,6 +565,7 @@
         SELECT COUNT(1)
           FROM park_order
          WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <include refid="ScopedPackageListPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
@@ -588,6 +602,7 @@
                        END AS tab_key
                   FROM park_order
                  WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+                   <include refid="ScopedPackageListPredicate"/>
                    <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
                      AND scene_type = #{sceneType}
                    </if>
@@ -707,6 +722,7 @@
         SELECT order_no
           FROM park_order
          WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <include refid="ScopedPackageListPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
@@ -727,6 +743,7 @@
         SELECT order_no
           FROM park_order
          WHERE <include refid="ScopedOrderVisibilityPredicate"/>
+           <include refid="ScopedPackageListPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
