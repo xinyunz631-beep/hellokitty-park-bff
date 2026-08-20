@@ -4,7 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-08-20 | [小程序订单套餐子项与控制台对齐](changes/2026-08-20-bff-package-items-align-admin.md) | 小程序、hkp-mp | 字段补齐/行为对齐/无新增路径 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}` | 与控制台同一概念：顶层 `packageItems[]` 即伪子单；`items[]` 仍一行主套餐。明细读子订单号/状态/券码/`trackText`。本轮不改 hkp-mp | 待发布 `order,bff`；只发 UAT |
+| 2026-08-20 | [小程序订单套餐子项与控制台对齐](changes/2026-08-20-bff-package-items-align-admin.md) | 小程序、hkp-mp | 字段补齐/行为对齐/无新增路径 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}` | 与控制台同一概念：顶层 `packageItems[]` 即伪子单；`items[]` 仍一行主套餐。明细读子订单号/状态/券码/`trackText`。本轮不改 hkp-mp | UAT 已发 `order,bff`（Jenkins #55 / `8a2ac022`）；未发生产 |
 | 2026-08-20 | [管理端订单详情展示套餐伪子单明细和跟踪](changes/2026-08-20-admin-package-pseudo-suborder-detail.md) | 后端管理平台、hkp-admin | 字段补齐/行为纠正/无新增路径 | `GET /api/admin-config/orders/{id}`、`GET /api/admin-config/orders/{id}/timeline` | 商品表仍只一行主套餐；下面读 `packageItems[]` 展示 7 伪子项、二维码/券号和状态；操作记录与时间线补发券/出票跟踪。不要把伪子项塞进 `items[]`。本轮不改 hkp-mp | 待发布 `admin-config`、`hkp-admin`；只发 UAT |
 | 2026-08-20 | [套餐改为伪子单：明细带二维码、状态和商品详情](changes/2026-08-20-package-pseudo-suborders.md) | 小程序、hkp-mp | 行为纠正/新增路径/字段补齐 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}` | 不再拆真实子单；列表只出套餐主单；订单明细 `packageDetail.items[]` 带伪子单二维码和状态；点商品查伪子单/券/票详情。本轮不改 hkp-mp | UAT 已发 `order,bff`（Jenkins #53 / `b4a858ca`）；未发生产 |
 | 2026-08-20 | ~~[套餐拆单后小程序订单列表返回子单](changes/2026-08-20-package-child-orders-in-list.md)~~ | 小程序、hkp-mp | 已作废，被伪子单方案覆盖 | `GET /api/bff/orders**` | 不再按真实子单出列表 | 已作废 |
