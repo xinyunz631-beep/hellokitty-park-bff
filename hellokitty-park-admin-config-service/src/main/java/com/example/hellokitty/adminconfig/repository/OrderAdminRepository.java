@@ -17,6 +17,8 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderListSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.PackageFulfillmentRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketFulfillmentHint;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.CouponSnapshotRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.HotelStayRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.PaymentEventRow;
@@ -890,6 +892,7 @@ public class OrderAdminRepository {
                 .filter(this::includeTimelineStatusEvent)
                 .map(this::toTimelineEvent)
                 .forEach(events::add);
+        appendPackageItemTimelineEvents(order, events);
         events.sort(Comparator.comparing(item -> String.valueOf(item.get("occurredAt")), Comparator.reverseOrder()));
 
         LinkedHashMap<String, Object> view = new LinkedHashMap<>();
@@ -1834,6 +1837,8 @@ public class OrderAdminRepository {
             view.put("eventStatusDisplay", AdminDisplayLabels.reviewStatus(normalizedEventStatus));
         } else if ("fulfillment".equalsIgnoreCase(normalizedEventType) && fulfillmentRow) {
             view.put("eventStatusDisplay", AdminDisplayLabels.fulfillmentStatus(normalizedEventStatus));
+        } else if ("packageItem".equalsIgnoreCase(normalizedEventType)) {
+            view.put("eventStatusDisplay", AdminDisplayLabels.packageItemStatus(normalizedEventStatus));
         } else {
             view.put("eventStatusDisplay", AdminDisplayLabels.operationStatus(normalizedEventStatus));
         }
@@ -2132,13 +2137,27 @@ public class OrderAdminRepository {
         view.put("amount", amount);
         view.put("paymentSnapshot", paymentSnapshot);
         view.put("items", items);
+        List<PackageFulfillmentRow> packageRows = packageFulfillmentRows(row.orderNo());
+        TicketFulfillmentHint ticketHint = packageRows.isEmpty()
+                ? null
+                : orderAdminMapper.findTicketFulfillmentHint(row.orderNo());
+        List<Map<String, Object>> packageItems = packageRows.stream()
+                .map(item -> toPackageItem(row, item, ticketHint))
+                .toList();
+        if (!packageItems.isEmpty()) {
+            LinkedHashMap<String, Object> packageDetail = new LinkedHashMap<>();
+            packageDetail.put("pseudoSubOrder", true);
+            packageDetail.put("items", packageItems);
+            view.put("packageItems", packageItems);
+            view.put("packageDetail", packageDetail);
+        }
         view.put("payExpireAt", row.createdAt() == null ? null : formatTime(row.createdAt().plusMinutes(30)));
         view.put("paidAt", formatTime(row.paidAt()));
         view.put("createdAt", formatTime(row.createdAt()));
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.put("operator", operatorByBusiness(row.businessType()));
         view.put("riskFlags", riskFlags(row, activeRisk));
-        view.put("operationLogs", operationLogs(row));
+        view.put("operationLogs", operationLogs(row, packageRows, ticketHint));
         AdminDisplayLabels.addDisplayFields(view, "businessType", "sceneType", "orderStatus", "paymentStatus", "fulfillmentStatus", "channel");
         AdminDisplayLabels.addDisplayFields(paymentSnapshot, "refundStatus");
         applyLegacyTicketFulfillmentDisplay(view, row);
@@ -3119,11 +3138,25 @@ public class OrderAdminRepository {
         return item;
     }
 
-    private List<Map<String, Object>> operationLogs(OrderRow row) {
+    private List<Map<String, Object>> operationLogs(
+            OrderRow row,
+            List<PackageFulfillmentRow> packageRows,
+            TicketFulfillmentHint ticketHint
+    ) {
         List<Map<String, Object>> logs = new ArrayList<>();
         logs.add(operationLog("order_created_" + row.id(), "订单创建", orderOperator(row.contactName(), row.userId()), row.createdAt(), "小程序提交订单"));
         if (row.paidAt() != null) {
             logs.add(operationLog("order_paid_" + row.id(), "支付成功", "支付系统", row.paidAt(), paymentChannelName(row.paymentChannel()) + "回调确认"));
+        }
+        for (PackageFulfillmentRow packageRow : packageRows) {
+            String status = resolvePackageItemStatus(packageRow, ticketHint);
+            logs.add(operationLog(
+                    "package_item_" + firstText(packageRow.itemNo(), packageRow.childOrderNo()) + "_" + row.id(),
+                    packageItemAction(status, packageRow.fulfillmentType()),
+                    "订单系统",
+                    firstNonNullTime(packageRow.updatedAt(), packageRow.createdAt(), row.paidAt(), row.updatedAt()),
+                    packageItemRemark(packageRow, status, ticketHint)
+            ));
         }
         if (row.canceledAt() != null) {
             logs.add(operationLog("order_cancel_" + row.id(), "订单取消", "系统", row.canceledAt(), "订单已取消或关闭"));
@@ -3132,6 +3165,210 @@ public class OrderAdminRepository {
             logs.add(operationLog("order_update_" + row.id(), "订单更新", operatorByBusiness(row.businessType()), row.updatedAt(), firstText(row.remark(), "订单状态同步")));
         }
         return logs;
+    }
+
+    private List<PackageFulfillmentRow> packageFulfillmentRows(String orderNo) {
+        List<PackageFulfillmentRow> rows = orderAdminMapper.findPackageFulfillments(orderNo);
+        return rows == null ? List.of() : rows;
+    }
+
+    private void appendPackageItemTimelineEvents(OrderRow order, List<Map<String, Object>> events) {
+        List<PackageFulfillmentRow> packageRows = packageFulfillmentRows(order.orderNo());
+        if (packageRows.isEmpty()) {
+            return;
+        }
+        TicketFulfillmentHint ticketHint = orderAdminMapper.findTicketFulfillmentHint(order.orderNo());
+        for (PackageFulfillmentRow packageRow : packageRows) {
+            String status = resolvePackageItemStatus(packageRow, ticketHint);
+            events.add(timelineEvent(
+                    "package_item_" + firstText(packageRow.itemNo(), packageRow.childOrderNo()) + "_" + order.id(),
+                    "packageItem",
+                    packageItemAction(status, packageRow.fulfillmentType()),
+                    status,
+                    firstNonNullTime(packageRow.updatedAt(), packageRow.createdAt(), order.paidAt(), order.updatedAt()),
+                    "system",
+                    "订单系统",
+                    firstText(packageRow.childOrderNo(), order.orderNo() + "#" + packageRow.itemNo()),
+                    null,
+                    packageItemRemark(packageRow, status, ticketHint)
+            ));
+        }
+    }
+
+    private Map<String, Object> toPackageItem(
+            OrderRow order,
+            PackageFulfillmentRow row,
+            TicketFulfillmentHint ticketHint
+    ) {
+        Map<String, Object> stored = payload(row.payload());
+        String itemType = firstText(row.itemType(), "");
+        String fulfillmentType = firstText(row.fulfillmentType(), "MEMBER_COUPON");
+        String couponNo = firstText(row.couponNo(), text(stored.get("couponNo")));
+        String status = resolvePackageItemStatus(row, ticketHint);
+        String subOrderNo = firstText(row.childOrderNo(), order.orderNo() + "#" + firstText(row.itemNo(), "ITEM"));
+        LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+        item.put("subOrderNo", subOrderNo);
+        item.put("pseudoSubOrder", true);
+        item.put("itemNo", row.itemNo());
+        item.put("itemType", itemType);
+        item.put("itemTypeText", packageItemTypeText(itemType));
+        item.put("itemName", firstText(row.itemName(), row.itemNo()));
+        item.put("quantity", row.quantity());
+        item.put("usedQuantity", row.usedQuantity());
+        item.put("fulfillmentType", fulfillmentType);
+        item.put("fulfillmentTypeText", packageFulfillmentTypeText(fulfillmentType));
+        item.put("verifySource", row.verifySource());
+        item.put("status", status);
+        item.put("statusText", packageItemStatusText(status, itemType, row.usedQuantity(), row.quantity(), ticketHint));
+        item.put("couponNo", couponNo);
+        item.put("productCode", firstText(text(stored.get("productCode")), text(stored.get("refProductCode"))));
+        Map<String, Object> qr = packageItemQr(stored, couponNo, fulfillmentType, ticketHint);
+        item.put("qr", qr);
+        item.put("qrCodePayload", qr.get("qrCodePayload"));
+        item.put("codeImage", qr.get("codeImage"));
+        item.put("qrImage", qr.get("qrImage"));
+        item.put("qrDisplayStatus", "USED".equals(status) || "FAILED".equals(status) ? "GRAY" : "ACTIVE");
+        item.put("trackText", packageItemRemark(row, status, ticketHint));
+        return item;
+    }
+
+    private Map<String, Object> packageItemQr(
+            Map<String, Object> stored,
+            String couponNo,
+            String fulfillmentType,
+            TicketFulfillmentHint ticketHint
+    ) {
+        LinkedHashMap<String, Object> qr = new LinkedHashMap<>();
+        boolean usesParentTicket = "ZHIYOUBAO".equalsIgnoreCase(fulfillmentType) || "APK".equalsIgnoreCase(fulfillmentType);
+        if (usesParentTicket && ticketHint != null) {
+            Map<String, Object> fields = payload(ticketHint.voucherPayload());
+            String codeImage = firstText(text(fields.get("codeImage")), text(fields.get("qrImage")), text(fields.get("img")));
+            String payload = firstText(text(fields.get("qrCodePayload")), text(stored.get("qrCodePayload")));
+            qr.put("source", "PARENT_TICKET");
+            qr.put("qrCodePayload", payload);
+            qr.put("codeImage", codeImage);
+            qr.put("qrImage", firstText(text(fields.get("qrImage")), codeImage));
+            qr.put("ticketStatus", ticketHint.fulfillmentStatus());
+            return qr;
+        }
+        qr.put("source", firstText(text(stored.get("qrSource")), StringUtils.hasText(couponNo) ? "COUPON" : null));
+        qr.put("qrCodePayload", firstText(text(stored.get("qrCodePayload")), couponNo));
+        qr.put("codeImage", stored.get("codeImage"));
+        qr.put("qrImage", stored.get("qrImage"));
+        return qr;
+    }
+
+    private String resolvePackageItemStatus(PackageFulfillmentRow row, TicketFulfillmentHint ticketHint) {
+        if (row.usedQuantity() >= row.quantity() && row.quantity() > 0) {
+            return "USED";
+        }
+        if (row.usedQuantity() > 0) {
+            return "PARTIAL";
+        }
+        String stored = firstText(row.status(), "UNUSED").toUpperCase(Locale.ROOT);
+        if (usesParentTicket(row) && ticketFailed(ticketHint)) {
+            return "FAILED";
+        }
+        return stored;
+    }
+
+    private boolean usesParentTicket(PackageFulfillmentRow row) {
+        return "ZHIYOUBAO".equalsIgnoreCase(firstText(row.fulfillmentType(), ""))
+                || "APK".equalsIgnoreCase(firstText(row.fulfillmentType(), ""))
+                || "TICKET".equalsIgnoreCase(firstText(row.itemType(), ""));
+    }
+
+    private boolean ticketFailed(TicketFulfillmentHint ticketHint) {
+        if (ticketHint == null || !StringUtils.hasText(ticketHint.fulfillmentStatus())) {
+            return false;
+        }
+        String status = ticketHint.fulfillmentStatus().trim().toUpperCase(Locale.ROOT).replace("-", "_");
+        return status.contains("FAIL") || "EXCEPTION".equals(status);
+    }
+
+    private String packageItemAction(String status, String fulfillmentType) {
+        if ("FAILED".equalsIgnoreCase(status)) {
+            return "套餐出票失败";
+        }
+        if ("USED".equalsIgnoreCase(status)) {
+            return "套餐子项已核销";
+        }
+        if ("PARTIAL".equalsIgnoreCase(status)) {
+            return "套餐子项部分核销";
+        }
+        if ("MEMBER_COUPON".equalsIgnoreCase(firstText(fulfillmentType, ""))) {
+            return "套餐发券";
+        }
+        if ("ZHIYOUBAO".equalsIgnoreCase(firstText(fulfillmentType, ""))) {
+            return "套餐出票";
+        }
+        return "套餐子项履约";
+    }
+
+    private String packageItemRemark(PackageFulfillmentRow row, String status, TicketFulfillmentHint ticketHint) {
+        String name = firstText(row.itemName(), row.itemNo());
+        String couponNo = firstText(row.couponNo(), text(payload(row.payload()).get("couponNo")));
+        if ("FAILED".equalsIgnoreCase(status)) {
+            return name + "：" + firstText(ticketHint == null ? null : ticketHint.errorMessage(), "出票失败");
+        }
+        if ("MEMBER_COUPON".equalsIgnoreCase(firstText(row.fulfillmentType(), ""))) {
+            return StringUtils.hasText(couponNo) ? name + "，券号 " + couponNo : name + "，待发券";
+        }
+        if ("APK".equalsIgnoreCase(firstText(row.fulfillmentType(), ""))) {
+            return name + "，扫主码核销";
+        }
+        if ("ZHIYOUBAO".equalsIgnoreCase(firstText(row.fulfillmentType(), ""))) {
+            return name + "，智游宝出主码";
+        }
+        return name;
+    }
+
+    private String packageItemStatusText(
+            String status,
+            String itemType,
+            int usedQuantity,
+            int quantity,
+            TicketFulfillmentHint ticketHint
+    ) {
+        return switch (firstText(status, "UNUSED").toUpperCase(Locale.ROOT)) {
+            case "USED" -> "已使用";
+            case "PARTIAL" -> "已用 " + usedQuantity + "/" + quantity;
+            case "FAILED" -> firstText(ticketHint == null ? null : ticketHint.errorMessage(), "出票失败");
+            default -> "TICKET".equalsIgnoreCase(itemType) ? "未入园" : "未使用";
+        };
+    }
+
+    private String packageItemTypeText(String itemType) {
+        return switch (firstText(itemType, "").toUpperCase(Locale.ROOT)) {
+            case "DINING" -> "餐饮";
+            case "TICKET" -> "门票";
+            case "PHOTO" -> "旅拍";
+            case "FAST_PASS" -> "速享卡";
+            case "MASCOT" -> "见面会";
+            case "THEATER" -> "剧场";
+            case "MALL_COUPON" -> "商品券";
+            default -> itemType;
+        };
+    }
+
+    private String packageFulfillmentTypeText(String fulfillmentType) {
+        return switch (firstText(fulfillmentType, "").toUpperCase(Locale.ROOT)) {
+            case "ZHIYOUBAO" -> "智游宝出票";
+            case "APK" -> "扫主码核销";
+            default -> "会员券 POS 核销";
+        };
+    }
+
+    private OffsetDateTime firstNonNullTime(OffsetDateTime... values) {
+        if (values == null) {
+            return null;
+        }
+        for (OffsetDateTime value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
     }
 
     private Map<String, Object> operationLog(String id, String action, String operator, OffsetDateTime at, String remark) {

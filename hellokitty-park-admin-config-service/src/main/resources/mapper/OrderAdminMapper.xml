@@ -73,6 +73,33 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="PackageFulfillmentRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$PackageFulfillmentRow">
+        <constructor>
+            <arg column="child_order_no" javaType="java.lang.String"/>
+            <arg column="item_no" javaType="java.lang.String"/>
+            <arg column="item_type" javaType="java.lang.String"/>
+            <arg column="item_name" javaType="java.lang.String"/>
+            <arg column="quantity" javaType="_int"/>
+            <arg column="used_quantity" javaType="_int"/>
+            <arg column="fulfillment_type" javaType="java.lang.String"/>
+            <arg column="verify_source" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="payload" javaType="java.lang.String"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="TicketFulfillmentHintMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$TicketFulfillmentHint">
+        <constructor>
+            <arg column="fulfillment_status" javaType="java.lang.String"/>
+            <arg column="error_message" javaType="java.lang.String"/>
+            <arg column="voucher_payload" javaType="java.lang.String"/>
+            <arg column="updated_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="AftersaleRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$AftersaleRow">
         <constructor>
             <arg column="record_id" javaType="java.lang.String"/>
@@ -798,6 +825,37 @@
           FROM park_order_item
          WHERE order_no = #{orderNo}
          ORDER BY id ASC
+    </select>
+
+    <select id="findPackageFulfillments" resultMap="PackageFulfillmentRowMap">
+        SELECT child_order_no,
+               item_no,
+               item_type,
+               item_name,
+               quantity,
+               used_quantity,
+               fulfillment_type,
+               verify_source,
+               status,
+               coupon_no,
+               payload::text AS payload,
+               created_at,
+               updated_at
+          FROM park_package_fulfillment
+         WHERE parent_order_no = #{orderNo}
+         ORDER BY id ASC
+    </select>
+
+    <select id="findTicketFulfillmentHint" resultMap="TicketFulfillmentHintMap">
+        SELECT fulfillment_status,
+               error_message,
+               voucher_payload::text AS voucher_payload,
+               COALESCE(updated_at, created_at) AS updated_at
+          FROM park_order_fulfillment
+         WHERE order_no = #{orderNo}
+           AND scene_type = 'TICKET'
+         ORDER BY id DESC
+         LIMIT 1
     </select>
 
     <select id="findOrderAnnualCardIdCard" resultType="java.lang.String">
