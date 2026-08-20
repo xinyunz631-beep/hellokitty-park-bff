@@ -57,9 +57,11 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -196,6 +198,8 @@ public class UnifiedOrderService {
 
     private PackageOrderFulfillmentService packageOrderFulfillmentService;
 
+    private UnifiedOrderService self;
+
     @Autowired
     public UnifiedOrderService(
             OrderCatalogMapper catalogMapper,
@@ -319,6 +323,12 @@ public class UnifiedOrderService {
     @Autowired(required = false)
     public void setPackageOrderFulfillmentService(PackageOrderFulfillmentService packageOrderFulfillmentService) {
         this.packageOrderFulfillmentService = packageOrderFulfillmentService;
+    }
+
+    @Autowired
+    @Lazy
+    public void setSelf(UnifiedOrderService self) {
+        this.self = self;
     }
 
     public OrderConfirmResponse confirm(String userId, OrderUnifiedRequest request) {
@@ -892,7 +902,15 @@ public class UnifiedOrderService {
         if (paid > 0) {
             increaseMallProductSalesIfNeeded(row.orderNo(), row.sceneType());
         }
-        fulfillAfterPaid(row.orderNo(), row.sceneType());
+        scheduleFulfillAfterPaid(row.orderNo(), row.sceneType());
+    }
+
+    /**
+     * 支付确认事务提交后再履约，避免拆单/出票失败把已支付回滚成 PAYING。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void fulfillPaidOrder(String orderNo, String sceneType) {
+        fulfillAfterPaid(orderNo, sceneType);
     }
 
     @Transactional
@@ -3578,6 +3596,16 @@ public class UnifiedOrderService {
                     "payNo", payNo
             )), "PROMOTION_CONFIRM_FAILED");
         } catch (RuntimeException exception) {
+            if (isPromotionAlreadyConsumed(exception)) {
+                log.warn(
+                        "order.promotion.confirm.alreadyConsumed orderNo={} snapshotNo={} payNo={} error={}",
+                        orderNo,
+                        promotionSnapshotNo,
+                        payNo,
+                        exception.getMessage()
+                );
+                return;
+            }
             if (!tolerateFailure) {
                 throw exception;
             }
@@ -3590,6 +3618,20 @@ public class UnifiedOrderService {
                     exception
             );
         }
+    }
+
+    private boolean isPromotionAlreadyConsumed(Throwable exception) {
+        Throwable current = exception;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null
+                    && (message.contains("PROMOTION_SNAPSHOT_NOT_LOCKED")
+                    || message.contains("促销快照不存在或未锁定"))) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private void releasePromotionQuietly(String userId, String promotionSnapshotNo, String orderNo, String reason) {
@@ -3697,6 +3739,26 @@ public class UnifiedOrderService {
                     lock.quantity()
             );
         }
+    }
+
+    private void scheduleFulfillAfterPaid(String orderNo, String sceneType) {
+        Runnable fulfill = () -> {
+            if (self != null) {
+                self.fulfillPaidOrder(orderNo, sceneType);
+            } else {
+                fulfillAfterPaid(orderNo, sceneType);
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    fulfill.run();
+                }
+            });
+            return;
+        }
+        fulfill.run();
     }
 
     private void fulfillAfterPaid(String orderNo, String sceneType) {

@@ -3911,6 +3911,82 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void handlePaymentPaidShouldContinueWhenPromotionSnapshotAlreadyUsed() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, mock(OrderThirdPartyService.class));
+        OffsetDateTime paidAt = OffsetDateTime.of(2026, 8, 19, 17, 15, 10, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT20260819171440561S7222V",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "PAYING",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                1L,
+                0L,
+                0L,
+                0L,
+                1L,
+                "7260819162080538",
+                "7260819162080595",
+                "[]",
+                "PAY20260819171451dbdb2db824fd",
+                "NOT_STARTED",
+                "NONE",
+                "张三",
+                "13800000000",
+                "",
+                "{\"idCard\":\"310123199001015678\"}",
+                paidAt.minusMinutes(1),
+                paidAt.minusMinutes(1),
+                paidAt.minusMinutes(1)
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT20260819171440561S7222V")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(
+                "TKT20260819171440561S7222V",
+                "PAY20260819171451dbdb2db824fd",
+                "WECHAT",
+                paidAt
+        )).thenReturn(1);
+        when(lifecycleMapper.findOrderItems("TKT20260819171440561S7222V")).thenReturn(List.of());
+        when(promotionClient.confirm(any())).thenThrow(new RuntimeException(
+                "[400] during [POST] to [/api/promotion/confirm]: "
+                        + "{\"success\":false,\"code\":\"PROMOTION_SNAPSHOT_NOT_LOCKED\",\"message\":\"促销快照不存在或未锁定\"}"
+        ));
+
+        service.handlePaymentPaid(new OrderPaymentPaidMessage(
+                "PAY20260819171451dbdb2db824fd",
+                "TKT20260819171440561S7222V",
+                "WECHAT",
+                "CHANNEL-TRADE-1",
+                1L,
+                paidAt,
+                Map.of()
+        ));
+
+        verify(lifecycleMapper).updatePaid(
+                "TKT20260819171440561S7222V",
+                "PAY20260819171451dbdb2db824fd",
+                "WECHAT",
+                paidAt
+        );
+        verify(lifecycleMapper).insertStatusEvent(
+                eq("TKT20260819171440561S7222V"),
+                eq("PAYMENT_PAID"),
+                eq("PAYING"),
+                eq("PAID"),
+                eq("SYSTEM"),
+                eq("pay-service"),
+                any(String.class)
+        );
+    }
+
+    @Test
     void handlePaymentPaidShouldInsertTicketInstanceForZhiyoubaoTicket() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
