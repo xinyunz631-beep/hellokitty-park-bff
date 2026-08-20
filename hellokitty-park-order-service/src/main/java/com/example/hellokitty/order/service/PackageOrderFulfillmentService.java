@@ -265,7 +265,7 @@ public class PackageOrderFulfillmentService {
                 parent.remark()
         );
         lifecycleMapper.updatePaid(childOrderNo, parent.payNo(), parent.paymentChannel(), OffsetDateTime.now());
-        lifecycleMapper.updateStatus(childOrderNo, List.of("PAID"), "WAIT_USE", "SUCCESS", null, null);
+        lifecycleMapper.updateStatus(childOrderNo, List.of("PAID"), "WAIT_USE", "WAIT_USE", null, null);
         lifecycleMapper.updateOrderPackageLink(childOrderNo, parent.orderNo(), itemType);
         int line = 1;
         for (TicketProductView.PackageItem item : items) {
