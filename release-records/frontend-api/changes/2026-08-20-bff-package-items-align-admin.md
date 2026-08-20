@@ -27,8 +27,35 @@
 
 智游宝出票失败时，门票/APK 子项 `status=FAILED`，`trackText` 带失败原因，主码 `qrDisplayStatus=GRAY`。
 
+## 前端读取
+
+优先读这份变更记录，总表见 `mini-program-api.md` 的 `BffOrderView` / `BffOrderView.packageItems[]`。
+
+示例（详情单项，列表无码图）：
+
+```json
+{
+  "subOrderNo": "TKT20260820175400905S7222N#PKG_ITEM_DINING_1",
+  "pseudoSubOrder": true,
+  "itemNo": "PKG_ITEM_DINING_1",
+  "itemType": "DINING",
+  "itemTypeText": "餐饮",
+  "itemName": "餐饮家庭套餐",
+  "quantity": 1,
+  "usedQuantity": 0,
+  "fulfillmentType": "MEMBER_COUPON",
+  "status": "UNUSED",
+  "statusText": "未使用",
+  "trackText": "餐饮家庭套餐，券号 CPN-DINING-1",
+  "qrDisplayStatus": "ACTIVE",
+  "couponNo": "CPN-DINING-1",
+  "detailKind": "COUPON",
+  "detailPath": "/api/bff/orders/TKT20260820175400905S7222N/package-items/PKG_ITEM_DINING_1"
+}
+```
+
 ## 前端影响
 
 - 「我的订单」列表仍只渲染一张套餐主单，不要按 7 张真实子单拆。
 - 订单明细读顶层 `packageItems[]`（或 `packageDetail.items[]`）：展示子订单号、状态、二维码/券号；点击走 `detailPath`。
-- 本轮不改 `hkp-mp`。发布 UAT 后由前端解析。
+- 本轮不改 `hkp-mp`。UAT 已发，由前端按本文解析。
