@@ -5,6 +5,7 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
+import com.example.hellokitty.order.mapper.OrderLifecycleMapper.FulfillmentRow;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.OrderItemRow;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.OrderRow;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.PackageFulfillmentRow;
@@ -155,6 +156,8 @@ public class PackageOrderFulfillmentService {
             return null;
         }
         List<PackageFulfillmentRow> fulfillments = lifecycleMapper.findPackageFulfillments(parentOrderNo);
+        FulfillmentRow ticketFulfillment = firstTicketFulfillment(parentOrderNo);
+        Map<String, Object> parentQr = parentTicketQr(parentOrderNo);
         Map<String, PackageFulfillmentRow> fulfillmentByItemNo = new LinkedHashMap<>();
         if (fulfillments != null) {
             for (PackageFulfillmentRow fulfillment : fulfillments) {
@@ -168,7 +171,14 @@ public class PackageOrderFulfillmentService {
         int fulfilledCount = 0;
         if (!catalogItems.isEmpty()) {
             for (TicketProductView.PackageItem catalogItem : catalogItems) {
-                Map<String, Object> item = toPseudoSubOrder(parentOrderNo, catalogItem, fulfillmentByItemNo.get(catalogItem.itemNo()), listView);
+                Map<String, Object> item = toPseudoSubOrder(
+                        parentOrderNo,
+                        catalogItem,
+                        fulfillmentByItemNo.get(catalogItem.itemNo()),
+                        ticketFulfillment,
+                        parentQr,
+                        listView
+                );
                 if ("USED".equals(item.get("status"))) {
                     fulfilledCount++;
                 }
@@ -176,7 +186,14 @@ public class PackageOrderFulfillmentService {
             }
         } else if (fulfillments != null) {
             for (PackageFulfillmentRow fulfillment : fulfillments) {
-                Map<String, Object> item = toPseudoSubOrder(parentOrderNo, null, fulfillment, listView);
+                Map<String, Object> item = toPseudoSubOrder(
+                        parentOrderNo,
+                        null,
+                        fulfillment,
+                        ticketFulfillment,
+                        parentQr,
+                        listView
+                );
                 if ("USED".equals(item.get("status"))) {
                     fulfilledCount++;
                 }
@@ -185,6 +202,7 @@ public class PackageOrderFulfillmentService {
         }
         boolean allFulfilled = !items.isEmpty() && fulfilledCount == items.size();
         Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("pseudoSubOrder", true);
         detail.put("productCode", product == null ? null : product.productCode());
         detail.put("productTitle", product == null ? null : product.title());
         detail.put("advancePurchaseText", "需提前一天购买");
@@ -192,6 +210,7 @@ public class PackageOrderFulfillmentService {
         detail.put("allFulfilled", allFulfilled);
         detail.put("qrDisplayStatus", allFulfilled ? "GRAY" : "ACTIVE");
         detail.put("items", items);
+        detail.put("packageItems", items);
         return detail;
     }
 
@@ -233,7 +252,9 @@ public class PackageOrderFulfillmentService {
         if (rows == null) {
             return 0;
         }
-        return (int) rows.stream().filter(item -> "USED".equals(resolveStatus(item))).count();
+        return (int) rows.stream()
+                .filter(item -> "USED".equals(resolveStatus(item, item.fulfillmentType(), item.itemType(), null)))
+                .count();
     }
 
     public String orderType(OrderRow row) {
@@ -308,6 +329,8 @@ public class PackageOrderFulfillmentService {
             String parentOrderNo,
             TicketProductView.PackageItem catalog,
             PackageFulfillmentRow fulfillment,
+            FulfillmentRow ticketFulfillment,
+            Map<String, Object> parentQr,
             boolean listView
     ) {
         Map<String, Object> stored = fulfillment == null ? Map.of() : readObjectMap(fulfillment.payload());
@@ -316,7 +339,7 @@ public class PackageOrderFulfillmentService {
         String fulfillmentType = catalog != null
                 ? defaultText(catalog.fulfillmentType(), "MEMBER_COUPON")
                 : defaultText(fulfillment.fulfillmentType(), "MEMBER_COUPON");
-        String status = fulfillment == null ? "UNUSED" : resolveStatus(fulfillment);
+        String status = fulfillment == null ? "UNUSED" : resolveStatus(fulfillment, fulfillmentType, itemType, ticketFulfillment);
         int quantity = catalog != null ? Math.max(catalog.quantity(), 1) : fulfillment.quantity();
         int usedQuantity = fulfillment == null ? 0 : fulfillment.usedQuantity();
         String couponNo = fulfillment == null ? null : fulfillment.couponNo();
@@ -352,8 +375,9 @@ public class PackageOrderFulfillmentService {
         item.put("verifySource", fulfillment == null ? verifySource(catalog) : fulfillment.verifySource());
         item.put("verifySourceText", verifySourceText(itemType));
         item.put("status", status);
-        item.put("statusText", statusText(status, itemType, usedQuantity, quantity));
-        item.put("qrDisplayStatus", "USED".equals(status) ? "GRAY" : "ACTIVE");
+        item.put("statusText", statusText(status, itemType, usedQuantity, quantity, ticketFulfillment));
+        item.put("qrDisplayStatus", "USED".equals(status) || "FAILED".equals(status) ? "GRAY" : "ACTIVE");
+        item.put("trackText", packageItemTrackText(item, status, fulfillmentType, couponNo, ticketFulfillment));
         item.put("productCode", firstText(
                 catalog == null ? null : catalog.refProductCode(),
                 stringValue(stored.get("productCode")),
@@ -370,6 +394,10 @@ public class PackageOrderFulfillmentService {
             item.put("productDetailPath", "/api/bff/tickets/products/" + item.get("productCode"));
         }
         Map<String, Object> qr = qrView(stored, couponNo, listView);
+        if (usesParentTicket(fulfillmentType, itemType) && parentQr != null && !parentQr.isEmpty()) {
+            qr.putAll(parentQr);
+            qr.put("source", "PARENT_TICKET");
+        }
         qr.put("displayStatus", item.get("qrDisplayStatus"));
         item.put("qr", qr);
         item.put("qrCodePayload", qr.get("qrCodePayload"));
@@ -621,22 +649,93 @@ public class PackageOrderFulfillmentService {
         return "SERVICE";
     }
 
-    private String resolveStatus(PackageFulfillmentRow row) {
+    private String resolveStatus(
+            PackageFulfillmentRow row,
+            String fulfillmentType,
+            String itemType,
+            FulfillmentRow ticketFulfillment
+    ) {
         if (row.usedQuantity() >= row.quantity() && row.quantity() > 0) {
             return "USED";
         }
         if (row.usedQuantity() > 0) {
             return "PARTIAL";
         }
+        if (usesParentTicket(fulfillmentType, itemType) && ticketFailed(ticketFulfillment)) {
+            return "FAILED";
+        }
         return defaultText(row.status(), "UNUSED");
     }
 
-    private String statusText(String status, String itemType, int usedQuantity, int quantity) {
-        return switch (status) {
+    private String statusText(
+            String status,
+            String itemType,
+            int usedQuantity,
+            int quantity,
+            FulfillmentRow ticketFulfillment
+    ) {
+        return switch (defaultText(status, "UNUSED").toUpperCase(Locale.ROOT)) {
             case "USED" -> "已使用";
             case "PARTIAL" -> "已用 " + usedQuantity + "/" + quantity;
+            case "FAILED" -> firstText(
+                    ticketFulfillment == null ? null : ticketFulfillment.errorMessage(),
+                    "出票失败"
+            );
             default -> "TICKET".equalsIgnoreCase(itemType) ? "未入园" : "未使用";
         };
+    }
+
+    private String packageItemTrackText(
+            Map<String, Object> item,
+            String status,
+            String fulfillmentType,
+            String couponNo,
+            FulfillmentRow ticketFulfillment
+    ) {
+        String name = firstText(stringValue(item.get("itemName")), stringValue(item.get("itemNo")));
+        if ("FAILED".equalsIgnoreCase(status)) {
+            return name + "：" + firstText(
+                    ticketFulfillment == null ? null : ticketFulfillment.errorMessage(),
+                    "出票失败"
+            );
+        }
+        if ("MEMBER_COUPON".equalsIgnoreCase(firstText(fulfillmentType, ""))) {
+            return StringUtils.hasText(couponNo) ? name + "，券号 " + couponNo : name + "，待发券";
+        }
+        if ("APK".equalsIgnoreCase(firstText(fulfillmentType, ""))) {
+            return name + "，扫主码核销";
+        }
+        if ("ZHIYOUBAO".equalsIgnoreCase(firstText(fulfillmentType, ""))) {
+            return name + "，智游宝出主码";
+        }
+        return name;
+    }
+
+    private boolean usesParentTicket(String fulfillmentType, String itemType) {
+        return "ZHIYOUBAO".equalsIgnoreCase(firstText(fulfillmentType, ""))
+                || "APK".equalsIgnoreCase(firstText(fulfillmentType, ""))
+                || "TICKET".equalsIgnoreCase(firstText(itemType, ""));
+    }
+
+    private boolean ticketFailed(FulfillmentRow ticketFulfillment) {
+        if (ticketFulfillment == null || !StringUtils.hasText(ticketFulfillment.fulfillmentStatus())) {
+            return false;
+        }
+        String status = ticketFulfillment.fulfillmentStatus().trim().toUpperCase(Locale.ROOT).replace("-", "_");
+        return status.contains("FAIL") || "EXCEPTION".equals(status);
+    }
+
+    private FulfillmentRow firstTicketFulfillment(String parentOrderNo) {
+        List<FulfillmentRow> rows = lifecycleMapper.findFulfillments(parentOrderNo, "TICKET", null);
+        if (rows == null || rows.isEmpty()) {
+            return null;
+        }
+        for (FulfillmentRow row : rows) {
+            if (ticketFailed(row)) {
+                return row;
+            }
+        }
+        return rows.get(0);
     }
 
     private String parentOrderNo(OrderRow row) {

@@ -69,6 +69,7 @@ public final class BffOrderViews {
                 sanitizedView.parentOrderNo(),
                 sanitizedView.qrDisplayStatus(),
                 sanitizedView.packageDetail(),
+                packageItemsOf(sanitizedView.packageDetail()),
                 sanitizedView.packageItemCount(),
                 sanitizedView.packageFulfilledCount()
         );
@@ -125,6 +126,21 @@ public final class BffOrderViews {
             case "REFUNDING", "AFTER_SALE" -> "退款处理中";
             default -> "";
         };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> packageItemsOf(Map<String, Object> packageDetail) {
+        if (packageDetail == null || packageDetail.isEmpty()) {
+            return null;
+        }
+        Object raw = packageDetail.get("packageItems");
+        if (!(raw instanceof List<?>)) {
+            raw = packageDetail.get("items");
+        }
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            return null;
+        }
+        return (List<Map<String, Object>>) raw;
     }
 
     private static String firstText(String... values) {

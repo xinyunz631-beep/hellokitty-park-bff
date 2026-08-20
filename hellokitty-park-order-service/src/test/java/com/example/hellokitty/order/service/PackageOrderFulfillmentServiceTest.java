@@ -56,8 +56,10 @@ class PackageOrderFulfillmentServiceTest {
         Map<String, Object> detail = service.packageDetail(row, false);
 
         assertThat(detail.get("qrDisplayStatus")).isEqualTo("ACTIVE");
+        assertThat(detail.get("pseudoSubOrder")).isEqualTo(true);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("items");
+        assertThat(detail.get("packageItems")).isSameAs(items);
         assertThat(items).hasSize(2);
 
         Map<String, Object> dining = items.get(0);
@@ -68,6 +70,9 @@ class PackageOrderFulfillmentServiceTest {
         assertThat(dining.get("qrDisplayStatus")).isEqualTo("ACTIVE");
         assertThat(dining.get("qrCodePayload")).isEqualTo("CPN-DINING-1");
         assertThat(dining.get("couponNo")).isEqualTo("CPN-DINING-1");
+        assertThat(dining.get("trackText")).isEqualTo("餐饮家庭套餐，券号 CPN-DINING-1");
+        assertThat(dining.get("itemTypeText")).isEqualTo("餐饮");
+        assertThat(dining.get("fulfillmentTypeText")).isEqualTo("会员券 POS 核销");
         assertThat(dining.get("detailKind")).isEqualTo("COUPON");
         assertThat(dining.get("detailPath")).isEqualTo("/api/bff/orders/TKT20260820180000001/package-items/DINING");
         assertThat(dining.get("couponDetailPath")).isEqualTo("/api/bff/member/coupons/CPN-DINING-1");
@@ -94,6 +99,52 @@ class PackageOrderFulfillmentServiceTest {
         assertThat(itemDetail.get("parentOrderNo")).isEqualTo(row.orderNo());
         assertThat(itemDetail.get("couponNo")).isEqualTo("CPN-DINING-1");
         assertThat(itemDetail.get("product")).isNotNull();
+    }
+
+    @Test
+    void packageTicketItemShouldSurfaceParentTicketFailure() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProduct());
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of(
+                fulfillment("TICKET", "TICKET", "指定日二日票", "ZHIYOUBAO", "ZHIYOUBAO", "UNUSED", null, "{}")
+        ));
+        when(lifecycleMapper.findFulfillments(row.orderNo(), "TICKET", null)).thenReturn(List.of(
+                new FulfillmentRow(
+                        "FF1",
+                        row.orderNo(),
+                        "LINE-1",
+                        "TICKET",
+                        "TICKET_CODE",
+                        "FAILED",
+                        "ZHIYOUBAO",
+                        null,
+                        null,
+                        "{}",
+                        "下单失败：商品编码不存在，请联系提供方确认"
+                )
+        ));
+
+        Map<String, Object> detail = service.packageDetail(row, false);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("packageItems");
+        assertThat(items).hasSize(2);
+        Map<String, Object> ticket = items.stream()
+                .filter(item -> "TICKET".equals(item.get("itemType")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(ticket.get("status")).isEqualTo("FAILED");
+        assertThat(String.valueOf(ticket.get("statusText"))).contains("商品编码不存在");
+        assertThat(String.valueOf(ticket.get("trackText"))).contains("指定日二日票");
+        assertThat(ticket.get("qrDisplayStatus")).isEqualTo("GRAY");
     }
 
     @Test

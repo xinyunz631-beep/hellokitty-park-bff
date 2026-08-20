@@ -1,5 +1,6 @@
 package com.example.hellokitty.bff.order;
 
+import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderView;
 import org.junit.jupiter.api.Test;
 
@@ -35,6 +36,66 @@ class BffOrderViewsTest {
         BffOrderView view = BffOrderViews.order(order);
 
         assertThat(view.orderStatus()).isEqualTo("已退款");
+    }
+
+    @Test
+    void orderShouldExposeTopLevelPackageItemsFromPackageDetail() {
+        OffsetDateTime time = OffsetDateTime.parse("2026-08-20T17:54:00+08:00");
+        Map<String, Object> dining = new java.util.LinkedHashMap<>();
+        dining.put("subOrderNo", "TKT20260820175400905S7222N#PKG_ITEM_DINING_1");
+        dining.put("pseudoSubOrder", true);
+        dining.put("itemNo", "PKG_ITEM_DINING_1");
+        dining.put("itemType", "DINING");
+        dining.put("itemName", "餐饮家庭套餐");
+        dining.put("status", "UNUSED");
+        dining.put("trackText", "餐饮家庭套餐，券号 CPN-DINING-1");
+        List<Map<String, Object>> packageItems = List.of(dining);
+        Map<String, Object> packageDetail = new java.util.LinkedHashMap<>();
+        packageDetail.put("pseudoSubOrder", true);
+        packageDetail.put("items", packageItems);
+        packageDetail.put("packageItems", packageItems);
+        OrderView order = new OrderView(
+                "TKT20260820175400905S7222N",
+                "external-user-1",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "MINI_PROGRAM",
+                108800L,
+                0L,
+                0L,
+                0L,
+                108800L,
+                "quote-1",
+                "promotion-1",
+                "PAY20260820175401855a231b60b7",
+                "paid",
+                List.<String>of(),
+                "张信云",
+                "15366055126",
+                null,
+                Map.<String, String>of(),
+                List.<OrderItemView>of(),
+                List.<Map<String, Object>>of(),
+                List.<Map<String, Object>>of(),
+                time,
+                time.plusMinutes(29),
+                time.minusMinutes(2),
+                time,
+                "package",
+                null,
+                "ACTIVE",
+                packageDetail,
+                7,
+                0
+        );
+
+        BffOrderView view = BffOrderViews.order(order);
+
+        assertThat(view.packageItems()).isEqualTo(packageItems);
+        assertThat(view.packageDetail().get("packageItems")).isEqualTo(packageItems);
+        assertThat(view.packageItemCount()).isEqualTo(7);
+        assertThat(view.items()).isEmpty();
     }
 
     private OrderView order(String orderNo, String orderStatus, Map<String, String> context) {
