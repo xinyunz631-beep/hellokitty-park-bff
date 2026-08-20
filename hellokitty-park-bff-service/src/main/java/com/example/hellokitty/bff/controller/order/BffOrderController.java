@@ -383,6 +383,31 @@ public class BffOrderController {
         }
     }
 
+    @GetMapping("/{orderNo}/package-items/{itemNo}")
+    @Operation(summary = "查询套餐伪子单详情", description = "订单明细点击套餐子项：返回二维码、状态和商品快照，不创建真实子订单。")
+    @RateLimited(resource = "bff-order-package-item-detail")
+    public ApiResponse<Map<String, Object>> packageItemDetail(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable String orderNo,
+            @PathVariable String itemNo
+    ) {
+        log.info("bff.order.package.item.detail orderNo={} itemNo={}", orderNo, itemNo);
+        MemberOrderScope orderScope = currentMemberOrderScope(user);
+        return orderResponse(
+                () -> orderClient.packageItemDetail(
+                        orderNo,
+                        itemNo,
+                        user.externalUserId(),
+                        orderScope.memberNo(),
+                        orderScope.memberPhone(),
+                        orderScope.idCardNo(),
+                        orderScope.includeNonMemberOrders()
+                ),
+                "ORDER_PACKAGE_ITEM_DETAIL_FAILED",
+                "套餐子项详情查询失败"
+        );
+    }
+
     @GetMapping("/{orderNo}/status-snapshot")
     @Operation(summary = "查询订单状态轻量快照", description = "供小程序静默轮询状态变化，不要求额外签名。")
     @RateLimited(resource = "bff-order-status-snapshot")

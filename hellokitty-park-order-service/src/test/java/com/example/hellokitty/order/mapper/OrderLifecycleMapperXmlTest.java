@@ -17,9 +17,8 @@ class OrderLifecycleMapperXmlTest {
             String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             assertThat(xml).contains("<select id=\"countUserOrders\"");
             assertThat(xml).contains("<sql id=\"ScopedOrderVisibilityPredicate\">");
-            assertThat(xml).contains("<sql id=\"ScopedPackageListPredicate\">");
-            assertThat(xml).contains("package_child.parent_order_no = park_order.order_no");
-            assertThat(xml).contains("<include refid=\"ScopedPackageListPredicate\"/>");
+            assertThat(xml).contains("AND parent_order_no IS NULL");
+            assertThat(xml).contains("<update id=\"updatePackageFulfillmentPayload\">");
             assertThat(xml).contains("<select id=\"countScopedUserOrders\"");
             assertThat(xml).contains("<select id=\"findScopedUserOrderNos\"");
             assertThat(xml).contains("<select id=\"findScopedOrder\" resultMap=\"OrderRowMap\">");

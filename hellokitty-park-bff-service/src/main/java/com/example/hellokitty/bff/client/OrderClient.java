@@ -118,6 +118,17 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestParam("userId") String userId
     );
 
+    @GetMapping("/orders/{orderNo}/package-items/{itemNo}")
+    ApiResponse<Map<String, Object>> packageItemDetail(
+            @PathVariable("orderNo") String orderNo,
+            @PathVariable("itemNo") String itemNo,
+            @RequestParam("userId") String userId,
+            @RequestParam(value = "memberNo", required = false) String memberNo,
+            @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "idCard", required = false) String idCard,
+            @RequestParam(value = "includeNonMemberOrders", required = false) Boolean includeNonMemberOrders
+    );
+
     /**
      * 主动查询智游宝订单详情并同步本地核销状态。
      */

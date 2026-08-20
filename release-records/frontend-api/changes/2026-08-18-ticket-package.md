@@ -2,7 +2,7 @@
 
 ## 背景
 
-会员小程序新增 1088 元家庭套餐，与现网 `combo` 套票完全独立。控制台可配置套餐及 7 个子项；支付成功后按子项类型拆子单，虚拟商品发会员券，门票走智游宝主二维码。本轮不改 `hkp-mp`。
+会员小程序新增 1088 元家庭套餐，与现网 `combo` 套票完全独立。控制台可配置套餐及 7 个子项；支付成功后按子项履约并写成伪子单（不拆真实 `park_order`），虚拟商品发会员券，门票走智游宝主二维码。本轮不改 `hkp-mp`。
 
 ## 影响接口
 
@@ -12,7 +12,7 @@
 | GET | `/api/bff/tickets/products/{productCode}` | 登录 | 套餐商品额外返回 `packageItems[]`/`packageInfo` |
 | GET | `/api/bff/tickets/packages/{productCode}` | 登录 | 新增套餐专用详情，登录 GET 不签名 |
 | POST | `/api/bff/tickets/products/calendar-batch` | 登录 | 套餐当天日历 `NOT_SALEABLE`，原因「需提前一天购买」 |
-| GET | `/api/bff/orders**` | 登录 | 主单新增 `orderType/qrDisplayStatus/packageDetail`；子单不进小程序列表 |
+| GET | `/api/bff/orders**` | 登录 | 主单新增 `orderType/qrDisplayStatus/packageDetail`；伪子单挂在 `packageDetail.items[]`，真实子单不进小程序列表 |
 | GET | `/api/bff/orders/{orderNo}/status-snapshot` | 登录 | 新增 `orderType/qrDisplayStatus/packageSummary` |
 | GET/POST/PUT | `/api/admin-config/ticket/products**` | 管理端鉴权 | 新增 `productType=package` 与 `packageItems[]` |
 | GET | `/api/admin-config/orders` | 管理端鉴权 | `productType` 筛选支持 `package` |

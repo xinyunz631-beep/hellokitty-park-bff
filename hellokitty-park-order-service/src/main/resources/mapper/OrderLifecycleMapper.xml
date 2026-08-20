@@ -282,19 +282,7 @@
                 )
             )
         )
-    </sql>
-
-    <sql id="ScopedPackageListPredicate">
-        AND NOT (
-            parent_order_no IS NULL
-            AND COALESCE(order_type, '') = 'package'
-            AND EXISTS (
-                SELECT 1
-                  FROM park_order package_child
-                 WHERE package_child.parent_order_no = park_order.order_no
-                   AND package_child.deleted = FALSE
-            )
-        )
+        AND parent_order_no IS NULL
     </sql>
 
     <sql id="PendingMallReviewPredicate">
@@ -547,7 +535,6 @@
         SELECT COUNT(1)
           FROM park_order
          WHERE <include refid="ScopedOrderVisibilityPredicate"/>
-           <include refid="ScopedPackageListPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
@@ -565,7 +552,6 @@
         SELECT COUNT(1)
           FROM park_order
          WHERE <include refid="ScopedOrderVisibilityPredicate"/>
-           <include refid="ScopedPackageListPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
@@ -602,7 +588,6 @@
                        END AS tab_key
                   FROM park_order
                  WHERE <include refid="ScopedOrderVisibilityPredicate"/>
-                   <include refid="ScopedPackageListPredicate"/>
                    <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
                      AND scene_type = #{sceneType}
                    </if>
@@ -722,7 +707,6 @@
         SELECT order_no
           FROM park_order
          WHERE <include refid="ScopedOrderVisibilityPredicate"/>
-           <include refid="ScopedPackageListPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
@@ -743,7 +727,6 @@
         SELECT order_no
           FROM park_order
          WHERE <include refid="ScopedOrderVisibilityPredicate"/>
-           <include refid="ScopedPackageListPredicate"/>
            <if test="sceneType != null and sceneType != '' and sceneType != 'ALL'">
              AND scene_type = #{sceneType}
            </if>
@@ -1425,6 +1408,15 @@
         UPDATE park_package_fulfillment
            SET used_quantity = #{usedQuantity},
                status = #{status},
+               updated_at = CURRENT_TIMESTAMP
+         WHERE parent_order_no = #{parentOrderNo}
+           AND item_no = #{itemNo}
+    </update>
+
+    <update id="updatePackageFulfillmentPayload">
+        UPDATE park_package_fulfillment
+           SET payload = CAST(#{payload} AS jsonb),
+               coupon_no = COALESCE(#{couponNo}, coupon_no),
                updated_at = CURRENT_TIMESTAMP
          WHERE parent_order_no = #{parentOrderNo}
            AND item_no = #{itemNo}

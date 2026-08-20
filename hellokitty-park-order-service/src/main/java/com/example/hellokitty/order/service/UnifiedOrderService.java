@@ -466,6 +466,38 @@ public class UnifiedOrderService {
         return loadOrder(row, true, viewerIdentity(normalizedUserId, normalizedMemberNo, normalizedPhone, normalizedIdCard));
     }
 
+    public Map<String, Object> packageItemDetail(
+            String userId,
+            String memberNo,
+            String phone,
+            String idCard,
+            boolean includeNonMemberOrders,
+            String orderNo,
+            String itemNo
+    ) {
+        String normalizedUserId = required(userId, "userId");
+        String normalizedOrderNo = required(orderNo, "orderNo");
+        String normalizedItemNo = required(itemNo, "itemNo");
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findScopedOrder(
+                normalizedUserId,
+                normalizeText(memberNo),
+                normalizeText(phone),
+                normalizeText(idCard),
+                includeNonMemberOrders,
+                normalizedOrderNo
+        );
+        if (row == null) {
+            row = lifecycleMapper.findOrder(normalizedUserId, normalizedOrderNo);
+        }
+        if (row == null) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+        if (packageOrderFulfillmentService == null) {
+            throw new BizException("ORDER_PACKAGE_ITEM_NOT_FOUND", "套餐子项不存在");
+        }
+        return packageOrderFulfillmentService.itemDetail(row, normalizedItemNo);
+    }
+
     public OrderPageResult<OrderView> list(String userId, String sceneType, int page, int size) {
         return list(userId, sceneType, null, null, page, size);
     }

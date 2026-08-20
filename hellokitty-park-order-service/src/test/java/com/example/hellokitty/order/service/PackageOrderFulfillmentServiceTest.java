@@ -1,0 +1,358 @@
+package com.example.hellokitty.order.service;
+
+import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.order.client.OrderPromotionClient;
+import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
+import com.example.hellokitty.order.mapper.OrderLifecycleMapper.FulfillmentRow;
+import com.example.hellokitty.order.mapper.OrderLifecycleMapper.OrderItemRow;
+import com.example.hellokitty.order.mapper.OrderLifecycleMapper.OrderRow;
+import com.example.hellokitty.order.mapper.OrderLifecycleMapper.PackageFulfillmentRow;
+import com.example.hellokitty.order.runtime.ticket.TicketProductView;
+import com.example.hellokitty.order.runtime.ticket.TicketRuntimeRepository;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class PackageOrderFulfillmentServiceTest {
+
+    private final JsonMapper objectMapper = JsonMapper.builder().build();
+
+    @Test
+    void packageDetailShouldExposePseudoSubOrderQrStatusAndProduct() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProduct());
+        when(ticketRuntimeRepository.findProduct("DINING-FAMILY")).thenReturn(null);
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of(
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "UNUSED", "CPN-DINING-1", """
+                        {"productCode":"DINING-FAMILY","couponNo":"CPN-DINING-1","qrCodePayload":"CPN-DINING-1","qrSource":"COUPON"}
+                        """),
+                fulfillment("TICKET", "TICKET", "指定日二日票", "ZHIYOUBAO", "ZHIYOUBAO", "UNUSED", null, """
+                        {"productCode":"TICKET-2D","qrSource":"PARENT_TICKET","qrCodePayload":"ZYB-MAIN","codeImage":"https://qr.example/main.png","qrImage":"https://qr.example/main.png"}
+                        """)
+        ));
+
+        Map<String, Object> detail = service.packageDetail(row, false);
+
+        assertThat(detail.get("qrDisplayStatus")).isEqualTo("ACTIVE");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("items");
+        assertThat(items).hasSize(2);
+
+        Map<String, Object> dining = items.get(0);
+        assertThat(dining.get("pseudoSubOrder")).isEqualTo(true);
+        assertThat(dining.get("subOrderNo")).isEqualTo("TKT20260820180000001#DINING");
+        assertThat(dining.get("status")).isEqualTo("UNUSED");
+        assertThat(dining.get("statusText")).isEqualTo("未使用");
+        assertThat(dining.get("qrDisplayStatus")).isEqualTo("ACTIVE");
+        assertThat(dining.get("qrCodePayload")).isEqualTo("CPN-DINING-1");
+        assertThat(dining.get("couponNo")).isEqualTo("CPN-DINING-1");
+        assertThat(dining.get("detailKind")).isEqualTo("COUPON");
+        assertThat(dining.get("detailPath")).isEqualTo("/api/bff/orders/TKT20260820180000001/package-items/DINING");
+        assertThat(dining.get("couponDetailPath")).isEqualTo("/api/bff/member/coupons/CPN-DINING-1");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> diningQr = (Map<String, Object>) dining.get("qr");
+        assertThat(diningQr.get("source")).isEqualTo("COUPON");
+        assertThat(diningQr.get("qrCodePayload")).isEqualTo("CPN-DINING-1");
+        assertThat(diningQr.get("displayStatus")).isEqualTo("ACTIVE");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> diningProduct = (Map<String, Object>) dining.get("product");
+        assertThat(diningProduct.get("title")).isEqualTo("餐饮家庭套餐");
+        assertThat(diningProduct.get("detailKind")).isEqualTo("COUPON");
+
+        Map<String, Object> ticket = items.get(1);
+        assertThat(ticket.get("status")).isEqualTo("UNUSED");
+        assertThat(ticket.get("codeImage")).isEqualTo("https://qr.example/main.png");
+        assertThat(ticket.get("qrImage")).isEqualTo("https://qr.example/main.png");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> ticketQr = (Map<String, Object>) ticket.get("qr");
+        assertThat(ticketQr.get("codeImage")).isEqualTo("https://qr.example/main.png");
+        assertThat(ticketQr.get("source")).isEqualTo("PARENT_TICKET");
+
+        Map<String, Object> itemDetail = service.itemDetail(row, "DINING");
+        assertThat(itemDetail.get("parentOrderNo")).isEqualTo(row.orderNo());
+        assertThat(itemDetail.get("couponNo")).isEqualTo("CPN-DINING-1");
+        assertThat(itemDetail.get("product")).isNotNull();
+    }
+
+    @Test
+    void fulfillAfterPaidShouldDispatchPseudoItemsWithoutRealChildOrders() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                promotionClient,
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderByOrderNo(row.orderNo())).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProduct());
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo()))
+                .thenReturn(List.of())
+                .thenReturn(List.of(fulfillment(
+                        "TICKET",
+                        "TICKET",
+                        "指定日二日票",
+                        "ZHIYOUBAO",
+                        "ZHIYOUBAO",
+                        "UNUSED",
+                        null,
+                        "{\"productCode\":\"TICKET-2D\"}"
+                )));
+        when(promotionClient.issuePackageCoupons(anyMap())).thenReturn(ApiResponse.ok(Map.of(
+                "couponNos", List.of("CPN-DINING-1")
+        )));
+        when(lifecycleMapper.findFulfillments(row.orderNo(), "TICKET", null)).thenReturn(List.of(
+                new FulfillmentRow(
+                        "F-1",
+                        row.orderNo(),
+                        "LINE-1",
+                        "TICKET",
+                        "TICKET_VOUCHER",
+                        "ISSUED",
+                        "ZHIYOUBAO",
+                        "ZYB-MAIN",
+                        null,
+                        "{\"codeImage\":\"https://qr.example/main.png\",\"qrImage\":\"https://qr.example/main.png\"}",
+                        null
+                )
+        ));
+        AtomicInteger ticketCalls = new AtomicInteger();
+
+        service.fulfillAfterPaid(row.orderNo(), ignored -> ticketCalls.incrementAndGet());
+
+        assertThat(ticketCalls.get()).isEqualTo(1);
+        verify(lifecycleMapper).updateOrderPackageLink(row.orderNo(), null, "package");
+        ArgumentCaptor<String> childOrderNo = ArgumentCaptor.forClass(String.class);
+        verify(lifecycleMapper).insertPackageFulfillment(
+                eq(row.orderNo()),
+                childOrderNo.capture(),
+                eq("DINING"),
+                eq("DINING"),
+                eq("餐饮家庭套餐"),
+                eq(1),
+                eq("MEMBER_COUPON"),
+                eq("POS"),
+                eq("UNUSED"),
+                eq("CPN-DINING-1"),
+                any()
+        );
+        assertThat(childOrderNo.getValue()).isEqualTo(row.orderNo() + "#DINING");
+        verify(lifecycleMapper).insertPackageFulfillment(
+                eq(row.orderNo()),
+                eq(row.orderNo() + "#TICKET"),
+                eq("TICKET"),
+                eq("TICKET"),
+                eq("指定日二日票"),
+                eq(1),
+                eq("ZHIYOUBAO"),
+                eq("ZHIYOUBAO"),
+                eq("UNUSED"),
+                isNull(),
+                any()
+        );
+        verify(lifecycleMapper).updatePackageFulfillmentPayload(eq(row.orderNo()), eq("TICKET"), isNull(), any());
+    }
+
+    private OrderRow parentOrder() {
+        return new OrderRow(
+                "TKT20260820180000001",
+                "user-1",
+                "WECHAT",
+                "app",
+                "user-1",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "MINI_PROGRAM",
+                null,
+                108800L,
+                0L,
+                0L,
+                0L,
+                108800L,
+                null,
+                null,
+                null,
+                "PAY1",
+                "FULFILLED",
+                null,
+                "张三",
+                "13800000000",
+                null,
+                "{}",
+                null,
+                null,
+                null,
+                null,
+                "package"
+        );
+    }
+
+    private OrderItemRow packageLine() {
+        return new OrderItemRow(
+                "LINE-1",
+                "PKG-1088",
+                "TICKET",
+                "家庭套餐1088元",
+                null,
+                null,
+                108800L,
+                1,
+                108800L,
+                "{\"productType\":\"package\",\"productCode\":\"PKG-1088\"}"
+        );
+    }
+
+    private PackageFulfillmentRow fulfillment(
+            String itemNo,
+            String itemType,
+            String itemName,
+            String fulfillmentType,
+            String verifySource,
+            String status,
+            String couponNo,
+            String payload
+    ) {
+        return new PackageFulfillmentRow(
+                "TKT20260820180000001",
+                "TKT20260820180000001#" + itemNo,
+                itemNo,
+                itemType,
+                itemName,
+                1,
+                0,
+                fulfillmentType,
+                verifySource,
+                status,
+                couponNo,
+                payload
+        );
+    }
+
+    private TicketProductView packageProduct() {
+        List<TicketProductView.PackageItem> items = List.of(
+                new TicketProductView.PackageItem(
+                        "DINING",
+                        "DINING",
+                        "餐饮",
+                        "餐饮家庭套餐",
+                        1,
+                        0L,
+                        0L,
+                        null,
+                        "城堡餐厅",
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        "MEMBER_COUPON",
+                        "会员券 POS 核销",
+                        "DINING-FAMILY",
+                        "TPL-DINING"
+                ),
+                new TicketProductView.PackageItem(
+                        "TICKET",
+                        "TICKET",
+                        "门票",
+                        "指定日二日票",
+                        1,
+                        0L,
+                        0L,
+                        "2大1小",
+                        null,
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        "ZHIYOUBAO",
+                        "智游宝出票",
+                        "TICKET-2D",
+                        null
+                )
+        );
+        return new TicketProductView(
+                "1",
+                "PKG-1088",
+                "家庭套餐1088元",
+                null,
+                "package",
+                "package",
+                "套餐",
+                null,
+                null,
+                null,
+                null,
+                false,
+                List.of(),
+                null,
+                List.of(),
+                List.of(),
+                null,
+                Map.of(),
+                List.of(),
+                List.of(),
+                null,
+                108800L,
+                108800L,
+                "daily",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                null,
+                null,
+                null,
+                null,
+                "入园后不可部分退款",
+                false,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                false,
+                false,
+                false,
+                List.of(),
+                List.of(),
+                List.of(),
+                "published",
+                List.of("miniProgram"),
+                null,
+                null,
+                "system",
+                null,
+                items,
+                null
+        );
+    }
+}

@@ -4,7 +4,8 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-08-20 | [套餐拆单后小程序订单列表返回子单](changes/2026-08-20-package-child-orders-in-list.md) | 小程序、hkp-mp | 列表可见性调整/无新增路径 | `GET /api/bff/orders**` | 支付拆单后「我的订单」返回餐饮/门票/旅拍等子单，不再只返回套餐主单；未支付主单仍可见。本轮不改 hkp-mp | 待发布 `order` |
+| 2026-08-20 | [套餐改为伪子单：明细带二维码、状态和商品详情](changes/2026-08-20-package-pseudo-suborders.md) | 小程序、hkp-mp | 行为纠正/新增路径/字段补齐 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}` | 不再拆真实子单；列表只出套餐主单；订单明细 `packageDetail.items[]` 带伪子单二维码和状态；点商品查伪子单/券/票详情。本轮不改 hkp-mp | 待发布 `order,bff` |
+| 2026-08-20 | ~~[套餐拆单后小程序订单列表返回子单](changes/2026-08-20-package-child-orders-in-list.md)~~ | 小程序、hkp-mp | 已作废，被伪子单方案覆盖 | `GET /api/bff/orders**` | 不再按真实子单出列表 | 已作废 |
 | 2026-08-19 | [管理端选见面会不再落到快速通](changes/2026-08-19-mascot-not-fastpass.md) | 后端管理平台、hkp-admin、小程序 | 行为修复/无新增路径 | `/api/admin-config/ticket/products**`、`GET /api/bff/tickets/products` | 选「见面会」后分区和分类名不再跳回「快速通」；小程序 Tab 跟分类名 | 待发布 `admin-config,hkp-admin`；美乐蒂见面会商品需再保存一次 |
 | 2026-08-18 | [结算可用折扣券按折扣率打几折](changes/2026-08-18-percent-coupon-quote.md) | 小程序、hkp-mp | 行为修复/响应字段补齐 | `GET /api/bff/promotion/coupons/available`、`POST /api/bff/promotion/quote`、`POST /api/bff/orders/confirm` | 折扣券补 `discountPercent`，结算页可展示 5 折；选中后按折扣率试算，不再当 0 元立减。本轮不改 hkp-mp | 待本地定向测试后提交；待发布 `promotion` |
 | 2026-08-18 | [跨业态门票套餐 productType=package](changes/2026-08-18-ticket-package.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 新增类型/新增接口/拆单履约 | `GET /api/bff/tickets/packages/{productCode}`、`/api/bff/tickets/products**`、`/api/bff/orders**`、`/api/admin-config/ticket/products**` | 新增独立套餐 Tab 与 7 子项；不要复用 combo；本轮不改 hkp-mp，hkp-admin 可配置套餐 | 待发布 admin-config(含V116),order(含V7),promotion,bff,hkp-admin |

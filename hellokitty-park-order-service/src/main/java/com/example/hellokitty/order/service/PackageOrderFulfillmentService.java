@@ -18,7 +18,6 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,10 +26,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 /**
- * 跨业态套餐支付后拆子单、发券和主码履约。
+ * 跨业态套餐支付后按子项履约：不拆真实子单，子项作为伪子订单挂在主单上。
  */
 @Service
 public class PackageOrderFulfillmentService {
@@ -43,6 +41,9 @@ public class PackageOrderFulfillmentService {
     };
 
     private static final TypeReference<List<Map<String, Object>>> OBJECT_MAP_LIST_TYPE = new TypeReference<>() {
+    };
+
+    private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {
     };
 
     private final OrderLifecycleMapper lifecycleMapper;
@@ -115,46 +116,11 @@ public class PackageOrderFulfillmentService {
         }
         lifecycleMapper.updateOrderPackageLink(orderNo, null, "package");
         List<TicketProductView.PackageItem> items = product.packageItems() == null ? List.of() : product.packageItems();
-        Map<String, List<TicketProductView.PackageItem>> grouped = items.stream()
-                .collect(Collectors.groupingBy(TicketProductView.PackageItem::itemType, LinkedHashMap::new, Collectors.toList()));
         List<PackageFulfillmentRow> existing = lifecycleMapper.findPackageFulfillments(orderNo);
-        boolean alreadySplit = existing != null && !existing.isEmpty();
-        if (!alreadySplit) {
-            for (Map.Entry<String, List<TicketProductView.PackageItem>> entry : grouped.entrySet()) {
-                String itemType = entry.getKey();
-                String childOrderNo = childOrderNo(orderNo, itemType);
-                createChildOrder(parent, childOrderNo, itemType, entry.getValue());
-                for (TicketProductView.PackageItem item : entry.getValue()) {
-                    String couponNo = null;
-                    if ("MEMBER_COUPON".equalsIgnoreCase(item.fulfillmentType())) {
-                        try {
-                            couponNo = issueCoupons(parent, childOrderNo, item);
-                        } catch (RuntimeException exception) {
-                            log.error(
-                                    "order.package.coupon.issue.failed parentOrderNo={} childOrderNo={} itemNo={} error={}",
-                                    orderNo,
-                                    childOrderNo,
-                                    item.itemNo(),
-                                    exception.getMessage(),
-                                    exception
-                            );
-                        }
-                    }
-                    lifecycleMapper.insertPackageFulfillment(
-                            orderNo,
-                            childOrderNo,
-                            item.itemNo(),
-                            item.itemType(),
-                            item.itemName(),
-                            Math.max(item.quantity(), 1),
-                            defaultText(item.fulfillmentType(), "MEMBER_COUPON"),
-                            verifySource(item),
-                            "UNUSED",
-                            couponNo,
-                            toJson(Map.of("refProductCode", defaultText(item.refProductCode(), ""),
-                                    "couponTemplateId", defaultText(item.couponTemplateId(), "")))
-                    );
-                }
+        boolean alreadyDispatched = existing != null && !existing.isEmpty();
+        if (!alreadyDispatched) {
+            for (TicketProductView.PackageItem item : items) {
+                dispatchPackageItem(parent, item);
             }
         }
         try {
@@ -167,6 +133,7 @@ public class PackageOrderFulfillmentService {
                     exception
             );
         }
+        attachSharedQr(orderNo);
         lifecycleMapper.updateStatus(
                 orderNo,
                 List.of("PAID", "FULFILLING", "WAIT_USE"),
@@ -175,7 +142,7 @@ public class PackageOrderFulfillmentService {
                 null,
                 null
         );
-        log.info("order.package.fulfilled parentOrderNo={} itemTypes={}", orderNo, grouped.keySet());
+        log.info("order.package.fulfilled parentOrderNo={} itemCount={}", orderNo, items.size());
     }
 
     public Map<String, Object> packageDetail(OrderRow row, boolean listView) {
@@ -183,35 +150,36 @@ public class PackageOrderFulfillmentService {
             return null;
         }
         String parentOrderNo = StringUtils.hasText(row.parentOrderNo()) ? row.parentOrderNo() : row.orderNo();
-        List<PackageFulfillmentRow> fulfillments = lifecycleMapper.findPackageFulfillments(parentOrderNo);
-        if ((fulfillments == null || fulfillments.isEmpty()) && !"package".equalsIgnoreCase(row.orderType())) {
-            TicketProductView product = loadPackageProduct(row.orderNo());
-            if (product == null) {
-                return null;
-            }
-        }
         TicketProductView product = loadPackageProduct(parentOrderNo);
-        List<Map<String, Object>> items = new ArrayList<>();
-        int fulfilledCount = 0;
+        if (product == null && !"package".equalsIgnoreCase(row.orderType())) {
+            return null;
+        }
+        List<PackageFulfillmentRow> fulfillments = lifecycleMapper.findPackageFulfillments(parentOrderNo);
+        Map<String, PackageFulfillmentRow> fulfillmentByItemNo = new LinkedHashMap<>();
         if (fulfillments != null) {
             for (PackageFulfillmentRow fulfillment : fulfillments) {
-                String status = resolveStatus(fulfillment);
-                if ("USED".equals(status)) {
+                fulfillmentByItemNo.put(fulfillment.itemNo(), fulfillment);
+            }
+        }
+        List<TicketProductView.PackageItem> catalogItems = product == null || product.packageItems() == null
+                ? List.of()
+                : product.packageItems();
+        List<Map<String, Object>> items = new ArrayList<>();
+        int fulfilledCount = 0;
+        if (!catalogItems.isEmpty()) {
+            for (TicketProductView.PackageItem catalogItem : catalogItems) {
+                Map<String, Object> item = toPseudoSubOrder(parentOrderNo, catalogItem, fulfillmentByItemNo.get(catalogItem.itemNo()), listView);
+                if ("USED".equals(item.get("status"))) {
                     fulfilledCount++;
                 }
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("itemNo", fulfillment.itemNo());
-                item.put("itemType", fulfillment.itemType());
-                item.put("itemName", fulfillment.itemName());
-                item.put("quantity", fulfillment.quantity());
-                item.put("usedQuantity", fulfillment.usedQuantity());
-                item.put("fulfillmentType", fulfillment.fulfillmentType());
-                item.put("verifySource", fulfillment.verifySource());
-                item.put("verifySourceText", verifySourceText(fulfillment));
-                item.put("status", status);
-                item.put("statusText", statusText(status, fulfillment));
-                item.put("couponNo", fulfillment.couponNo());
-                item.put("subOrderNo", fulfillment.childOrderNo());
+                items.add(item);
+            }
+        } else if (fulfillments != null) {
+            for (PackageFulfillmentRow fulfillment : fulfillments) {
+                Map<String, Object> item = toPseudoSubOrder(parentOrderNo, null, fulfillment, listView);
+                if ("USED".equals(item.get("status"))) {
+                    fulfilledCount++;
+                }
                 items.add(item);
             }
         }
@@ -222,10 +190,29 @@ public class PackageOrderFulfillmentService {
         detail.put("advancePurchaseText", "需提前一天购买");
         detail.put("refundRule", product == null ? "入园后不可部分退款" : firstText(product.refundRule(), "入园后不可部分退款"));
         detail.put("allFulfilled", allFulfilled);
-        if (!listView) {
-            detail.put("items", items);
-        }
+        detail.put("qrDisplayStatus", allFulfilled ? "GRAY" : "ACTIVE");
+        detail.put("items", items);
         return detail;
+    }
+
+    public Map<String, Object> itemDetail(OrderRow row, String itemNo) {
+        Map<String, Object> detail = packageDetail(row, false);
+        if (detail == null || detail.get("items") == null) {
+            throw new BizException("ORDER_PACKAGE_ITEM_NOT_FOUND", "套餐子项不存在");
+        }
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("items");
+        String wanted = itemNo == null ? "" : itemNo.trim();
+        for (Map<String, Object> item : items) {
+            if (wanted.equals(item.get("itemNo")) || wanted.equals(item.get("subOrderNo"))) {
+                Map<String, Object> result = new LinkedHashMap<>(item);
+                result.put("parentOrderNo", StringUtils.hasText(row.parentOrderNo()) ? row.parentOrderNo() : row.orderNo());
+                result.put("parentProductCode", detail.get("productCode"));
+                result.put("parentProductTitle", detail.get("productTitle"));
+                return result;
+            }
+        }
+        throw new BizException("ORDER_PACKAGE_ITEM_NOT_FOUND", "套餐子项不存在");
     }
 
     public String qrDisplayStatus(OrderRow row) {
@@ -259,73 +246,232 @@ public class PackageOrderFulfillmentService {
         return isPackageTicketOrder(row.orderNo()) ? "package" : null;
     }
 
-    private void createChildOrder(OrderRow parent, String childOrderNo, String itemType, List<TicketProductView.PackageItem> items) {
-        if (lifecycleMapper.findOrderByOrderNo(childOrderNo) != null) {
+    private void dispatchPackageItem(OrderRow parent, TicketProductView.PackageItem item) {
+        String couponNo = null;
+        if ("MEMBER_COUPON".equalsIgnoreCase(item.fulfillmentType())) {
+            try {
+                couponNo = issueCoupons(parent, parent.orderNo(), item);
+            } catch (RuntimeException exception) {
+                log.error(
+                        "order.package.coupon.issue.failed parentOrderNo={} itemNo={} error={}",
+                        parent.orderNo(),
+                        item.itemNo(),
+                        exception.getMessage(),
+                        exception
+                );
+            }
+        }
+        Map<String, Object> payload = catalogPayload(item);
+        payload.put("pseudoSubOrder", true);
+        payload.put("couponNo", couponNo);
+        if (StringUtils.hasText(couponNo)) {
+            payload.put("qrCodePayload", couponNo);
+            payload.put("qrSource", "COUPON");
+        }
+        lifecycleMapper.insertPackageFulfillment(
+                parent.orderNo(),
+                pseudoSubOrderNo(parent.orderNo(), item.itemNo()),
+                item.itemNo(),
+                item.itemType(),
+                item.itemName(),
+                Math.max(item.quantity(), 1),
+                defaultText(item.fulfillmentType(), "MEMBER_COUPON"),
+                verifySource(item),
+                "UNUSED",
+                couponNo,
+                toJson(payload)
+        );
+    }
+
+    private void attachSharedQr(String parentOrderNo) {
+        Map<String, Object> qr = parentTicketQr(parentOrderNo);
+        if (qr.isEmpty()) {
             return;
         }
-        long amountCent = items.stream()
-                .mapToLong(item -> Math.max(item.unitSettlePriceCent() == null ? 0L : item.unitSettlePriceCent(), 0L)
-                        * Math.max(item.quantity(), 1))
-                .sum();
-        String sceneType = childSceneType(itemType);
-        lifecycleMapper.insertOrder(
-                childOrderNo,
-                parent.userId(),
-                parent.platform(),
-                parent.appId(),
-                parent.externalUserId(),
-                sceneType,
-                "PENDING_PAYMENT",
-                parent.paymentChannel(),
-                parent.channel(),
-                parent.memberLevel(),
-                amountCent,
-                0L,
-                0L,
-                0L,
-                amountCent,
-                parent.quoteSnapshotNo(),
-                parent.promotionSnapshotNo(),
-                parent.selectedCouponNos(),
-                toJson(Map.of("parentOrderNo", parent.orderNo(), "orderType", itemType, "packageChild", "true")),
-                parent.contactName(),
-                parent.contactPhone(),
-                parent.remark()
-        );
-        lifecycleMapper.updatePaid(childOrderNo, parent.payNo(), parent.paymentChannel(), OffsetDateTime.now());
-        lifecycleMapper.updateStatus(childOrderNo, List.of("PAID"), "WAIT_USE", "WAIT_USE", null, null);
-        lifecycleMapper.updateOrderPackageLink(childOrderNo, parent.orderNo(), itemType);
-        Map<String, String> parentAttributes = parentItemAttributes(parent.orderNo());
-        int line = 1;
-        for (TicketProductView.PackageItem item : items) {
-            Map<String, String> attributes = new LinkedHashMap<>();
-            attributes.put("itemNo", item.itemNo());
-            attributes.put("fulfillmentType", defaultText(item.fulfillmentType(), ""));
-            attributes.put("couponTemplateId", defaultText(item.couponTemplateId(), ""));
-            attributes.put("parentOrderNo", parent.orderNo());
-            if ("ZHIYOUBAO".equalsIgnoreCase(item.fulfillmentType())) {
-                attributes.put("visitDate", defaultText(parentAttributes.get("visitDate"), ""));
-                attributes.put("travelers", defaultText(parentAttributes.get("travelers"), ""));
-                attributes.put("zhiyoubaoGoodsCode", firstText(item.refProductCode(), parentAttributes.get("zhiyoubaoGoodsCode")));
-                attributes.put("productType", "package");
+        List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(parentOrderNo);
+        if (rows == null) {
+            return;
+        }
+        for (PackageFulfillmentRow row : rows) {
+            String fulfillmentType = defaultText(row.fulfillmentType(), "").toUpperCase(Locale.ROOT);
+            if (!"ZHIYOUBAO".equals(fulfillmentType) && !"APK".equals(fulfillmentType)) {
+                continue;
             }
-            lifecycleMapper.insertOrderItem(
-                    childOrderNo,
-                    "LINE-" + line++,
-                    firstText(item.refProductCode(), item.itemNo()),
-                    item.itemType(),
-                    item.itemName(),
-                    item.itemType(),
-                    null,
-                    Math.max(item.unitSettlePriceCent() == null ? 0L : item.unitSettlePriceCent(), 0L),
-                    Math.max(item.quantity(), 1),
-                    Math.max(item.unitSettlePriceCent() == null ? 0L : item.unitSettlePriceCent(), 0L) * Math.max(item.quantity(), 1),
-                    toJson(attributes)
-            );
+            Map<String, Object> payload = new LinkedHashMap<>(readObjectMap(row.payload()));
+            payload.putAll(qr);
+            payload.put("qrSource", "PARENT_TICKET");
+            lifecycleMapper.updatePackageFulfillmentPayload(parentOrderNo, row.itemNo(), row.couponNo(), toJson(payload));
         }
     }
 
-    private String issueCoupons(OrderRow parent, String childOrderNo, TicketProductView.PackageItem item) {
+    private Map<String, Object> toPseudoSubOrder(
+            String parentOrderNo,
+            TicketProductView.PackageItem catalog,
+            PackageFulfillmentRow fulfillment,
+            boolean listView
+    ) {
+        Map<String, Object> stored = fulfillment == null ? Map.of() : readObjectMap(fulfillment.payload());
+        String itemNo = catalog != null ? catalog.itemNo() : fulfillment.itemNo();
+        String itemType = catalog != null ? catalog.itemType() : fulfillment.itemType();
+        String fulfillmentType = catalog != null
+                ? defaultText(catalog.fulfillmentType(), "MEMBER_COUPON")
+                : defaultText(fulfillment.fulfillmentType(), "MEMBER_COUPON");
+        String status = fulfillment == null ? "UNUSED" : resolveStatus(fulfillment);
+        int quantity = catalog != null ? Math.max(catalog.quantity(), 1) : fulfillment.quantity();
+        int usedQuantity = fulfillment == null ? 0 : fulfillment.usedQuantity();
+        String couponNo = fulfillment == null ? null : fulfillment.couponNo();
+        if (!StringUtils.hasText(couponNo)) {
+            couponNo = stringValue(stored.get("couponNo"));
+        }
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("subOrderNo", fulfillment != null && StringUtils.hasText(fulfillment.childOrderNo())
+                ? fulfillment.childOrderNo()
+                : pseudoSubOrderNo(parentOrderNo, itemNo));
+        item.put("pseudoSubOrder", true);
+        item.put("itemNo", itemNo);
+        item.put("itemType", itemType);
+        item.put("itemTypeText", catalog != null && StringUtils.hasText(catalog.itemTypeText())
+                ? catalog.itemTypeText()
+                : itemTypeText(itemType));
+        item.put("itemName", catalog != null ? catalog.itemName() : fulfillment.itemName());
+        item.put("quantity", quantity);
+        item.put("usedQuantity", usedQuantity);
+        item.put("unitOriginalPriceCent", catalog == null ? stored.get("unitOriginalPriceCent") : catalog.unitOriginalPriceCent());
+        item.put("unitSettlePriceCent", catalog == null ? stored.get("unitSettlePriceCent") : catalog.unitSettlePriceCent());
+        item.put("audienceText", catalog == null ? stored.get("audienceText") : catalog.audienceText());
+        item.put("location", catalog == null ? stored.get("location") : catalog.location());
+        item.put("description", catalog == null ? stored.get("description") : catalog.description());
+        item.put("includes", catalog == null ? stored.get("includes") : catalog.includes());
+        item.put("bookingRule", catalog == null ? stored.get("bookingRule") : catalog.bookingRule());
+        item.put("usageRule", catalog == null ? stored.get("usageRule") : catalog.usageRule());
+        item.put("usageRuleNote", catalog == null ? stored.get("usageRuleNote") : catalog.usageRuleNote());
+        item.put("fulfillmentType", fulfillmentType);
+        item.put("fulfillmentTypeText", catalog != null && StringUtils.hasText(catalog.fulfillmentTypeText())
+                ? catalog.fulfillmentTypeText()
+                : fulfillmentTypeText(fulfillmentType));
+        item.put("verifySource", fulfillment == null ? verifySource(catalog) : fulfillment.verifySource());
+        item.put("verifySourceText", verifySourceText(itemType));
+        item.put("status", status);
+        item.put("statusText", statusText(status, itemType, usedQuantity, quantity));
+        item.put("qrDisplayStatus", "USED".equals(status) ? "GRAY" : "ACTIVE");
+        item.put("productCode", firstText(
+                catalog == null ? null : catalog.refProductCode(),
+                stringValue(stored.get("productCode")),
+                stringValue(stored.get("refProductCode"))
+        ));
+        item.put("couponTemplateId", catalog == null ? stored.get("couponTemplateId") : catalog.couponTemplateId());
+        item.put("couponNo", couponNo);
+        item.put("detailKind", detailKind(fulfillmentType, itemType));
+        item.put("detailPath", "/api/bff/orders/" + parentOrderNo + "/package-items/" + itemNo);
+        if (StringUtils.hasText(couponNo)) {
+            item.put("couponDetailPath", "/api/bff/member/coupons/" + couponNo);
+        }
+        if (StringUtils.hasText(stringValue(item.get("productCode")))) {
+            item.put("productDetailPath", "/api/bff/tickets/products/" + item.get("productCode"));
+        }
+        Map<String, Object> qr = qrView(stored, couponNo, listView);
+        qr.put("displayStatus", item.get("qrDisplayStatus"));
+        item.put("qr", qr);
+        item.put("qrCodePayload", qr.get("qrCodePayload"));
+        item.put("codeImage", qr.get("codeImage"));
+        item.put("qrImage", qr.get("qrImage"));
+        if (!listView) {
+            item.put("product", productSnapshot(catalog, stored, item));
+        }
+        return item;
+    }
+
+    private Map<String, Object> catalogPayload(TicketProductView.PackageItem item) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("productCode", defaultText(item.refProductCode(), ""));
+        payload.put("refProductCode", defaultText(item.refProductCode(), ""));
+        payload.put("couponTemplateId", defaultText(item.couponTemplateId(), ""));
+        payload.put("location", defaultText(item.location(), ""));
+        payload.put("audienceText", defaultText(item.audienceText(), ""));
+        payload.put("description", defaultText(item.description(), ""));
+        payload.put("includes", item.includes() == null ? List.of() : item.includes());
+        payload.put("bookingRule", defaultText(item.bookingRule(), ""));
+        payload.put("usageRule", defaultText(item.usageRule(), ""));
+        payload.put("usageRuleNote", defaultText(item.usageRuleNote(), ""));
+        payload.put("unitOriginalPriceCent", item.unitOriginalPriceCent());
+        payload.put("unitSettlePriceCent", item.unitSettlePriceCent());
+        payload.put("itemTypeText", defaultText(item.itemTypeText(), itemTypeText(item.itemType())));
+        payload.put("fulfillmentTypeText", defaultText(item.fulfillmentTypeText(), fulfillmentTypeText(item.fulfillmentType())));
+        return payload;
+    }
+
+    private Map<String, Object> productSnapshot(
+            TicketProductView.PackageItem catalog,
+            Map<String, Object> stored,
+            Map<String, Object> item
+    ) {
+        String productCode = stringValue(item.get("productCode"));
+        TicketProductView product = loadProduct(productCode);
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("productCode", productCode);
+        snapshot.put("title", product == null ? item.get("itemName") : product.title());
+        snapshot.put("subtitle", product == null ? null : product.subtitle());
+        snapshot.put("productType", product == null ? item.get("itemType") : product.productType());
+        snapshot.put("classifyName", product == null ? null : product.classifyName());
+        snapshot.put("coverImage", firstCover(product));
+        snapshot.put("usageInstructionHtml", product == null ? null : product.usageInstructionHtml());
+        snapshot.put("location", item.get("location"));
+        snapshot.put("bookingRule", item.get("bookingRule"));
+        snapshot.put("usageRule", item.get("usageRule"));
+        snapshot.put("usageRuleNote", item.get("usageRuleNote"));
+        snapshot.put("audienceText", item.get("audienceText"));
+        snapshot.put("description", item.get("description"));
+        snapshot.put("detailKind", item.get("detailKind"));
+        snapshot.put("couponNo", item.get("couponNo"));
+        snapshot.put("couponTemplateId", catalog == null ? stored.get("couponTemplateId") : catalog.couponTemplateId());
+        return snapshot;
+    }
+
+    private Map<String, Object> parentTicketQr(String parentOrderNo) {
+        List<OrderLifecycleMapper.FulfillmentRow> rows = lifecycleMapper.findFulfillments(parentOrderNo, "TICKET", null);
+        if (rows == null) {
+            return Map.of();
+        }
+        for (OrderLifecycleMapper.FulfillmentRow row : rows) {
+            Map<String, Object> fields = readObjectMap(row.voucherPayload());
+            String codeImage = firstText(
+                    stringValue(fields.get("codeImage")),
+                    stringValue(fields.get("qrImage")),
+                    stringValue(fields.get("img"))
+            );
+            String payload = firstText(
+                    stringValue(fields.get("qrCodePayload")),
+                    row.voucherCode(),
+                    row.vendorOrderNo()
+            );
+            if (!StringUtils.hasText(codeImage) && !StringUtils.hasText(payload)) {
+                continue;
+            }
+            Map<String, Object> qr = new LinkedHashMap<>();
+            qr.put("codeImage", codeImage);
+            qr.put("qrImage", firstText(stringValue(fields.get("qrImage")), codeImage));
+            qr.put("qrCodePayload", payload);
+            qr.put("ticketStatus", row.fulfillmentStatus());
+            qr.put("voucherCode", row.voucherCode());
+            return qr;
+        }
+        return Map.of();
+    }
+
+    private Map<String, Object> qrView(Map<String, Object> stored, String couponNo, boolean listView) {
+        Map<String, Object> qr = new LinkedHashMap<>();
+        qr.put("source", firstText(stringValue(stored.get("qrSource")), StringUtils.hasText(couponNo) ? "COUPON" : null));
+        qr.put("qrCodePayload", firstText(stringValue(stored.get("qrCodePayload")), couponNo));
+        qr.put("ticketStatus", stored.get("ticketStatus"));
+        qr.put("voucherCode", stored.get("voucherCode"));
+        if (!listView) {
+            qr.put("codeImage", stored.get("codeImage"));
+            qr.put("qrImage", stored.get("qrImage"));
+        }
+        return qr;
+    }
+
+    private String issueCoupons(OrderRow parent, String orderNo, TicketProductView.PackageItem item) {
         String templateId = trim(item.couponTemplateId());
         if (templateId == null) {
             log.warn("order.package.coupon.skip itemNo={} reason=missing-template", item.itemNo());
@@ -333,7 +479,7 @@ public class PackageOrderFulfillmentService {
         }
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("userId", parent.userId());
-        request.put("orderNo", childOrderNo);
+        request.put("orderNo", orderNo);
         request.put("source", "PACKAGE_GRANT");
         request.put("sourceName", "套餐发放");
         request.put("items", List.of(Map.of(
@@ -419,19 +565,14 @@ public class PackageOrderFulfillmentService {
         }
     }
 
-    private String childOrderNo(String parentOrderNo, String itemType) {
-        return parentOrderNo + "-" + itemType;
-    }
-
-    private String childSceneType(String itemType) {
-        return switch (itemType) {
-            case "DINING" -> "DINING";
-            case "PHOTO", "MALL_COUPON" -> "MALL";
-            default -> "TICKET";
-        };
+    private String pseudoSubOrderNo(String parentOrderNo, String itemNo) {
+        return parentOrderNo + "#" + defaultText(itemNo, "ITEM");
     }
 
     private String verifySource(TicketProductView.PackageItem item) {
+        if (item == null) {
+            return "POS";
+        }
         return switch (defaultText(item.fulfillmentType(), "").toUpperCase(Locale.ROOT)) {
             case "ZHIYOUBAO" -> "ZHIYOUBAO";
             case "APK" -> "APK";
@@ -439,14 +580,45 @@ public class PackageOrderFulfillmentService {
         };
     }
 
-    private String verifySourceText(PackageFulfillmentRow row) {
-        return switch (defaultText(row.itemType(), "").toUpperCase(Locale.ROOT)) {
+    private String verifySourceText(String itemType) {
+        return switch (defaultText(itemType, "").toUpperCase(Locale.ROOT)) {
             case "DINING" -> "城堡餐厅 POS 核销";
             case "PHOTO" -> "旅拍门店核销";
             case "MALL_COUPON" -> "商品店铺 POS 核销";
             case "TICKET" -> "智游宝入园核销";
             default -> "扫主二维码核销";
         };
+    }
+
+    private String itemTypeText(String itemType) {
+        return switch (defaultText(itemType, "").toUpperCase(Locale.ROOT)) {
+            case "DINING" -> "餐饮";
+            case "TICKET" -> "门票";
+            case "PHOTO" -> "旅拍";
+            case "FAST_PASS" -> "速享卡";
+            case "MASCOT" -> "见面会";
+            case "THEATER" -> "剧场";
+            case "MALL_COUPON" -> "商品券";
+            default -> itemType;
+        };
+    }
+
+    private String fulfillmentTypeText(String fulfillmentType) {
+        return switch (defaultText(fulfillmentType, "").toUpperCase(Locale.ROOT)) {
+            case "ZHIYOUBAO" -> "智游宝出票";
+            case "APK" -> "扫主码核销";
+            default -> "会员券 POS 核销";
+        };
+    }
+
+    private String detailKind(String fulfillmentType, String itemType) {
+        if ("MEMBER_COUPON".equalsIgnoreCase(fulfillmentType)) {
+            return "COUPON";
+        }
+        if ("TICKET".equalsIgnoreCase(itemType) || "ZHIYOUBAO".equalsIgnoreCase(fulfillmentType)) {
+            return "TICKET";
+        }
+        return "SERVICE";
     }
 
     private String resolveStatus(PackageFulfillmentRow row) {
@@ -459,24 +631,16 @@ public class PackageOrderFulfillmentService {
         return defaultText(row.status(), "UNUSED");
     }
 
-    private String statusText(String status, PackageFulfillmentRow row) {
+    private String statusText(String status, String itemType, int usedQuantity, int quantity) {
         return switch (status) {
             case "USED" -> "已使用";
-            case "PARTIAL" -> "已用 " + row.usedQuantity() + "/" + row.quantity();
-            default -> "TICKET".equalsIgnoreCase(row.itemType()) ? "未入园" : "未使用";
+            case "PARTIAL" -> "已用 " + usedQuantity + "/" + quantity;
+            default -> "TICKET".equalsIgnoreCase(itemType) ? "未入园" : "未使用";
         };
     }
 
     private String parentOrderNo(OrderRow row) {
         return row == null ? null : (StringUtils.hasText(row.parentOrderNo()) ? row.parentOrderNo() : row.orderNo());
-    }
-
-    private Map<String, String> parentItemAttributes(String parentOrderNo) {
-        List<OrderItemRow> items = lifecycleMapper.findOrderItems(parentOrderNo);
-        if (items == null || items.isEmpty()) {
-            return Map.of();
-        }
-        return readStringMap(items.get(0).attributes());
     }
 
     private List<Map<String, Object>> readTravelers(String json) {
@@ -489,6 +653,30 @@ public class PackageOrderFulfillmentService {
         } catch (RuntimeException exception) {
             throw new BizException("ORDER_PACKAGE_TRAVELER_INVALID", "套餐出行人格式不正确");
         }
+    }
+
+    private Map<String, Object> readObjectMap(String json) {
+        if (!StringUtils.hasText(json)) {
+            return Map.of();
+        }
+        try {
+            Map<String, Object> map = objectMapper.readValue(json, OBJECT_MAP_TYPE);
+            return map == null ? Map.of() : map;
+        } catch (RuntimeException exception) {
+            return Map.of();
+        }
+    }
+
+    private String stringValue(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String firstCover(TicketProductView product) {
+        if (product == null || product.coverImages() == null || product.coverImages().isEmpty()) {
+            return null;
+        }
+        TicketProductView.ImageAsset cover = product.coverImages().get(0);
+        return cover == null ? null : cover.url();
     }
 
     private Map<String, String> readStringMap(String json) {
