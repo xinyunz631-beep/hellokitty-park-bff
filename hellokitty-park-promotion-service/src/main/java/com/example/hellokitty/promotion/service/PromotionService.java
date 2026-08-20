@@ -542,7 +542,6 @@ public class PromotionService {
      * 套餐支付成功后按模板发放会员券，供 POS 核销。
      */
     @Transactional
-    @Transactional
     public Map<String, Object> issuePackageCoupons(Map<String, Object> request) {
         String userId = textValue(request.get("userId"));
         String orderNo = textValue(request.get("orderNo"));
