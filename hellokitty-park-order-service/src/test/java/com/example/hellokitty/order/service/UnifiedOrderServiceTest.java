@@ -3192,12 +3192,20 @@ class UnifiedOrderServiceTest {
         assertThat(request.payInfo()).singleElement().satisfies(pay ->
                 assertThat(pay.get("PaySum")).isEqualTo("87.42")
         );
-        assertThat(request.goodsInfo()).singleElement().satisfies(line -> {
-            assertThat(line.get("goodscode")).isEqualTo("10707067103");
-            // 商品 79.00 + 净运费 10.00，避免深大收款与实际收入差 10 元
-            assertThat(line.get("PaySum")).isEqualTo("89.00");
-            assertThat(line.get("rebate")).isEqualTo(new java.math.BigDecimal("1.58"));
-        });
+        assertThat(request.goodsInfo()).satisfiesExactly(
+                product -> {
+                    assertThat(product.get("goodscode")).isEqualTo("10707067103");
+                    assertThat(product.get("goodsname")).isEqualTo("测试商品");
+                    assertThat(product.get("PaySum")).isEqualTo("79.00");
+                    assertThat(product.get("rebate")).isEqualTo(new java.math.BigDecimal("1.58"));
+                },
+                freight -> {
+                    assertThat(freight.get("goodscode")).isEqualTo("HKP_MALL_FREIGHT");
+                    assertThat(freight.get("goodsname")).isEqualTo("线上快递费");
+                    assertThat(freight.get("PaySum")).isEqualTo("10.00");
+                    assertThat(freight.get("GoodsCount")).isEqualTo(1L);
+                }
+        );
     }
 
     @Test
@@ -3269,6 +3277,7 @@ class UnifiedOrderServiceTest {
                 },
                 freight -> {
                     assertThat(freight.get("goodscode")).isEqualTo("HKP_MALL_FREIGHT");
+                    assertThat(freight.get("goodsname")).isEqualTo("线上快递费");
                     assertThat(freight.get("PaySum")).isEqualTo("10.00");
                     assertThat(freight.get("GoodsCount")).isEqualTo(1L);
                 }
