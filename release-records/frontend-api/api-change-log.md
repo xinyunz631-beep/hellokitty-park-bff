@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-21 | [商城深大运费单独一行并带快递费名称](changes/2026-08-21-mall-shenda-freight-line.md) | 小程序、hkp-mp、深大/必辉结转 | 行为纠正/无新增路径 | 商城支付后深大 `uploadBill` / 退款单据 | 10 元快递费不再并进商品金额；明细单独一行「线上快递费」。本轮不改 hkp-mp | 待发布 `order` |
 | 2026-08-21 | [物流处理允许无单号发货并隐藏退款单](changes/2026-08-21-admin-logistics-optional-tracking-hide-refund.md) | 后端管理平台、hkp-admin | 校验放宽/列表过滤/无新增路径 | `GET /api/admin-config/orders/logistics`、`PATCH /api/admin-config/orders/logistics/{id}` | 物流单号可空，先改发货；退款单不进物流发货列表 | 待发布 `admin-config,hkp-admin` |
 | 2026-08-20 | [小程序订单套餐子项与控制台对齐](changes/2026-08-20-bff-package-items-align-admin.md) | 小程序、hkp-mp | 字段补齐/行为对齐/无新增路径 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}` | 与控制台同一概念：顶层 `packageItems[]` 即伪子单；`items[]` 仍一行主套餐。明细读子订单号/状态/券码/`trackText`。本轮不改 hkp-mp | UAT 已发 `order,bff`（Jenkins #55 / `8a2ac022`）；未发生产 |
 | 2026-08-20 | [管理端订单详情展示套餐伪子单明细和跟踪](changes/2026-08-20-admin-package-pseudo-suborder-detail.md) | 后端管理平台、hkp-admin | 字段补齐/行为纠正/无新增路径 | `GET /api/admin-config/orders/{id}`、`GET /api/admin-config/orders/{id}/timeline` | 商品表仍只一行主套餐；下面读 `packageItems[]` 展示 7 伪子项、二维码/券号和状态；操作记录与时间线补发券/出票跟踪。不要把伪子项塞进 `items[]`。本轮不改 hkp-mp | 待发布 `admin-config`、`hkp-admin`；只发 UAT |

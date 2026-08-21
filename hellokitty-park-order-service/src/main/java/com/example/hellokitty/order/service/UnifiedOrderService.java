@@ -188,6 +188,10 @@ public class UnifiedOrderService {
 
     private final String shendaDefaultStorageCode;
 
+    private static final String DEFAULT_SHENDA_FREIGHT_GOODS_CODE = "HKP_MALL_FREIGHT";
+
+    private static final String SHENDA_FREIGHT_GOODS_NAME = "线上快递费";
+
     private final String shendaFreightGoodsCode;
 
     private final boolean hotelPackageTicketOrderEnabled;
@@ -6648,6 +6652,7 @@ public class UnifiedOrderService {
                     attributes.get("skuId"),
                     item.itemId()
             )));
+            line.put("goodsname", firstNonBlank(item.itemName(), attributes.get("productName")));
             line.put("GoodsCount", signedQuantity);
             line.put("sellprice", yuan(item.unitPriceCent()));
             line.put("rebate", yuan(refund ? -lineDiscount : lineDiscount));
@@ -6676,7 +6681,8 @@ public class UnifiedOrderService {
 
     /**
      * 深大结转核对收款（PayInfo）与商品实收（GoodsInfo PaySum-rebate）。
-     * 本地商城满 200 以下收 10 元运费时，必须把净运费带进 GoodsInfo，否则深大实际收入少运费金额。
+     * 本地商城满 200 以下收 10 元运费时，净运费必须单独成行，名称固定为「线上快递费」，
+     * 不能并进商品金额，否则必辉明细没有快递费名称、商品金额多 10 元。
      */
     private void appendShendaNetFreight(
             OrderLifecycleMapper.OrderRow row,
@@ -6691,19 +6697,17 @@ public class UnifiedOrderService {
             return;
         }
         long signedFreightCent = refund ? -netFreightCent : netFreightCent;
-        if (StringUtils.hasText(shendaFreightGoodsCode)) {
-            Map<String, Object> freightLine = new LinkedHashMap<>();
-            freightLine.put("goodscode", normalizeShendaGoodsCode(shendaFreightGoodsCode));
-            freightLine.put("GoodsCount", refund ? -1L : 1L);
-            freightLine.put("sellprice", yuan(netFreightCent));
-            freightLine.put("rebate", yuan(0L));
-            freightLine.put("PaySum", yuan(signedFreightCent).toPlainString());
-            goods.add(freightLine);
-            return;
-        }
-        Map<String, Object> last = goods.get(goods.size() - 1);
-        BigDecimal currentPaySum = new BigDecimal(String.valueOf(last.get("PaySum")));
-        last.put("PaySum", currentPaySum.add(yuan(signedFreightCent)).toPlainString());
+        String freightCode = StringUtils.hasText(shendaFreightGoodsCode)
+                ? shendaFreightGoodsCode
+                : DEFAULT_SHENDA_FREIGHT_GOODS_CODE;
+        Map<String, Object> freightLine = new LinkedHashMap<>();
+        freightLine.put("goodscode", normalizeShendaGoodsCode(freightCode));
+        freightLine.put("goodsname", SHENDA_FREIGHT_GOODS_NAME);
+        freightLine.put("GoodsCount", refund ? -1L : 1L);
+        freightLine.put("sellprice", yuan(netFreightCent));
+        freightLine.put("rebate", yuan(0L));
+        freightLine.put("PaySum", yuan(signedFreightCent).toPlainString());
+        goods.add(freightLine);
     }
 
     private List<Map<String, Object>> shendaPayInfo(

@@ -8,3 +8,5 @@ hellokitty:
       default-location-code: ${ORDER_SHENDA_DEFAULT_LOCATION_CODE:001045}
       # 默认深大仓库编码。订单上下文或商品属性存在 shendaStorageCode/storageCode/warehouseId 时优先使用上下文。
       default-storage-code: ${ORDER_SHENDA_DEFAULT_STORAGE_CODE:001041}
+      # 商城净运费单独成行；明细名称固定「线上快递费」。深大已有对应编码时改这里。
+      freight-goods-code: ${ORDER_SHENDA_FREIGHT_GOODS_CODE:HKP_MALL_FREIGHT}
