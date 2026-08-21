@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-21 | [物流处理允许无单号发货并隐藏退款单](changes/2026-08-21-admin-logistics-optional-tracking-hide-refund.md) | 后端管理平台、hkp-admin | 校验放宽/列表过滤/无新增路径 | `GET /api/admin-config/orders/logistics`、`PATCH /api/admin-config/orders/logistics/{id}` | 物流单号可空，先改发货；退款单不进物流发货列表 | 待发布 `admin-config,hkp-admin` |
 | 2026-08-19 | [管理端选见面会不再落到快速通](changes/2026-08-19-mascot-not-fastpass.md) | 后端管理平台、hkp-admin、小程序 | 行为修复/无新增路径 | `/api/admin-config/ticket/products**`、`GET /api/bff/tickets/products` | 选「见面会」后分区和分类名不再跳回「快速通」；小程序 Tab 跟分类名 | 待发布 `admin-config,hkp-admin`；美乐蒂见面会商品需再保存一次 |
 | 2026-08-18 | [结算可用折扣券按折扣率打几折](changes/2026-08-18-percent-coupon-quote.md) | 小程序、hkp-mp | 行为修复/响应字段补齐 | `GET /api/bff/promotion/coupons/available`、`POST /api/bff/promotion/quote`、`POST /api/bff/orders/confirm` | 折扣券补 `discountPercent`，结算页可展示 5 折；选中后按折扣率试算，不再当 0 元立减。本轮不改 hkp-mp | 待本地定向测试后提交；待发布 `promotion` |
 | 2026-08-18 | [跨业态门票套餐 productType=package](changes/2026-08-18-ticket-package.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 新增类型/新增接口/拆单履约 | `GET /api/bff/tickets/packages/{productCode}`、`/api/bff/tickets/products**`、`/api/bff/orders**`、`/api/admin-config/ticket/products**` | 新增独立套餐 Tab 与 7 子项；不要复用 combo；本轮不改 hkp-mp，hkp-admin 可配置套餐 | 待发布 admin-config(含V116),order(含V7),promotion,bff,hkp-admin |
