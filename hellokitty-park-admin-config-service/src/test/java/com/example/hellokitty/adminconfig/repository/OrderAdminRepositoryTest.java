@@ -1127,6 +1127,7 @@ class OrderAdminRepositoryTest {
                 startCaptor.capture(), endCaptor.capture());
         assertThat(startCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:00:00+08:00"));
         assertThat(endCaptor.getValue()).isEqualTo(OffsetDateTime.parse("2026-06-12T09:31:00+08:00"));
+        verify(mapper).completeRefundedAftersaleCandidates(eq("ticket"), any());
         verify(mapper).resolveCompletedOrderRiskCandidates(eq("ticket"), any());
         verify(mapper).upsertOrderRiskCandidates(eq("ticket"),
                 eq(OffsetDateTime.parse("2026-06-12T09:00:00+08:00")),
@@ -1373,6 +1374,7 @@ class OrderAdminRepositoryTest {
         assertThat(todoItems.getFirst().get("todoTypeDisplay")).isEqualTo("风险处理");
         assertThat(todoItems.getFirst().get("statusDisplay")).isEqualTo("待审核");
         assertThat(todoItems.getFirst().get("title")).isEqualTo("退款申请");
+        verify(mapper).completeRefundedAftersaleCandidates(isNull(), any());
         verify(mapper).resolveCompletedOrderRiskCandidates(isNull(), any());
     }
 

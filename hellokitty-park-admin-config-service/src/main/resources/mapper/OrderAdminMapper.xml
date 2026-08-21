@@ -2192,6 +2192,31 @@
                   r.id DESC
     </select>
 
+    <update id="completeRefundedAftersaleCandidates">
+        UPDATE admin_order_aftersale a
+           SET aftersale_status = 'completed',
+               payload = COALESCE(a.payload, '{}'::jsonb) || jsonb_build_object(
+                   'aftersaleStatus', 'completed',
+                   'autoClosed', true,
+                   'autoClosedReason', '订单已全额退款，系统自动完结待审核售后',
+                   'updatedAt', to_char(#{now} AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
+               ),
+               updated_by = 'system',
+               updated_at = #{now},
+               version = a.version + 1
+          FROM park_order o
+         WHERE a.order_no = o.order_no
+           AND a.deleted = FALSE
+           AND o.deleted = FALSE
+           AND a.aftersale_type = 'refund'
+           AND a.aftersale_status IN ('pendingReview', 'processing')
+           AND o.order_status = 'REFUNDED'
+           AND COALESCE(o.refund_status, 'NONE') = 'REFUNDED'
+        <if test="businessType != null">
+           AND a.business_type = #{businessType}
+        </if>
+    </update>
+
     <update id="resolveCompletedOrderRiskCandidates">
         UPDATE admin_order_risk r
            SET risk_status = 'resolved',

@@ -234,6 +234,11 @@ public interface OrderLifecycleMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int completePendingRefundAftersales(
+            @Param("orderNo") String orderNo,
+            @Param("now") OffsetDateTime now
+    );
+
     int updateAftersaleApplication(
             @Param("recordId") String recordId,
             @Param("aftersaleStatus") String aftersaleStatus,

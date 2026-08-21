@@ -1417,6 +1417,7 @@ public class UnifiedOrderService {
         );
         if ("REFUNDED".equals(refundStatus)) {
             decreaseMallProductSalesIfNeeded(row, items);
+            closeLeftoverRefundAftersales(row.orderNo());
         }
         refundReturnPromotionQuietly(
                 row.userId(),
@@ -1661,6 +1662,7 @@ public class UnifiedOrderService {
         }
         if ("REFUNDED".equals(refundStatus)) {
             decreaseMallProductSalesIfNeeded(row, items);
+            closeLeftoverRefundAftersales(row.orderNo());
         }
         refundReturnPromotionQuietly(
                 row.userId(),
@@ -1682,6 +1684,16 @@ public class UnifiedOrderService {
                 ))
         );
         publishRefundSucceededAfterCommit(row, refund.refundNo(), refund.refundAmountCent(), refundStatus, payload);
+    }
+
+    private void closeLeftoverRefundAftersales(String orderNo) {
+        if (!StringUtils.hasText(orderNo)) {
+            return;
+        }
+        int closed = lifecycleMapper.completePendingRefundAftersales(orderNo, OffsetDateTime.now(clock));
+        if (closed > 0) {
+            log.info("order.aftersale.auto-closed-after-refund orderNo={} closedCount={}", orderNo, closed);
+        }
     }
 
     private void publishRefundSucceededAfterCommit(

@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-21 | [整单退款后自动完结售后和风险待办](changes/2026-08-21-refunded-order-auto-close-todos.md) | 后端管理平台、hkp-admin | 行为纠正/无新增路径 | 工作台待办、售后列表、风险列表 | 全额退款后不再留待审核售后/风险处理 | 待发布 `order,admin-config` |
 | 2026-08-21 | [商城深大运费单独一行并带快递费名称](changes/2026-08-21-mall-shenda-freight-line.md) | 小程序、hkp-mp、深大/必辉结转 | 行为纠正/无新增路径 | 商城支付后深大 `uploadBill` / 退款单据 | 10 元快递费不再并进商品金额；明细单独一行「线上快递费」。本轮不改 hkp-mp | 待发布 `order` |
 | 2026-08-21 | [物流处理允许无单号发货并隐藏退款单](changes/2026-08-21-admin-logistics-optional-tracking-hide-refund.md) | 后端管理平台、hkp-admin | 校验放宽/列表过滤/无新增路径 | `GET /api/admin-config/orders/logistics`、`PATCH /api/admin-config/orders/logistics/{id}` | 物流单号可空，先改发货；退款单不进物流发货列表 | 待发布 `admin-config,hkp-admin` |
 | 2026-08-19 | [管理端选见面会不再落到快速通](changes/2026-08-19-mascot-not-fastpass.md) | 后端管理平台、hkp-admin、小程序 | 行为修复/无新增路径 | `/api/admin-config/ticket/products**`、`GET /api/bff/tickets/products` | 选「见面会」后分区和分类名不再跳回「快速通」；小程序 Tab 跟分类名 | 待发布 `admin-config,hkp-admin`；美乐蒂见面会商品需再保存一次 |

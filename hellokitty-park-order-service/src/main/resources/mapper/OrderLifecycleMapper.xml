@@ -889,6 +889,24 @@
         )
     </insert>
 
+    <update id="completePendingRefundAftersales">
+        UPDATE admin_order_aftersale
+           SET aftersale_status = 'completed',
+               payload = COALESCE(payload, '{}'::jsonb) || jsonb_build_object(
+                   'aftersaleStatus', 'completed',
+                   'autoClosed', true,
+                   'autoClosedReason', '订单已全额退款，系统自动完结待审核售后',
+                   'updatedAt', to_char(#{now} AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
+               ),
+               updated_by = 'system',
+               updated_at = #{now},
+               version = version + 1
+         WHERE order_no = #{orderNo}
+           AND deleted = FALSE
+           AND aftersale_type = 'refund'
+           AND aftersale_status IN ('pendingReview', 'processing')
+    </update>
+
     <update id="updateAftersaleApplication">
         UPDATE admin_order_aftersale
            SET aftersale_status = #{aftersaleStatus},
