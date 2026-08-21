@@ -1144,19 +1144,26 @@
            AND deleted = FALSE
     </update>
 
+    <sql id="MallOrderNotRefundedPredicate">
+        o.order_status NOT IN ('REFUNDED', 'REFUNDING', 'REFUND_REQUESTED', 'AFTER_SALE', 'PART_REFUNDED')
+        AND COALESCE(o.refund_status, 'NONE') NOT IN ('REFUNDED', 'REQUESTED', 'PROCESSING', 'PART_REFUNDED')
+    </sql>
+
     <sql id="LogisticsRowsCte">
         WITH rows AS (
-            SELECT logistics_id,
-                   order_no,
-                   business_type,
-                   logistics_status,
-                   status_text,
-                   payload,
-                   operator_name AS operator,
-                   updated_at,
+            SELECT l.logistics_id,
+                   l.order_no,
+                   l.business_type,
+                   l.logistics_status,
+                   l.status_text,
+                   l.payload,
+                   l.operator_name AS operator,
+                   l.updated_at,
                    0 AS source_rank
-              FROM admin_order_logistics
-             WHERE deleted = FALSE
+              FROM admin_order_logistics l
+              JOIN park_order o ON o.order_no = l.order_no AND o.deleted = FALSE
+             WHERE l.deleted = FALSE
+               AND <include refid="MallOrderNotRefundedPredicate"/>
             UNION ALL
             SELECT CONCAT('FULFILLMENT_', f.fulfillment_no) AS logistics_id,
                    f.order_no,
@@ -1213,6 +1220,7 @@
               JOIN park_order o ON o.order_no = f.order_no AND o.deleted = FALSE
              WHERE f.scene_type = 'MALL'
                AND f.fulfillment_type = 'MALL_DELIVERY'
+               AND <include refid="MallOrderNotRefundedPredicate"/>
                AND NOT EXISTS (
                    SELECT 1
                      FROM admin_order_logistics l

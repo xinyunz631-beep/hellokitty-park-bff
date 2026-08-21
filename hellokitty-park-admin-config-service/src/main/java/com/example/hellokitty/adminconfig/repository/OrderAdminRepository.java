@@ -582,7 +582,10 @@ public class OrderAdminRepository {
         String status = normalizeRequired(text(payload.get("logisticsStatus")), LOGISTICS_STATUSES,
                 "ADMIN_ORDER_LOGISTICS_STATUS_INVALID", "物流状态不合法");
         String companyName = requireText(payload.get("companyName"), "ADMIN_ORDER_LOGISTICS_COMPANY_REQUIRED", "物流公司不能为空");
-        String trackingNumber = requireText(payload.get("trackingNumber"), "ADMIN_ORDER_LOGISTICS_TRACKING_REQUIRED", "运单号不能为空");
+        String trackingNumber = text(payload.get("trackingNumber"));
+        if (trackingNumber == null) {
+            trackingNumber = "";
+        }
         String remark = requireText(payload.get("remark"), "ADMIN_ORDER_REMARK_REQUIRED", "处理备注不能为空");
         if ("exception".equals(status)) {
             requireText(payload.get("exceptionReason"), "ADMIN_ORDER_LOGISTICS_EXCEPTION_REASON_REQUIRED", "物流异常原因不能为空");

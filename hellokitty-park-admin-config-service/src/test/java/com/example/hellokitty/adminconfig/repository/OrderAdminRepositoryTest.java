@@ -845,6 +845,28 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void updateLogisticsAllowsEmptyTrackingNumber() {
+        when(mapper.findLogisticsByIdentity("LOG-1"))
+                .thenReturn(logisticsRow("pendingShipment", "待发货", "{}"))
+                .thenReturn(logisticsRow("collected", "已揽收", "{\"trackingNumber\":\"\"}"));
+        when(mapper.updateLogistics(eq("LOG-1"), eq("collected"), eq("已揽收"), eq(""),
+                anyString(), eq("当前用户"), any())).thenReturn(1);
+
+        Map<String, Object> response = repository.updateLogistics("LOG-1", Map.of(
+                "companyName", "韵达快递",
+                "trackingNumber", "",
+                "logisticsStatus", "collected",
+                "remark", "先发货后补单号"
+        ));
+
+        ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mapper).updateLogistics(eq("LOG-1"), eq("collected"), eq("已揽收"), eq(""),
+                payloadCaptor.capture(), eq("当前用户"), any());
+        assertThat(payloadCaptor.getValue()).contains("\"trackingNumber\":\"\"");
+        assertThat(response.get("statusText")).isEqualTo("已揽收");
+    }
+
+    @Test
     void updateLogisticsPersistsTrackingNumberAndGeneratedStatusText() {
         when(mapper.findLogisticsByIdentity("LOG-1"))
                 .thenReturn(logisticsRow("pendingShipment", "待发货", "{}"))
