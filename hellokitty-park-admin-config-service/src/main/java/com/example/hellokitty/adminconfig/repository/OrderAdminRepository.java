@@ -1277,6 +1277,8 @@ public class OrderAdminRepository {
 
     private void syncOrderRiskCandidates(String businessType, TimeWindow timeWindow) {
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        // 整单已退款时，先关掉残留待审核售后，再自动完结对应风险待办
+        orderAdminMapper.completeRefundedAftersaleCandidates(businessType, now);
         // 已退款/取消等闭环风险全局自动完结，避免历史“退款完成复核”继续污染异常风险统计
         orderAdminMapper.resolveCompletedOrderRiskCandidates(businessType, now);
         if (timeWindow.startAt() == null || timeWindow.endExclusive() == null) {
