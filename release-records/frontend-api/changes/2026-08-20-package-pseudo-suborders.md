@@ -22,7 +22,7 @@
 
 - 身份：`subOrderNo`、`pseudoSubOrder=true`、`itemNo`、`itemType`、`itemName`、`quantity`、`usedQuantity`
 - 状态：`status`=`UNUSED/PARTIAL/USED`，`statusText`，`qrDisplayStatus`=`ACTIVE/GRAY`
-- 二维码：`qrCodePayload`、`codeImage`、`qrImage`，以及 `qr.{source,qrCodePayload,codeImage,qrImage,displayStatus}`。券项 `qr.source=COUPON`、payload 为券号；门票/APK 项共用主单智游宝码 `qr.source=PARENT_TICKET`
+- 二维码：`qrCodePayload`、`codeImage`、`qrImage`，以及 `qr.{source,qrCodePayload,codeImage,qrImage,displayStatus}`。券项 `qr.source=COUPON`、payload 为券号；门票项共用主单智游宝码 `qr.source=PARENT_TICKET`；速享/见面会/剧场为本地快速通独立码 `qr.source=LOCAL_FAST_PASS`（见 [2026-08-24-package-local-fast-pass-qr.md](2026-08-24-package-local-fast-pass-qr.md)）
 - 点击详情：`detailKind`=`COUPON/TICKET/SERVICE`，`detailPath`、`couponNo`、`productCode`、`product{title,coverImage,usageInstructionHtml,...}`
 
 列表不返回码图，只保留状态和 `qrCodePayload`；订单详情返回码图。全部子项 `USED` 后主码 `qrDisplayStatus=GRAY`。

@@ -99,6 +99,7 @@ public class TicketAdminRepository {
     private static final Set<String> PACKAGE_FULFILLMENT_TYPES = Set.of(
             "MEMBER_COUPON",
             "ZHIYOUBAO",
+            "LOCAL_FAST_PASS",
             "APK"
     );
 
@@ -2159,6 +2160,9 @@ public class TicketAdminRepository {
             return defaultPackageFulfillmentType(itemType);
         }
         normalized = normalized.toUpperCase(Locale.ROOT).replace('-', '_');
+        if ("APK".equals(normalized) && Set.of("FAST_PASS", "MASCOT", "THEATER").contains(itemType)) {
+            normalized = "LOCAL_FAST_PASS";
+        }
         if (!PACKAGE_FULFILLMENT_TYPES.contains(normalized)) {
             throw new BizException("ADMIN_TICKET_PACKAGE_FULFILLMENT_INVALID", "不支持的套餐履约方式：" + fulfillmentType);
         }
@@ -2168,7 +2172,7 @@ public class TicketAdminRepository {
     private String defaultPackageFulfillmentType(String itemType) {
         return switch (itemType) {
             case "TICKET" -> "ZHIYOUBAO";
-            case "FAST_PASS", "MASCOT", "THEATER" -> "APK";
+            case "FAST_PASS", "MASCOT", "THEATER" -> "LOCAL_FAST_PASS";
             default -> "MEMBER_COUPON";
         };
     }
@@ -2189,6 +2193,7 @@ public class TicketAdminRepository {
     private String packageFulfillmentTypeText(String fulfillmentType) {
         return switch (fulfillmentType) {
             case "ZHIYOUBAO" -> "智游宝出票，作为订单主二维码";
+            case "LOCAL_FAST_PASS" -> "本地快速通出码，APK 扫子项二维码核销";
             case "APK" -> "扫主二维码核销";
             default -> "支付成功发会员券，POS 核销";
         };

@@ -3244,7 +3244,7 @@ public class OrderAdminRepository {
             TicketFulfillmentHint ticketHint
     ) {
         LinkedHashMap<String, Object> qr = new LinkedHashMap<>();
-        boolean usesParentTicket = "ZHIYOUBAO".equalsIgnoreCase(fulfillmentType) || "APK".equalsIgnoreCase(fulfillmentType);
+        boolean usesParentTicket = "ZHIYOUBAO".equalsIgnoreCase(fulfillmentType);
         if (usesParentTicket && ticketHint != null) {
             Map<String, Object> fields = payload(ticketHint.voucherPayload());
             String codeImage = firstText(text(fields.get("codeImage")), text(fields.get("qrImage")), text(fields.get("img")));
@@ -3319,6 +3319,11 @@ public class OrderAdminRepository {
         if ("MEMBER_COUPON".equalsIgnoreCase(firstText(row.fulfillmentType(), ""))) {
             return StringUtils.hasText(couponNo) ? name + "，券号 " + couponNo : name + "，待发券";
         }
+        if ("LOCAL_FAST_PASS".equalsIgnoreCase(firstText(row.fulfillmentType(), ""))
+                || "LOCAL_FAST_PASS_VOUCHER".equalsIgnoreCase(firstText(row.fulfillmentType(), ""))) {
+            String ticketNo = firstText(text(payload(row.payload()).get("ticketNo")), text(payload(row.payload()).get("qrCodePayload")));
+            return StringUtils.hasText(ticketNo) ? name + "，快速通码 " + ticketNo : name + "，本地快速通出码";
+        }
         if ("APK".equalsIgnoreCase(firstText(row.fulfillmentType(), ""))) {
             return name + "，扫主码核销";
         }
@@ -3359,6 +3364,7 @@ public class OrderAdminRepository {
     private String packageFulfillmentTypeText(String fulfillmentType) {
         return switch (firstText(fulfillmentType, "").toUpperCase(Locale.ROOT)) {
             case "ZHIYOUBAO" -> "智游宝出票";
+            case "LOCAL_FAST_PASS", "LOCAL_FAST_PASS_VOUCHER" -> "本地快速通出码";
             case "APK" -> "扫主码核销";
             default -> "会员券 POS 核销";
         };

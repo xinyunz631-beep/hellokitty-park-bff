@@ -2,6 +2,22 @@ package com.example.hellokitty.order.service;
 
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
+import java.util.HashMap;
+import java.util.Base64;
+import java.time.ZoneOffset;
+import java.time.OffsetDateTime;
+import java.time.LocalTime;
+import java.io.ByteArrayOutputStream;
+import java.awt.image.BufferedImage;
+import java.awt.Color;
+import javax.imageio.ImageIO;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.WriterException;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.BarcodeFormat;
+import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
@@ -37,6 +53,12 @@ public class PackageOrderFulfillmentService {
     private static final Logger log = LoggerFactory.getLogger(PackageOrderFulfillmentService.class);
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private static final ZoneOffset DEFAULT_ZONE_OFFSET = ZoneOffset.ofHours(8);
+
+    private static final java.util.Set<String> LOCAL_FAST_PASS_ITEM_TYPES = java.util.Set.of(
+            "FAST_PASS", "MASCOT", "THEATER"
+    );
 
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {
     };
@@ -269,7 +291,11 @@ public class PackageOrderFulfillmentService {
 
     private void dispatchPackageItem(OrderRow parent, TicketProductView.PackageItem item) {
         String couponNo = null;
-        if ("MEMBER_COUPON".equalsIgnoreCase(item.fulfillmentType())) {
+        String status = "UNUSED";
+        Map<String, Object> payload = catalogPayload(item);
+        payload.put("pseudoSubOrder", true);
+        String fulfillmentType = resolveFulfillmentType(item);
+        if ("MEMBER_COUPON".equalsIgnoreCase(fulfillmentType)) {
             try {
                 couponNo = issueCoupons(parent, parent.orderNo(), item);
             } catch (RuntimeException exception) {
@@ -281,13 +307,25 @@ public class PackageOrderFulfillmentService {
                         exception
                 );
             }
-        }
-        Map<String, Object> payload = catalogPayload(item);
-        payload.put("pseudoSubOrder", true);
-        payload.put("couponNo", couponNo);
-        if (StringUtils.hasText(couponNo)) {
-            payload.put("qrCodePayload", couponNo);
-            payload.put("qrSource", "COUPON");
+            payload.put("couponNo", couponNo);
+            if (StringUtils.hasText(couponNo)) {
+                payload.put("qrCodePayload", couponNo);
+                payload.put("qrSource", "COUPON");
+            }
+        } else if (isLocalFastPassItem(item.itemType(), fulfillmentType)) {
+            try {
+                issueLocalFastPass(parent, item, payload);
+            } catch (RuntimeException exception) {
+                status = "FAILED";
+                payload.put("errorMessage", firstText(exception.getMessage(), "快速通出码失败"));
+                log.error(
+                        "order.package.local-fast-pass.issue.failed parentOrderNo={} itemNo={} error={}",
+                        parent.orderNo(),
+                        item.itemNo(),
+                        exception.getMessage(),
+                        exception
+                );
+            }
         }
         lifecycleMapper.insertPackageFulfillment(
                 parent.orderNo(),
@@ -296,9 +334,9 @@ public class PackageOrderFulfillmentService {
                 item.itemType(),
                 item.itemName(),
                 Math.max(item.quantity(), 1),
-                defaultText(item.fulfillmentType(), "MEMBER_COUPON"),
-                verifySource(item),
-                "UNUSED",
+                fulfillmentType,
+                verifySource(item.itemType(), fulfillmentType),
+                status,
                 couponNo,
                 toJson(payload)
         );
@@ -315,7 +353,8 @@ public class PackageOrderFulfillmentService {
         }
         for (PackageFulfillmentRow row : rows) {
             String fulfillmentType = defaultText(row.fulfillmentType(), "").toUpperCase(Locale.ROOT);
-            if (!"ZHIYOUBAO".equals(fulfillmentType) && !"APK".equals(fulfillmentType)) {
+            // 仅门票主码挂共享二维码；速享/见面会/剧场各自出本地快速通码。
+            if (!"ZHIYOUBAO".equals(fulfillmentType)) {
                 continue;
             }
             Map<String, Object> payload = new LinkedHashMap<>(readObjectMap(row.payload()));
@@ -385,6 +424,7 @@ public class PackageOrderFulfillmentService {
         ));
         item.put("couponTemplateId", catalog == null ? stored.get("couponTemplateId") : catalog.couponTemplateId());
         item.put("couponNo", couponNo);
+        item.put("ticketNo", firstText(stringValue(stored.get("ticketNo")), stringValue(stored.get("qrCodePayload"))));
         item.put("detailKind", detailKind(fulfillmentType, itemType));
         item.put("detailPath", "/api/bff/orders/" + parentOrderNo + "/package-items/" + itemNo);
         if (StringUtils.hasText(couponNo)) {
@@ -393,8 +433,9 @@ public class PackageOrderFulfillmentService {
         if (StringUtils.hasText(stringValue(item.get("productCode")))) {
             item.put("productDetailPath", "/api/bff/tickets/products/" + item.get("productCode"));
         }
+                String effectiveFulfillmentType = normalizeFulfillmentType(fulfillmentType, itemType);
         Map<String, Object> qr = qrView(stored, couponNo, listView);
-        if (usesParentTicket(fulfillmentType, itemType) && parentQr != null && !parentQr.isEmpty()) {
+        if (usesParentTicket(effectiveFulfillmentType, itemType) && parentQr != null && !parentQr.isEmpty()) {
             qr.putAll(parentQr);
             qr.put("source", "PARENT_TICKET");
         }
@@ -601,9 +642,14 @@ public class PackageOrderFulfillmentService {
         if (item == null) {
             return "POS";
         }
-        return switch (defaultText(item.fulfillmentType(), "").toUpperCase(Locale.ROOT)) {
+        return verifySource(item.itemType(), resolveFulfillmentType(item));
+    }
+
+    private String verifySource(String itemType, String fulfillmentType) {
+        String normalized = normalizeFulfillmentType(fulfillmentType, itemType).toUpperCase(Locale.ROOT);
+        return switch (normalized) {
             case "ZHIYOUBAO" -> "ZHIYOUBAO";
-            case "APK" -> "APK";
+            case "LOCAL_FAST_PASS", "LOCAL_FAST_PASS_VOUCHER", "APK" -> "APK";
             default -> "POS";
         };
     }
@@ -614,6 +660,7 @@ public class PackageOrderFulfillmentService {
             case "PHOTO" -> "旅拍门店核销";
             case "MALL_COUPON" -> "商品店铺 POS 核销";
             case "TICKET" -> "智游宝入园核销";
+            case "FAST_PASS", "MASCOT", "THEATER" -> "APK 扫快速通码核销";
             default -> "扫主二维码核销";
         };
     }
@@ -634,6 +681,7 @@ public class PackageOrderFulfillmentService {
     private String fulfillmentTypeText(String fulfillmentType) {
         return switch (defaultText(fulfillmentType, "").toUpperCase(Locale.ROOT)) {
             case "ZHIYOUBAO" -> "智游宝出票";
+            case "LOCAL_FAST_PASS", "LOCAL_FAST_PASS_VOUCHER" -> "本地快速通出码";
             case "APK" -> "扫主码核销";
             default -> "会员券 POS 核销";
         };
@@ -644,6 +692,9 @@ public class PackageOrderFulfillmentService {
             return "COUPON";
         }
         if ("TICKET".equalsIgnoreCase(itemType) || "ZHIYOUBAO".equalsIgnoreCase(fulfillmentType)) {
+            return "TICKET";
+        }
+        if (isLocalFastPassItem(itemType, fulfillmentType)) {
             return "TICKET";
         }
         return "SERVICE";
@@ -660,6 +711,9 @@ public class PackageOrderFulfillmentService {
         }
         if (row.usedQuantity() > 0) {
             return "PARTIAL";
+        }
+        if ("FAILED".equalsIgnoreCase(row.status())) {
+            return "FAILED";
         }
         if (usesParentTicket(fulfillmentType, itemType) && ticketFailed(ticketFulfillment)) {
             return "FAILED";
@@ -702,6 +756,11 @@ public class PackageOrderFulfillmentService {
         if ("MEMBER_COUPON".equalsIgnoreCase(firstText(fulfillmentType, ""))) {
             return StringUtils.hasText(couponNo) ? name + "，券号 " + couponNo : name + "，待发券";
         }
+        if (isLocalFastPassItem(stringValue(item.get("itemType")), fulfillmentType)
+                || "LOCAL_FAST_PASS".equalsIgnoreCase(firstText(fulfillmentType, ""))) {
+            String ticketNo = firstText(stringValue(item.get("ticketNo")), stringValue(item.get("qrCodePayload")));
+            return StringUtils.hasText(ticketNo) ? name + "，快速通码 " + ticketNo : name + "，本地快速通出码";
+        }
         if ("APK".equalsIgnoreCase(firstText(fulfillmentType, ""))) {
             return name + "，扫主码核销";
         }
@@ -712,9 +771,209 @@ public class PackageOrderFulfillmentService {
     }
 
     private boolean usesParentTicket(String fulfillmentType, String itemType) {
+        if (isLocalFastPassItem(itemType, fulfillmentType)) {
+            return false;
+        }
         return "ZHIYOUBAO".equalsIgnoreCase(firstText(fulfillmentType, ""))
-                || "APK".equalsIgnoreCase(firstText(fulfillmentType, ""))
                 || "TICKET".equalsIgnoreCase(firstText(itemType, ""));
+    }
+
+    private boolean isLocalFastPassItem(String itemType, String fulfillmentType) {
+        String type = defaultText(itemType, "").toUpperCase(Locale.ROOT);
+        if (LOCAL_FAST_PASS_ITEM_TYPES.contains(type)) {
+            return true;
+        }
+        String fulfillment = defaultText(fulfillmentType, "").toUpperCase(Locale.ROOT);
+        return "LOCAL_FAST_PASS".equals(fulfillment) || "LOCAL_FAST_PASS_VOUCHER".equals(fulfillment);
+    }
+
+    private String resolveFulfillmentType(TicketProductView.PackageItem item) {
+        if (item == null) {
+            return "MEMBER_COUPON";
+        }
+        if (isLocalFastPassItem(item.itemType(), item.fulfillmentType())) {
+            return "LOCAL_FAST_PASS";
+        }
+        return defaultText(item.fulfillmentType(), "MEMBER_COUPON");
+    }
+
+    private String normalizeFulfillmentType(String fulfillmentType, String itemType) {
+        if (isLocalFastPassItem(itemType, fulfillmentType)) {
+            return "LOCAL_FAST_PASS";
+        }
+        return defaultText(fulfillmentType, "MEMBER_COUPON");
+    }
+
+    private void issueLocalFastPass(OrderRow parent, TicketProductView.PackageItem item, Map<String, Object> payload) {
+        LocalDate visitDate = resolveVisitDate(parent);
+        int totalUseTimes = Math.max(item.quantity(), 1);
+        String ticketNo = BusinessNoGenerator.nextOrderRelatedNo("TK");
+        String qrCodePayload = ticketNo;
+        String codeImage = generateLocalTicketQrCodeImage(qrCodePayload);
+        String fulfillmentNo = BusinessNoGenerator.nextOrderRelatedNo("FF");
+        String lineNo = "PKG-" + defaultText(item.itemNo(), "ITEM");
+        String productCode = firstText(item.refProductCode(), item.itemNo());
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        Map<String, Object> voucherPayload = new LinkedHashMap<>();
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("ticketCode", ticketNo);
+        fields.put("voucherCode", ticketNo);
+        fields.put("qrCodePayload", qrCodePayload);
+        fields.put("codeImage", codeImage);
+        fields.put("ticketStatus", "WAIT_USE");
+        fields.put("usedNum", "0");
+        fields.put("totalNum", String.valueOf(totalUseTimes));
+        fields.put("orderCode", parent.orderNo());
+        fields.put("subOrderCode", lineNo);
+        fields.put("visitDate", visitDate.toString());
+        fields.put("productType", "fastPass");
+        fields.put("categorySection", "fastPass");
+        fields.put("packageItemNo", defaultText(item.itemNo(), ""));
+        fields.put("packageItemType", defaultText(item.itemType(), ""));
+        voucherPayload.put("source", "LOCAL_FAST_PASS");
+        voucherPayload.put("ticketCode", ticketNo);
+        voucherPayload.put("voucherCode", ticketNo);
+        voucherPayload.put("qrCodePayload", qrCodePayload);
+        voucherPayload.put("codeImage", codeImage);
+        voucherPayload.put("fields", fields);
+        lifecycleMapper.insertFulfillment(
+                fulfillmentNo,
+                parent.orderNo(),
+                lineNo,
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "LOCAL",
+                ticketNo,
+                ticketNo,
+                toJson(voucherPayload),
+                null
+        );
+        lifecycleMapper.insertTicketInstance(
+                ticketNo,
+                parent.orderNo(),
+                lineNo,
+                productCode,
+                productCode,
+                defaultText(item.itemName(), item.itemNo()),
+                "",
+                "",
+                "",
+                maskName(parent.contactName()),
+                maskName(parent.contactName()),
+                maskMobile(parent.contactPhone()),
+                "",
+                toJson(Map.of(
+                        "source", "PACKAGE_LOCAL_FAST_PASS",
+                        "itemNo", defaultText(item.itemNo(), ""),
+                        "itemType", defaultText(item.itemType(), "")
+                )),
+                visitDate,
+                visitDate.atTime(LocalTime.MIN).atOffset(DEFAULT_ZONE_OFFSET),
+                visitDate.atTime(LocalTime.MAX).withNano(0).atOffset(DEFAULT_ZONE_OFFSET),
+                "unused",
+                qrCodePayload,
+                totalUseTimes,
+                totalUseTimes,
+                0,
+                "none",
+                "miniProgram",
+                "",
+                now,
+                toJson(Map.of(
+                        "source", "LOCAL_FAST_PASS",
+                        "fulfillmentNo", fulfillmentNo,
+                        "lineNo", lineNo,
+                        "packageItemNo", defaultText(item.itemNo(), "")
+                )),
+                "order-service"
+        );
+        lifecycleMapper.insertTicketInstanceOperationLog(
+                BusinessNoGenerator.nextOrderRelatedNo("TL"),
+                ticketNo,
+                parent.orderNo(),
+                "issue",
+                "success",
+                "system",
+                "order-service",
+                "",
+                null,
+                "unused",
+                "LOCAL_FAST_PASS_ISSUE",
+                "套餐快速通自产码出票",
+                toJson(Map.of("ticketNo", ticketNo, "orderNo", parent.orderNo(), "itemNo", defaultText(item.itemNo(), ""))),
+                toJson(Map.of("status", "unused", "totalUseTimes", totalUseTimes)),
+                now
+        );
+        payload.put("ticketNo", ticketNo);
+        payload.put("fulfillmentNo", fulfillmentNo);
+        payload.put("qrCodePayload", qrCodePayload);
+        payload.put("codeImage", codeImage);
+        payload.put("qrImage", codeImage);
+        payload.put("qrSource", "LOCAL_FAST_PASS");
+        payload.put("visitDate", visitDate.toString());
+        payload.put("totalUseTimes", totalUseTimes);
+    }
+
+    private LocalDate resolveVisitDate(OrderRow parent) {
+        List<OrderItemRow> items = lifecycleMapper.findOrderItems(parent.orderNo());
+        if (items != null) {
+            for (OrderItemRow item : items) {
+                Map<String, String> attributes = readStringMap(item.attributes());
+                String visitDate = firstText(attributes.get("visitDate"), attributes.get("playDate"));
+                if (StringUtils.hasText(visitDate) && visitDate.length() >= 10) {
+                    return LocalDate.parse(visitDate.substring(0, 10));
+                }
+            }
+        }
+        Map<String, Object> context = readObjectMap(parent.contextPayload());
+        String visitDate = firstText(stringValue(context.get("visitDate")), stringValue(context.get("playDate")));
+        if (StringUtils.hasText(visitDate) && visitDate.length() >= 10) {
+            return LocalDate.parse(visitDate.substring(0, 10));
+        }
+        throw new BizException("ORDER_PACKAGE_VISIT_DATE_REQUIRED", "套餐快速通出码缺少游玩日期");
+    }
+
+    private String generateLocalTicketQrCodeImage(String payload) {
+        try {
+            Map<EncodeHintType, Object> hints = new HashMap<>();
+            hints.put(EncodeHintType.MARGIN, 1);
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            BitMatrix matrix = new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 320, 320, hints);
+            BufferedImage image = new BufferedImage(matrix.getWidth(), matrix.getHeight(), BufferedImage.TYPE_INT_RGB);
+            for (int x = 0; x < matrix.getWidth(); x++) {
+                for (int y = 0; y < matrix.getHeight(); y++) {
+                    image.setRGB(x, y, matrix.get(x, y) ? Color.BLACK.getRGB() : Color.WHITE.getRGB());
+                }
+            }
+            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+            ImageIO.write(image, "png", outputStream);
+            return Base64.getEncoder().encodeToString(outputStream.toByteArray());
+        } catch (WriterException | java.io.IOException exception) {
+            throw new BizException("ORDER_TICKET_QR_CODE_GENERATE_FAILED", "快速通二维码生成失败");
+        }
+    }
+
+    private String maskName(String value) {
+        String text = defaultText(value, "").trim();
+        if (text.isEmpty()) {
+            return "";
+        }
+        if (text.length() <= 1) {
+            return "*";
+        }
+        if (text.length() == 2) {
+            return text.charAt(0) + "*";
+        }
+        return text.charAt(0) + "*" + text.charAt(text.length() - 1);
+    }
+
+    private String maskMobile(String value) {
+        String text = defaultText(value, "").trim();
+        if (text.length() < 7) {
+            return "";
+        }
+        return text.substring(0, 3) + "****" + text.substring(text.length() - 4);
     }
 
     private boolean ticketFailed(FulfillmentRow ticketFulfillment) {

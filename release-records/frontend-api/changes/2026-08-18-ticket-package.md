@@ -23,7 +23,7 @@
 
 `packageItems[].itemType`：`DINING/TICKET/PHOTO/FAST_PASS/MASCOT/THEATER/MALL_COUPON`。
 
-`packageItems[].fulfillmentType`：`MEMBER_COUPON` 发券 POS 核销，`ZHIYOUBAO` 出主码，`APK` 扫主码核销。
+`packageItems[].fulfillmentType`：`MEMBER_COUPON` 发券 POS 核销，`ZHIYOUBAO` 出主码，`LOCAL_FAST_PASS` 本地快速通独立码（速享/见面会/剧场），历史 `APK` 扫主码已废弃并归一为 `LOCAL_FAST_PASS`。
 
 套餐下单错误码：
 

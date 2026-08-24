@@ -23,6 +23,10 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -229,6 +233,140 @@ class PackageOrderFulfillmentServiceTest {
         verify(lifecycleMapper).updatePackageFulfillmentPayload(eq(row.orderNo()), eq("TICKET"), isNull(), any());
     }
 
+
+    @Test
+    void fulfillAfterPaidShouldIssueLocalFastPassQrInsteadOfParentTicket() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                promotionClient,
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderByOrderNo(row.orderNo())).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProductWithFastPass());
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of());
+        when(lifecycleMapper.findFulfillments(row.orderNo(), "TICKET", null)).thenReturn(List.of());
+        when(promotionClient.issuePackageCoupons(anyMap())).thenReturn(ApiResponse.ok(Map.of(
+                "couponNos", List.of("CPN-DINING-1")
+        )));
+
+        service.fulfillAfterPaid(row.orderNo(), ignored -> {});
+
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(lifecycleMapper).insertPackageFulfillment(
+                eq(row.orderNo()),
+                eq(row.orderNo() + "#FAST_PASS"),
+                eq("FAST_PASS"),
+                eq("FAST_PASS"),
+                eq("80元设备速享"),
+                eq(3),
+                eq("LOCAL_FAST_PASS"),
+                eq("APK"),
+                eq("UNUSED"),
+                isNull(),
+                payload.capture()
+        );
+        assertThat(payload.getValue()).contains("\"qrSource\":\"LOCAL_FAST_PASS\"");
+        assertThat(payload.getValue()).contains("qrCodePayload");
+        verify(lifecycleMapper).insertFulfillment(
+                any(),
+                eq(row.orderNo()),
+                eq("PKG-FAST_PASS"),
+                eq("TICKET"),
+                eq("TICKET_CODE"),
+                eq("WAIT_USE"),
+                eq("LOCAL"),
+                any(),
+                any(),
+                any(),
+                isNull()
+        );
+        verify(lifecycleMapper).insertTicketInstance(
+                any(),
+                eq(row.orderNo()),
+                eq("PKG-FAST_PASS"),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                eq(3),
+                eq(3),
+                eq(0),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any()
+        );
+        verify(lifecycleMapper, never()).updatePackageFulfillmentPayload(eq(row.orderNo()), eq("FAST_PASS"), any(), any());
+    }
+
+    @Test
+    void packageFastPassShouldNotFailWhenParentTicketFails() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProductWithFastPass());
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of(
+                fulfillment("TICKET", "TICKET", "指定日二日票", "ZHIYOUBAO", "ZHIYOUBAO", "UNUSED", null, "{}"),
+                fulfillment("FAST_PASS", "FAST_PASS", "80元设备速享", "LOCAL_FAST_PASS", "APK", "UNUSED", null,
+                        "{\"ticketNo\":\"TK-LOCAL-1\",\"qrCodePayload\":\"TK-LOCAL-1\",\"qrSource\":\"LOCAL_FAST_PASS\",\"codeImage\":\"abc\"}")
+        ));
+        when(lifecycleMapper.findFulfillments(row.orderNo(), "TICKET", null)).thenReturn(List.of(
+                new FulfillmentRow(
+                        "FF1",
+                        row.orderNo(),
+                        "LINE-1",
+                        "TICKET",
+                        "TICKET_CODE",
+                        "FAILED",
+                        "ZHIYOUBAO",
+                        null,
+                        null,
+                        "{}",
+                        "下单失败：商品编码不存在，请联系提供方确认"
+                )
+        ));
+
+        Map<String, Object> detail = service.packageDetail(row, false);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("packageItems");
+        Map<String, Object> fastPass = items.stream()
+                .filter(item -> "FAST_PASS".equals(item.get("itemType")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(fastPass.get("status")).isEqualTo("UNUSED");
+        assertThat(fastPass.get("qrCodePayload")).isEqualTo("TK-LOCAL-1");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> qr = (Map<String, Object>) fastPass.get("qr");
+        assertThat(qr.get("source")).isEqualTo("LOCAL_FAST_PASS");
+    }
+
     private OrderRow parentOrder() {
         return new OrderRow(
                 "TKT20260820180000001",
@@ -275,7 +413,7 @@ class PackageOrderFulfillmentServiceTest {
                 108800L,
                 1,
                 108800L,
-                "{\"productType\":\"package\",\"productCode\":\"PKG-1088\"}"
+                "{\"productType\":\"package\",\"productCode\":\"PKG-1088\",\"visitDate\":\"2026-08-26\"}"
         );
     }
 
@@ -345,6 +483,128 @@ class PackageOrderFulfillmentServiceTest {
                         "ZHIYOUBAO",
                         "智游宝出票",
                         "TICKET-2D",
+                        null
+                )
+        );
+        return new TicketProductView(
+                "1",
+                "PKG-1088",
+                "家庭套餐1088元",
+                null,
+                "package",
+                "package",
+                "套餐",
+                null,
+                null,
+                null,
+                null,
+                false,
+                List.of(),
+                null,
+                List.of(),
+                List.of(),
+                null,
+                Map.of(),
+                List.of(),
+                List.of(),
+                null,
+                108800L,
+                108800L,
+                "daily",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                null,
+                null,
+                null,
+                null,
+                "入园后不可部分退款",
+                false,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                false,
+                false,
+                false,
+                List.of(),
+                List.of(),
+                List.of(),
+                "published",
+                List.of("miniProgram"),
+                null,
+                null,
+                "system",
+                null,
+                items,
+                null
+        );
+    }
+
+    private TicketProductView packageProductWithFastPass() {
+        List<TicketProductView.PackageItem> items = List.of(
+                new TicketProductView.PackageItem(
+                        "DINING",
+                        "DINING",
+                        "餐饮",
+                        "餐饮家庭套餐",
+                        1,
+                        0L,
+                        0L,
+                        null,
+                        "城堡餐厅",
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        "MEMBER_COUPON",
+                        "会员券 POS 核销",
+                        "DINING-FAMILY",
+                        "TPL-DINING"
+                ),
+                new TicketProductView.PackageItem(
+                        "TICKET",
+                        "TICKET",
+                        "门票",
+                        "指定日二日票",
+                        1,
+                        0L,
+                        0L,
+                        "2大1小",
+                        null,
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        "ZHIYOUBAO",
+                        "智游宝出票",
+                        "TICKET-2D",
+                        null
+                ),
+                new TicketProductView.PackageItem(
+                        "FAST_PASS",
+                        "FAST_PASS",
+                        "设备速享",
+                        "80元设备速享",
+                        3,
+                        0L,
+                        0L,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        "APK",
+                        "扫主二维码核销",
+                        "FAST-PASS-80",
                         null
                 )
         );
