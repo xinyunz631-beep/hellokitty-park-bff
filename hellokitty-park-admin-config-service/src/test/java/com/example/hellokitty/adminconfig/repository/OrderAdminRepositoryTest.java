@@ -867,6 +867,109 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void aftersalesEnrichesPackagePartialRefundItemTitle() {
+        OffsetDateTime updatedAt = OffsetDateTime.parse("2026-08-24T18:11:55+08:00");
+        when(mapper.countAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(1L);
+        when(mapper.findAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(20), eq(0)))
+                .thenReturn(List.of(new AftersaleRow(
+                        "RF20260824181155489S7222B",
+                        "TKT20260824175222624S7222A",
+                        "ticket",
+                        "refund",
+                        "pendingReview",
+                        "{\"requestedAmount\":1,\"approvedAmount\":0,\"packageRefundItems\":[{\"itemNo\":\"PKG_ITEM_TICKET_2\",\"lineNo\":\"PKG_ITEM_TICKET_2\",\"quantity\":1}]}",
+                        "admin",
+                        updatedAt,
+                        updatedAt,
+                        updatedAt.minusMinutes(20),
+                        "张信云",
+                        "15366055126",
+                        "RF20260824181155489S7222B"
+                )));
+        when(mapper.findPackageFulfillments("TKT20260824175222624S7222A")).thenReturn(List.of(
+                new PackageFulfillmentRow(
+                        "TKT20260824175222624S7222A#PKG_ITEM_TICKET_2",
+                        "PKG_ITEM_TICKET_2",
+                        "TICKET",
+                        "指定日二日门票（2大1小）",
+                        1,
+                        0,
+                        "ZHIYOUBAO",
+                        "ZHIYOUBAO",
+                        "REFUNDING",
+                        null,
+                        "{}",
+                        updatedAt,
+                        updatedAt
+                )
+        ));
+
+        Map<String, Object> aftersale = repository
+                .aftersales(null, null, null, null, null, null, 1, 20)
+                .list()
+                .get(0);
+
+        assertThat(aftersale)
+                .containsEntry("itemTitle", "指定日二日门票（2大1小） x1")
+                .containsEntry("requestedQuantity", 1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> packageRefundItems = (List<Map<String, Object>>) aftersale.get("packageRefundItems");
+        assertThat(packageRefundItems).singleElement().satisfies(item -> assertThat(item)
+                .containsEntry("itemNo", "PKG_ITEM_TICKET_2")
+                .containsEntry("itemName", "指定日二日门票（2大1小）")
+                .containsEntry("itemTypeText", "门票"));
+    }
+
+    @Test
+    void auditAftersalePassesPackageRefundItemsToOrderRefund() {
+        AftersaleRow aftersale = aftersaleRow(
+                "{\"requestedAmount\":1,\"requestedQuantity\":1,\"packageRefundItems\":[{\"itemNo\":\"PKG_ITEM_TICKET_2\",\"quantity\":1}]}"
+        );
+        when(mapper.findAftersaleByIdentity("AS-1")).thenReturn(aftersale, aftersale);
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "WAIT_USE",
+                "waitUse",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq(HKP_ADMIN_OPERATOR), any()))
+                .thenReturn(ApiResponse.ok(Map.of(
+                        "orderNo", "ORD-1",
+                        "operation", "REFUND",
+                        "status", "PART_REFUNDED",
+                        "data", Map.of("refundNo", "RF-HKP-PKG-001")
+                )));
+        when(mapper.updateAftersale(eq("AS-1"), eq("completed"), anyString(), eq(HKP_ADMIN_OPERATOR), any()))
+                .thenReturn(1);
+
+        repository.auditAftersale("AS-1", Map.of(
+                "aftersaleStatus", "approved",
+                "approvedAmount", 1,
+                "approvedQuantity", 1,
+                "remark", "同意部分退"
+        ), HKP_ADMIN_OPERATOR);
+
+        ArgumentCaptor<OrderRefundRequest> requestCaptor = ArgumentCaptor.forClass(OrderRefundRequest.class);
+        verify(orderClient).refund(
+                eq("ORD-1"),
+                eq("member-openid-001"),
+                eq("ADMIN"),
+                eq(HKP_ADMIN_OPERATOR),
+                requestCaptor.capture()
+        );
+        assertThat(requestCaptor.getValue().refundItems())
+                .singleElement()
+                .satisfies(item -> {
+                    assertThat(item.lineNo()).isEqualTo("PKG_ITEM_TICKET_2");
+                    assertThat(item.quantity()).isEqualTo(1);
+                });
+    }
+
+    @Test
     void updateLogisticsRequiresExceptionReason() {
         when(mapper.findLogisticsByIdentity("LOG-1")).thenReturn(logisticsRow("pendingShipment", "待发货", "{}"));
 

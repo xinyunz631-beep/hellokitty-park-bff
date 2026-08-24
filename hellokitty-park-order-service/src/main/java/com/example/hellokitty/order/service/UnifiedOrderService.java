@@ -1350,6 +1350,7 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "酒店套票门票请在酒店订单发起退款");
         }
         Map<String, Integer> pendingPackageRefundItems = packageRefundItemsOf(row.orderNo(), request, true);
+        boolean packagePartialSelection = isPackagePartialSelection(row.orderNo(), pendingPackageRefundItems);
         if (packageOrderFulfillmentService != null) {
             if (pendingPackageRefundItems.isEmpty()) {
                 packageOrderFulfillmentService.assertRefundable(row.orderNo());
@@ -1450,7 +1451,9 @@ public class UnifiedOrderService {
                 row.payableAmountCent(),
                 Math.max(alreadyRefundedAmountCent(row), 0L) + Math.max(refundAmount, 0L)
         );
-        String refundStatus = nextRefundedTotal >= row.payableAmountCent() ? "REFUNDED" : "PART_REFUNDED";
+        String refundStatus = nextRefundedTotal >= row.payableAmountCent() && !packagePartialSelection
+                ? "REFUNDED"
+                : "PART_REFUNDED";
         Map<String, Object> completedPayload = jsonPayload(
                 "thirdparty", thirdpartyPayload,
                 "pay", payRefund
@@ -1519,7 +1522,7 @@ public class UnifiedOrderService {
                     row,
                     thirdpartyPayload,
                     "REFUNDED".equals(refundStatus),
-                    refundLineQty
+                    ticketCloseQtyAfterPackageRefund(row, refundLineQty, pendingPackageRefundItems)
             );
         }
         lifecycleMapper.updateStatus(
@@ -10194,6 +10197,45 @@ public class UnifiedOrderService {
         return packageOrderFulfillmentService.validatePackageRefundItems(orderNo, selected, allowPendingRefund);
     }
 
+    private boolean isPackagePartialSelection(String orderNo, Map<String, Integer> packageRefundItems) {
+        return packageOrderFulfillmentService != null
+                && packageRefundItems != null
+                && !packageRefundItems.isEmpty()
+                && !packageOrderFulfillmentService.coversAllUnusedItems(orderNo, packageRefundItems.keySet());
+    }
+
+    private Map<String, Integer> ticketCloseQtyAfterPackageRefund(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, Integer> refundLineQty,
+            Map<String, Integer> packageRefundItems
+    ) {
+        if (packageRefundItems == null || packageRefundItems.isEmpty() || packageOrderFulfillmentService == null) {
+            return refundLineQty == null ? Map.of() : refundLineQty;
+        }
+        if (packageOrderFulfillmentService.includesZhiyoubaoTicketItem(row.orderNo(), packageRefundItems.keySet())) {
+            if (refundLineQty != null && !refundLineQty.isEmpty()) {
+                return refundLineQty;
+            }
+            return parentTicketRefundLineQty(row.orderNo());
+        }
+        return Map.of("__package_non_ticket__", 1);
+    }
+
+    private Map<String, Integer> parentTicketRefundLineQty(String orderNo) {
+        List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(orderNo);
+        Map<String, Integer> qty = new LinkedHashMap<>();
+        if (items == null) {
+            return qty;
+        }
+        for (OrderLifecycleMapper.OrderItemRow item : items) {
+            if (item == null || isLocalFastPassItem(item) || !StringUtils.hasText(item.lineNo())) {
+                continue;
+            }
+            qty.put(item.lineNo(), Math.max(item.quantity(), 1));
+        }
+        return qty;
+    }
+
     private Map<String, Integer> zhiyoubaoRefundQty(
             String orderNo,
             Map<String, Integer> refundLineQty,
@@ -10203,7 +10245,10 @@ public class UnifiedOrderService {
             return refundLineQty == null ? Map.of() : refundLineQty;
         }
         if (packageOrderFulfillmentService.includesZhiyoubaoTicketItem(orderNo, packageRefundItems.keySet())) {
-            return Map.of();
+            if (refundLineQty != null && !refundLineQty.isEmpty() && !refundLineQty.containsKey("__skip_zyb__")) {
+                return refundLineQty;
+            }
+            return parentTicketRefundLineQty(orderNo);
         }
         return Map.of("__skip_zyb__", 1);
     }
@@ -10212,10 +10257,33 @@ public class UnifiedOrderService {
         if (payload == null || packageRefundItems == null || packageRefundItems.isEmpty()) {
             return;
         }
+        Map<String, String> itemNames = new LinkedHashMap<>();
+        String orderNo = firstNonBlank(stringValue(payload.get("orderNo")));
+        if (StringUtils.hasText(orderNo) && packageOrderFulfillmentService != null) {
+            List<OrderLifecycleMapper.PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+            if (rows != null) {
+                for (OrderLifecycleMapper.PackageFulfillmentRow row : rows) {
+                    if (row != null && StringUtils.hasText(row.itemNo())) {
+                        itemNames.putIfAbsent(row.itemNo(), firstNonBlank(row.itemName(), row.itemNo()));
+                    }
+                }
+            }
+        }
         List<Map<String, Object>> items = packageRefundItems.entrySet().stream()
-                .map(entry -> jsonPayload("lineNo", entry.getKey(), "itemNo", entry.getKey(), "quantity", entry.getValue()))
+                .map(entry -> jsonPayload(
+                        "lineNo", entry.getKey(),
+                        "itemNo", entry.getKey(),
+                        "quantity", entry.getValue(),
+                        "itemName", firstNonBlank(itemNames.get(entry.getKey()), entry.getKey())
+                ))
                 .toList();
         payload.put("packageRefundItems", items);
+        payload.put("itemTitle", items.stream()
+                .map(item -> firstNonBlank(stringValue(item.get("itemName")), stringValue(item.get("itemNo")))
+                        + " x" + item.get("quantity"))
+                .reduce((left, right) -> left + " / " + right)
+                .orElse(""));
+        payload.put("requestedQuantity", packageRefundItems.values().stream().mapToInt(value -> value == null ? 0 : value).sum());
         Object existing = payload.get("refundItems");
         if (existing instanceof List<?> list && !list.isEmpty()) {
             List<Object> merged = new ArrayList<>(list);

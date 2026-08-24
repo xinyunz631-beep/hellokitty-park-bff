@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-24 | [售后详情展示套餐部分退子项且审核不再整单退](changes/2026-08-24-admin-aftersale-package-partial-detail.md) | 后端管理平台、hkp-admin | 字段补齐/行为纠正 | `GET /api/admin-config/orders/aftersales`、`PATCH /api/admin-config/orders/aftersales/{id}/audit` | 详情 `itemTitle`/`requestedQuantity`/`packageRefundItems[]` 展示部分退子项；只勾部分子项时审核通过保持部分退 | 待发 UAT `order,admin-config`；本轮不发 PROD |
 | 2026-08-24 | [套餐部分退审核允许完成已申请子项](changes/2026-08-24-package-aftersale-approve-pending-refund.md) | 后端管理平台、hkp-admin | 行为纠正/错误文案回传 | `PATCH /api/admin-config/orders/aftersales/{id}/audit`、内部 `/api/order/orders/{orderNo}/refunds` | 申请后审核通过可打款；失败时展示订单中文原因，不再只显示 audit failed | 待发 UAT `order,admin-config`；本轮不发 PROD |
 | 2026-08-24 | [套餐子项部分退、已退状态、退改规则与改名](changes/2026-08-24-package-partial-refund-status-name.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 字段补齐/行为扩展 | `/api/bff/orders**`、`/api/admin-config/orders/{id}/manual-refund`、票务商品详情 | 已退子项显示已退款并置灰；弹窗可勾套餐子项；回传 `refundRule`；标题改为家庭套餐 | 待发 UAT `order,admin-config,promotion`；本轮不发 PROD |
 | 2026-08-24 | [套餐限购 1 份](changes/2026-08-24-package-purchase-limit-one.md) | 小程序、hkp-mp | 行为纠正 | 票务商品详情 `skuRules.maxQuantity`；套餐下单 | 套餐最多买 1 份；超限 `ORDER_PACKAGE_QUANTITY_EXCEEDED` | 待发 UAT `order`；本轮不发 PROD |

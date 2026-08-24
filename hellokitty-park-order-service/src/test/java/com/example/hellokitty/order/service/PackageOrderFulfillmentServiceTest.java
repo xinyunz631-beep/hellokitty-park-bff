@@ -118,6 +118,25 @@ class PackageOrderFulfillmentServiceTest {
     }
 
     @Test
+    void coversAllUnusedItemsShouldIgnoreUsedAndAlreadyRefunded() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                mock(TicketRuntimeRepository.class),
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        when(lifecycleMapper.findPackageFulfillments("TKT20260820180000001")).thenReturn(List.of(
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "UNUSED", "CPN-DINING-1", "{}"),
+                fulfillment("TICKET", "TICKET", "指定日二日票", "ZHIYOUBAO", "ZHIYOUBAO", "REFUNDED", null, "{}")
+        ));
+
+        assertThat(service.coversAllUnusedItems("TKT20260820180000001", List.of("TICKET"))).isFalse();
+        assertThat(service.coversAllUnusedItems("TKT20260820180000001", List.of("DINING"))).isTrue();
+        assertThat(service.coversAllUnusedItems("TKT20260820180000001", List.of("DINING", "TICKET"))).isTrue();
+    }
+
+    @Test
     void packageListDetailShouldOmitQrImagesAndNotice() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);

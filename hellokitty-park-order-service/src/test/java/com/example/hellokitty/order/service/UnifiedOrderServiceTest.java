@@ -48,6 +48,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -5266,6 +5267,136 @@ class UnifiedOrderServiceTest {
         verify(thirdPartyService).returnZhiyoubaoTicket(argThat(request ->
                 "TKT202606220001-LINE-1".equals(request.orderCode()) && request.returnNum() == 1
         ));
+    }
+
+    @Test
+    void adminRefundShouldKeepPackagePartialWhenAmountEqualsPayable() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        PackageOrderFulfillmentService packageOrderFulfillmentService = mock(PackageOrderFulfillmentService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        service.setPackageOrderFulfillmentService(packageOrderFulfillmentService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 8, 24, 18, 20, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT20260824175222624S7222A",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                1L,
+                0L,
+                0L,
+                0L,
+                1L,
+                "quote-1",
+                "",
+                "[]",
+                "PAY20260824175222624",
+                "WAIT_USE",
+                "NONE",
+                "张信云",
+                "15366055126",
+                "",
+                "{\"productType\":\"package\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐",
+                "package",
+                "brand",
+                1L,
+                1,
+                1L,
+                "{\"productType\":\"package\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow ticket = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-PKG-1",
+                "TKT20260824175222624S7222A",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT20260824175222624S7222A-1",
+                "TKT20260824175222624S7222A-1",
+                "{\"fields\":{\"orderCode\":\"TKT20260824175222624S7222A\",\"subOrderCode\":\"TKT20260824175222624S7222A-1\"}}",
+                null
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT20260824175222624S7222A")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT20260824175222624S7222A")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT20260824175222624S7222A", "TICKET", null))
+                .thenReturn(List.of(ticket));
+        when(lifecycleMapper.findFulfillments("TKT20260824175222624S7222A", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(ticket));
+        when(lifecycleMapper.sumSuccessfulRefundAmountCent("TKT20260824175222624S7222A")).thenReturn(0L);
+        when(packageOrderFulfillmentService.packageItemNos("TKT20260824175222624S7222A"))
+                .thenReturn(Set.of("PKG_ITEM_TICKET_2", "PKG_ITEM_DINING_1"));
+        when(packageOrderFulfillmentService.validatePackageRefundItems(eq("TKT20260824175222624S7222A"), any(), eq(true)))
+                .thenReturn(Map.of("PKG_ITEM_TICKET_2", 1));
+        when(packageOrderFulfillmentService.coversAllUnusedItems(eq("TKT20260824175222624S7222A"), any()))
+                .thenReturn(false);
+        when(packageOrderFulfillmentService.includesZhiyoubaoTicketItem(eq("TKT20260824175222624S7222A"), any()))
+                .thenReturn(true);
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT20260824175222624S7222A")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "queryOrder",
+                "0",
+                "成功",
+                "<PWBResponse><returnNum>0</returnNum></PWBResponse>",
+                Map.of("returnNum", "0")
+        ));
+        when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
+                "0",
+                "成功",
+                "",
+                Map.of("retreatBatchNo", "RETREAT-PKG-PARTIAL-001")
+        ));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PAY-REFUND-PKG-PARTIAL-001",
+                "status", "SUCCESS"
+        )));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "TKT20260824175222624S7222A",
+                new OrderRefundRequest(
+                        1L,
+                        List.of("PKG_ITEM_TICKET_2"),
+                        "后台审核部分退门票",
+                        List.of(new OrderRefundItemRequest("PKG_ITEM_TICKET_2", 1))
+                ),
+                "ADMIN",
+                "admin-config"
+        );
+
+        assertThat(response.status()).isEqualTo("PART_REFUNDED");
+        verify(lifecycleMapper).updateStatus(
+                eq("TKT20260824175222624S7222A"),
+                eq(List.of("WAIT_USE")),
+                eq("PART_REFUNDED"),
+                eq("REFUNDED"),
+                eq("PART_REFUNDED"),
+                eq(null)
+        );
+        verify(packageOrderFulfillmentService).markItemsStatus(
+                eq("TKT20260824175222624S7222A"),
+                eq(Set.of("PKG_ITEM_TICKET_2")),
+                eq("REFUNDED")
+        );
+        verify(promotionClient, never()).voidPackageGrantCoupons(any());
+        verify(lifecycleMapper, never()).markPackageFulfillmentUsed(any(), eq("PKG_ITEM_DINING_1"), anyInt(), any());
     }
 
     @Test

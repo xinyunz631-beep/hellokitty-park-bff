@@ -254,6 +254,29 @@ public class PackageOrderFulfillmentService {
         return normalized;
     }
 
+    public boolean coversAllUnusedItems(String orderNo, Collection<String> selectedItemNos) {
+        List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (rows == null || rows.isEmpty()) {
+            return true;
+        }
+        Set<String> selected = selectedItemNos == null
+                ? Set.of()
+                : selectedItemNos.stream().filter(StringUtils::hasText).collect(java.util.stream.Collectors.toSet());
+        for (PackageFulfillmentRow row : rows) {
+            if (row == null || !StringUtils.hasText(row.itemNo())) {
+                continue;
+            }
+            String status = firstText(row.status());
+            if ("USED".equalsIgnoreCase(status) || "REFUNDED".equalsIgnoreCase(status)) {
+                continue;
+            }
+            if (!selected.contains(row.itemNo())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public boolean includesZhiyoubaoTicketItem(String orderNo, Collection<String> itemNos) {
         if (itemNos == null || itemNos.isEmpty()) {
             return false;
