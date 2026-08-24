@@ -535,8 +535,8 @@ public class PackageOrderFulfillmentService {
             if (!StringUtils.hasText(stringValue(item.get("ticketNo")))) {
                 item.put("ticketNo", primary.get("ticketCode"));
             }
-            // 门票/快速通按张返回，前端按 ticketVouchers 渲染多码，不再只认单一主码。
-            item.put("quantity", ticketVouchers.size());
+            // quantity 保持套餐子项配置份数（门票家庭份=1），多码只放在 ticketVouchers，避免标题 x3 歧义。
+            item.put("voucherCount", ticketVouchers.size());
         }
         normalizeQrImages(qr);
         item.put("qr", qr);

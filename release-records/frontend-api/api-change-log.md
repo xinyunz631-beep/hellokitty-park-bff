@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-24 | [套餐门票/快速通按张返回多码](changes/2026-08-24-package-item-multi-ticket-vouchers.md) | 小程序、hkp-mp | 字段补齐/数量语义纠正 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}` | 多码在 `ticketVouchers[]`；`quantity` 仍是子项份数（家庭门票=1）；`voucherCount`=码张数。必须遍历 `ticketVouchers`，只读顶层 `codeImage` 只会看到 1 张 | 待发 UAT `order`；本轮不发 PROD |
 | 2026-08-24 | [套餐速享/见面会/剧场改为本地快速通独立二维码](changes/2026-08-24-package-local-fast-pass-qr.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 行为纠正/履约方式调整 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}`、票务商品保存 | 速享/见面会/剧场各自出本地快速通码，不再挂门票主码；门票失败不再连带标红。本轮不改 hkp-mp | 待发布 `order,admin-config`；建议只发 UAT |
 | 2026-08-21 | [整单退款后自动完结售后和风险待办](changes/2026-08-21-refunded-order-auto-close-todos.md) | 后端管理平台、hkp-admin | 行为纠正/无新增路径 | 工作台待办、售后列表、风险列表 | 全额退款后不再留待审核售后/风险处理 | 待发布 `order,admin-config` |
 | 2026-08-21 | [商城深大运费单独一行并带快递费名称](changes/2026-08-21-mall-shenda-freight-line.md) | 小程序、hkp-mp、深大/必辉结转 | 行为纠正/无新增路径 | 商城支付后深大 `uploadBill` / 退款单据 | 10 元快递费不再并进商品金额；明细单独一行「线上快递费」。本轮不改 hkp-mp | 待发布 `order` |
