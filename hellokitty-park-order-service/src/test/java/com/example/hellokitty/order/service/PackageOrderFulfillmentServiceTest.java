@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -273,10 +274,12 @@ class PackageOrderFulfillmentServiceTest {
         );
         assertThat(payload.getValue()).contains("\"qrSource\":\"LOCAL_FAST_PASS\"");
         assertThat(payload.getValue()).contains("qrCodePayload");
-        verify(lifecycleMapper).insertFulfillment(
+        assertThat(payload.getValue()).contains("\"ticketCount\":3");
+        assertThat(payload.getValue()).contains("ticketNos");
+        verify(lifecycleMapper, times(3)).insertFulfillment(
                 any(),
                 eq(row.orderNo()),
-                eq("PKG-FAST_PASS"),
+                startsWith("PKG-FAST_PASS"),
                 eq("TICKET"),
                 eq("TICKET_CODE"),
                 eq("WAIT_USE"),
@@ -286,10 +289,10 @@ class PackageOrderFulfillmentServiceTest {
                 any(),
                 isNull()
         );
-        verify(lifecycleMapper).insertTicketInstance(
+        verify(lifecycleMapper, times(3)).insertTicketInstance(
                 any(),
                 eq(row.orderNo()),
-                eq("PKG-FAST_PASS"),
+                startsWith("PKG-FAST_PASS"),
                 any(),
                 any(),
                 any(),
@@ -306,8 +309,8 @@ class PackageOrderFulfillmentServiceTest {
                 any(),
                 any(),
                 any(),
-                eq(3),
-                eq(3),
+                eq(1),
+                eq(1),
                 eq(0),
                 any(),
                 any(),
