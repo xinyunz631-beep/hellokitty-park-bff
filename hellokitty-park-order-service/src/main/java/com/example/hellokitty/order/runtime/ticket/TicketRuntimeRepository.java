@@ -1124,7 +1124,7 @@ public class TicketRuntimeRepository {
                 row.manualFallbackEnabled(),
                 readList(row.addons(), ADDON_LIST_TYPE, List.of()),
                 audits,
-                skuRules,
+                displayFamilyPackageSkuRules(row.productCode(), row.title(), skuRules),
                 row.publishStatus(),
                 readList(row.channels(), STRING_LIST_TYPE, List.of("miniProgram")),
                 formatTime(row.effectiveAt()),
@@ -2479,6 +2479,27 @@ public class TicketRuntimeRepository {
             return null;
         }
         return subtitle;
+    }
+
+    List<TicketProductView.SkuRule> displayFamilyPackageSkuRules(
+            String productCode,
+            String title,
+            List<TicketProductView.SkuRule> skuRules
+    ) {
+        String displayTitle = displayFamilyPackageTitle(productCode, title);
+        if (skuRules == null || skuRules.isEmpty() || !StringUtils.hasText(displayTitle)) {
+            return skuRules;
+        }
+        List<TicketProductView.SkuRule> rewritten = new ArrayList<>(skuRules.size());
+        for (TicketProductView.SkuRule sku : skuRules) {
+            String skuName = sku == null ? null : trimToNull(sku.name());
+            if (sku != null && displayTitle.equals(skuName)) {
+                rewritten.add(sku.withName("标准票"));
+            } else {
+                rewritten.add(sku);
+            }
+        }
+        return rewritten;
     }
 
     private VerificationTransition transitionByUsage(int usedTimes, int totalUseTimes) {

@@ -207,6 +207,32 @@ public record TicketProductView(
             String packageComposition,
             String dayMode
     ) {
+        public SkuRule withName(String nextName) {
+            return new SkuRule(
+                    id,
+                    productId,
+                    variantCode,
+                    nextName,
+                    audience,
+                    basePrice,
+                    marketPrice,
+                    minQuantity,
+                    maxQuantity,
+                    travelerSlotMode,
+                    travelerRoles,
+                    requiredFields,
+                    mobileRequired,
+                    certificateRequired,
+                    qualificationRule,
+                    verificationMethod,
+                    zhiyoubaoGoodsCode,
+                    offlineIdentityRequired,
+                    refundRule,
+                    packagePersonCount,
+                    packageComposition,
+                    dayMode
+            );
+        }
     }
 
     public record TicketAddon(
