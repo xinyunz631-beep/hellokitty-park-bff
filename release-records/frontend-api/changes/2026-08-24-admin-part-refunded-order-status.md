@@ -22,4 +22,4 @@ hkp-admin 订单列表/详情/快捷筛选要认 `partRefunded`，文案「部�
 
 ## 发布
 
-待发 UAT `admin-config`、`hkp-admin`。本轮不发 PROD。
+UAT 已发 `admin-config`、`hkp-admin`（脚本 `47d46c92` / `c34926e`）。本轮不发 PROD。

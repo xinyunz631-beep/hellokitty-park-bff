@@ -4,7 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-08-24 | [控制台部分退订单显示部分退款](changes/2026-08-24-admin-part-refunded-order-status.md) | 后端管理平台、hkp-admin | 字段补齐/文案纠正 | `GET /api/admin-config/orders`、`GET /api/admin-config/orders/{id}` | 已完成部分退返回 `orderStatus=partRefunded`，显示「部分退款」，不再当退款中 | 待发 UAT `admin-config,hkp-admin`；本轮不发 PROD |
+| 2026-08-24 | [控制台部分退订单显示部分退款](changes/2026-08-24-admin-part-refunded-order-status.md) | 后端管理平台、hkp-admin | 字段补齐/文案纠正 | `GET /api/admin-config/orders`、`GET /api/admin-config/orders/{id}` | 已完成部分退返回 `orderStatus=partRefunded`，显示「部分退款」，不再当退款中 | UAT 已发 `admin-config,hkp-admin`（脚本 `47d46c92` / `c34926e`）；本轮不发 PROD |
 | 2026-08-24 | [小程序整单退售后详情回填套餐子项](changes/2026-08-24-admin-aftersale-whole-package-detail.md) | 后端管理平台、hkp-admin、小程序 | 字段补齐 | `GET /api/admin-config/orders/aftersales`；内部创建售后申请 | 整单退详情 `itemTitle`/`requestedQuantity`/`refundScope=WHOLE`/`progress` 能看到全部套餐子项；不改小程序入参 | UAT 已发 `order,admin-config`（脚本 `80615ae2`）；本轮不发 PROD |
 | 2026-08-24 | [售后详情展示套餐部分退子项且审核不再整单退](changes/2026-08-24-admin-aftersale-package-partial-detail.md) | 后端管理平台、hkp-admin | 字段补齐/行为纠正 | `GET /api/admin-config/orders/aftersales`、`PATCH /api/admin-config/orders/aftersales/{id}/audit` | 详情 `itemTitle`/`requestedQuantity`/`packageRefundItems[]` 展示部分退子项；只勾部分子项时审核通过保持部分退 | 待发 UAT `order,admin-config`；本轮不发 PROD |
 | 2026-08-24 | [套餐部分退审核允许完成已申请子项](changes/2026-08-24-package-aftersale-approve-pending-refund.md) | 后端管理平台、hkp-admin | 行为纠正/错误文案回传 | `PATCH /api/admin-config/orders/aftersales/{id}/audit`、内部 `/api/order/orders/{orderNo}/refunds` | 申请后审核通过可打款；失败时展示订单中文原因，不再只显示 audit failed | 待发 UAT `order,admin-config`；本轮不发 PROD |
