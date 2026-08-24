@@ -4575,14 +4575,6 @@ public class UnifiedOrderService {
     }
 
     private List<String> packageTicketIssueRoles(String orderNo, Map<String, String> attributes) {
-        List<Map<String, Object>> travelers = readTravelerObjects(attributes.get("travelers"));
-        if (!travelers.isEmpty()) {
-            List<String> roles = new ArrayList<>();
-            for (Map<String, Object> traveler : travelers) {
-                roles.add(packageTicketRoleLabel(traveler));
-            }
-            return roles;
-        }
         TicketProductView packageProduct = packageOrderFulfillmentService == null
                 ? null
                 : packageOrderFulfillmentService.findPackageProduct(orderNo);
@@ -4596,6 +4588,20 @@ public class UnifiedOrderService {
                     return parsed;
                 }
             }
+        }
+        List<String> compositionRoles = parsePackageAudienceRoles(attributes.get("packageComposition"));
+        if (!compositionRoles.isEmpty()) {
+            return compositionRoles;
+        }
+        List<Map<String, Object>> travelers = readTravelerObjects(attributes.get("travelers"));
+        if (!travelers.isEmpty()) {
+            List<String> roles = new ArrayList<>();
+            for (Map<String, Object> traveler : travelers) {
+                roles.add(packageTicketRoleLabel(traveler));
+            }
+            return roles;
+        }
+        if (packageProduct != null) {
             if (packageProduct.skuRules() != null && !packageProduct.skuRules().isEmpty()) {
                 List<String> travelerRoles = packageProduct.skuRules().get(0).travelerRoles();
                 if (travelerRoles != null && !travelerRoles.isEmpty()) {
@@ -4720,19 +4726,45 @@ public class UnifiedOrderService {
         if (raw == null) {
             return List.of();
         }
+        String trimmed = raw.trim();
+        java.util.regex.Matcher adultChildMatcher = java.util.regex.Pattern
+                .compile("成人\\s*[×xX*]\\s*(\\d+).*?儿童\\s*[×xX*]\\s*(\\d+)", java.util.regex.Pattern.DOTALL)
+                .matcher(trimmed);
+        if (adultChildMatcher.find()) {
+            return packageAudienceRoleList(
+                    Integer.parseInt(adultChildMatcher.group(1)),
+                    Integer.parseInt(adultChildMatcher.group(2))
+            );
+        }
+        java.util.regex.Matcher childAdultMatcher = java.util.regex.Pattern
+                .compile("儿童\\s*[×xX*]\\s*(\\d+).*?成人\\s*[×xX*]\\s*(\\d+)", java.util.regex.Pattern.DOTALL)
+                .matcher(trimmed);
+        if (childAdultMatcher.find()) {
+            return packageAudienceRoleList(
+                    Integer.parseInt(childAdultMatcher.group(2)),
+                    Integer.parseInt(childAdultMatcher.group(1))
+            );
+        }
         java.util.regex.Matcher matcher = java.util.regex.Pattern
                 .compile("(\\d+)\\s*大.*?(\\d+)\\s*小")
-                .matcher(raw.trim());
+                .matcher(trimmed);
         if (!matcher.find()) {
             return List.of();
         }
-        int adults = Math.max(Integer.parseInt(matcher.group(1)), 0);
-        int children = Math.max(Integer.parseInt(matcher.group(2)), 0);
+        return packageAudienceRoleList(
+                Integer.parseInt(matcher.group(1)),
+                Integer.parseInt(matcher.group(2))
+        );
+    }
+
+    private List<String> packageAudienceRoleList(int adults, int children) {
+        int adultCount = Math.max(adults, 0);
+        int childCount = Math.max(children, 0);
         List<String> roles = new ArrayList<>();
-        for (int i = 0; i < adults; i++) {
+        for (int i = 0; i < adultCount; i++) {
             roles.add("成人");
         }
-        for (int i = 0; i < children; i++) {
+        for (int i = 0; i < childCount; i++) {
             roles.add("儿童");
         }
         return roles;

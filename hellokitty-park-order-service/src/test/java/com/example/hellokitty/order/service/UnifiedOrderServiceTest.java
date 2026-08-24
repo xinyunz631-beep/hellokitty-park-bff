@@ -33,6 +33,7 @@ import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.dto.OrderRefundSucceededMessage;
 import com.example.hellokitty.order.mapper.OrderCatalogMapper;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
+import com.example.hellokitty.order.runtime.ticket.TicketProductView;
 import com.example.hellokitty.order.mq.OrderRefundPublisher;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -4355,6 +4356,79 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void fulfillTicketShouldIssueThreeTicketsFromPackageAudienceWhenOnlyOneTravelerSubmitted() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        PackageOrderFulfillmentService packageOrderFulfillmentService = mock(PackageOrderFulfillmentService.class);
+        UnifiedOrderService service = new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                mock(OrderPayClient.class),
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK"
+        );
+        service.setPackageOrderFulfillmentService(packageOrderFulfillmentService);
+        LocalDate visitDate = LocalDate.parse("2026-08-25");
+        when(catalogMapper.findTicketItem("10940", "10940_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow(
+                        "10940",
+                        "当日成人票（1日升级2日）",
+                        29000L,
+                        "PST202501171026761"
+                ));
+        when(catalogMapper.findTicketItem("10941", "10941_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow(
+                        "10941",
+                        "当日儿童票（1日升级2日）",
+                        18000L,
+                        "PST20241030992423"
+                ));
+        when(packageOrderFulfillmentService.findPackageProduct("TKT202606220001"))
+                .thenReturn(familyPackageProductView());
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("TKT202606220001", "PAID", "FULFILLING", "NONE", OffsetDateTime.now());
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐1088元",
+                "package",
+                "brand",
+                1L,
+                1,
+                1L,
+                "{\"visitDate\":\"2026-08-25\",\"productType\":\"package\",\"productCode\":\"HKP-PKG-FAMILY-1088\","
+                        + "\"packageComposition\":\"成人×1\",\"travelers\":["
+                        + "{\"name\":\"张信云\",\"idCard\":\"341181198811295615\",\"role\":\"adult\"}"
+                        + "]}"
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("orderCode", "TKT202606220001")
+        ));
+        when(thirdPartyService.sendZhiyoubaoSms("TKT202606220001", null))
+                .thenReturn(new ZhiyoubaoGatewayResponse("sendSms", "0", "success", "", Map.of()));
+
+        service.fulfillPaidOrder("TKT202606220001", "TICKET");
+
+        verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
+                request.ticketOrders().size() == 3
+                        && request.ticketOrders().stream().filter(order -> "PST202501171026761".equals(order.goodsCode())).count() == 2
+                        && request.ticketOrders().stream().filter(order -> "PST20241030992423".equals(order.goodsCode())).count() == 1
+        ));
+    }
+
+    @Test
     void handlePaymentPaidShouldPassCredentialsForCrossScenePackage() {
         OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
@@ -8091,6 +8165,88 @@ class UnifiedOrderServiceTest {
                 "{\"productCode\":\"" + productCode
                         + "\",\"skuId\":\"" + productCode + "_standard"
                         + "\",\"productType\":\"doubleDay\",\"zhiyoubaoGoodsCode\":\"" + zhiyoubaoGoodsCode + "\"}"
+        );
+    }
+
+    private TicketProductView familyPackageProductView() {
+        List<TicketProductView.PackageItem> items = List.of(
+                new TicketProductView.PackageItem(
+                        "PKG_ITEM_TICKET_2",
+                        "TICKET",
+                        "门票",
+                        "指定日二日门票（2大1小）",
+                        1,
+                        72000L,
+                        45000L,
+                        "成人×2,儿童×1",
+                        "乐园主入口",
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        "ZHIYOUBAO",
+                        null,
+                        "HKP-PKG-SUMMER-FAM-2D",
+                        null
+                )
+        );
+        return new TicketProductView(
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "家庭套餐1088元",
+                null,
+                "package",
+                "package",
+                "套餐",
+                null,
+                null,
+                null,
+                null,
+                false,
+                List.of(),
+                null,
+                List.of(),
+                List.of(),
+                null,
+                Map.of(),
+                List.of(),
+                List.of(),
+                null,
+                108800L,
+                108800L,
+                "daily",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                null,
+                null,
+                null,
+                null,
+                "入园后不可部分退款",
+                false,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                false,
+                false,
+                false,
+                List.of(),
+                List.of(),
+                List.of(),
+                "published",
+                List.of("miniProgram"),
+                null,
+                null,
+                "system",
+                null,
+                items,
+                null
         );
     }
 
