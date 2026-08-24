@@ -27,4 +27,4 @@ UAT 复现：`RF20260824182520220S7222J` / `TKT20260824182502653S7222Z`，申请
 
 ## 发布
 
-待发 UAT `order,admin-config`。本轮不发 PROD。
+UAT 已发 `order,admin-config`（脚本 `80615ae2`）。本轮不发 PROD。
