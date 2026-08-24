@@ -1087,7 +1087,8 @@ public class UnifiedOrderService {
                 amountCent = refundableAmount;
             }
         }
-        if (amountCent <= 0 || amountCent > refundableAmount) {
+        if (amountCent < 0 || amountCent > refundableAmount
+                || (amountCent == 0 && !isPackageRemainingItemZeroRefund(packageRefundItems, refundableAmount))) {
             throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
         }
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
@@ -1396,6 +1397,7 @@ public class UnifiedOrderService {
             refundAmount = 0L;
         }
         if (!isZeroPayBypassedRefund(row, refundAmount)
+                && !isPackageRemainingItemZeroRefund(pendingPackageRefundItems, refundableAmount)
                 && (refundAmount <= 0 || refundAmount > refundableAmount)) {
             throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
         }
@@ -1606,6 +1608,16 @@ public class UnifiedOrderService {
             return jsonPayload(
                     "status", "SKIPPED",
                     "reason", "PAYMENT_BYPASSED",
+                    "refundNo", refundNo,
+                    "orderNo", row.orderNo(),
+                    "payNo", payNo,
+                    "amountCent", refundAmount
+            );
+        }
+        if (refundAmount <= 0) {
+            return jsonPayload(
+                    "status", "SKIPPED",
+                    "reason", "ZERO_AMOUNT_CONTINUE_REFUND",
                     "refundNo", refundNo,
                     "orderNo", row.orderNo(),
                     "payNo", payNo,
@@ -10161,9 +10173,23 @@ public class UnifiedOrderService {
         String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
         String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
         if ("PART_REFUNDED".equals(orderStatus) || "PART_REFUNDED".equals(refundStatus)) {
-            return Math.max(row.payableAmountCent() - Math.max(alreadyRefundedAmountCent(row), 0L), 0L) <= 0;
+            long remainingAmount = Math.max(row.payableAmountCent() - Math.max(alreadyRefundedAmountCent(row), 0L), 0L);
+            return remainingAmount <= 0 && !hasRefundableUnusedPackageItems(row);
         }
         return isRefundingOrRefunded(row);
+    }
+
+    private boolean hasRefundableUnusedPackageItems(OrderLifecycleMapper.OrderRow row) {
+        return packageOrderFulfillmentService != null
+                && row != null
+                && StringUtils.hasText(row.orderNo())
+                && packageOrderFulfillmentService.hasRefundableUnusedItems(row.orderNo());
+    }
+
+    private boolean isPackageRemainingItemZeroRefund(Map<String, Integer> packageRefundItems, long refundableAmount) {
+        return refundableAmount <= 0
+                && packageRefundItems != null
+                && !packageRefundItems.isEmpty();
     }
 
     private Map<String, Integer> packageRefundItemsOf(String orderNo, OrderRefundRequest request) {

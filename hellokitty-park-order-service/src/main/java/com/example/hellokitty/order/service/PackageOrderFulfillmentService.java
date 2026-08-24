@@ -277,6 +277,23 @@ public class PackageOrderFulfillmentService {
         return true;
     }
 
+    public boolean hasRefundableUnusedItems(String orderNo) {
+        List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        for (PackageFulfillmentRow row : rows) {
+            if (row == null || !StringUtils.hasText(row.itemNo()) || row.usedQuantity() > 0) {
+                continue;
+            }
+            String status = firstText(row.status());
+            if (status == null || "UNUSED".equalsIgnoreCase(status)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean includesZhiyoubaoTicketItem(String orderNo, Collection<String> itemNos) {
         if (itemNos == null || itemNos.isEmpty()) {
             return false;

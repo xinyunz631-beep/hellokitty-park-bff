@@ -271,7 +271,7 @@
 | 订单时间线 | GET | `/api/admin-config/orders/{id}/timeline` | path `id=orderNo/dbId` | `events[]` | 聚合订单、支付、退款、售后、物流、评价、履约、套餐伪子项和后台备注事件 |
 | 订单备注 | POST | `/api/admin-config/orders/{id}/remark` | `remark`, `visibility?`, `tags?`, `operator?` | `OrderOperationLog` | 写入 `park_order.remark` 最新备注，并持久化 `admin_order_remark` 历史、可见范围和标签 |
 | 后台取消 | POST | `/api/admin-config/orders/{id}/cancel` | `reason`, `remark?`, `operator?` | `{ order, event }` | 仅未支付、待支付、关闭或已取消订单可直接取消；已支付/履约中订单需走售后退款 |
-| 人工退款 | POST | `/api/admin-config/orders/{id}/manual-refund` | `amountCent`, `reason`, `refundMethod?`, `remark?`, `operator?`, `refundItems?[{lineNo,quantity}]` | `{ orderNo, aftersale }` | 创建 `admin_order_aftersale` 待审核退款申请；票务单可按行/数量部分退并转发 order；套餐单 `lineNo` 可传伪子项 `itemNo`，申请时门票向智游宝按张退、券作废，审核通过后退对应维护价（不超过剩余实付） |
+| 人工退款 | POST | `/api/admin-config/orders/{id}/manual-refund` | `amountCent`, `reason`, `refundMethod?`, `remark?`, `operator?`, `refundItems?[{lineNo,quantity}]` | `{ orderNo, aftersale }` | 创建 `admin_order_aftersale` 待审核退款申请；票务单可按行/数量部分退并转发 order；套餐单 `lineNo` 可传伪子项 `itemNo`，申请时门票向智游宝按张退、券作废，审核通过后退对应维护价（不超过剩余实付）。`PART_REFUNDED` 只要还有未核销未退的套餐子项就可以继续申请，剩余实付为 0 时 `amountCent` 允许为 0，只作废/关闭剩余子项 |
 | 优惠券追溯 | GET | `/api/admin-config/orders/{id}/coupons` | path `id=orderNo/dbId` | `{ orderNo, couponSnapshots[] }` | 按订单 `selectedCouponNos` 追溯会员券和券模板；模板缺失时仍返回券号快照 |
 | 支付流水 | GET | `/api/admin-config/orders/{id}/payment-events` | path `id=orderNo/dbId` | `{ orderNo, paymentEvents[] }` | 聚合订单支付状态、退款记录和支付/退款/取消状态事件 |
 | 订单风险 | PATCH | `/api/admin-config/orders/{id}/risk` | `riskFlags`, `riskLevel`, `riskStatus`, `reason`, `operator?` | `OrderRiskRecord` | 按订单号生成确定性 `RISK-ORDER-{orderNo}`，写入或更新 `admin_order_risk` 手动风险记录 |
@@ -314,7 +314,7 @@
 - 统一时间线聚合 `park_order`、`park_order_status_event`、`park_order_refund`、`admin_order_aftersale`、`admin_order_logistics`、`admin_order_review`、`park_order_fulfillment`、`admin_order_remark`。
 - 订单备注会同步更新 `park_order.remark` 最新展示值，并在 `admin_order_remark` 追加历史记录；`visibility` 支持 `internal/customer_service`，`tags` 为字符串数组。
 - 后台取消接口只处理未支付类订单，成功后写入 `park_order_status_event`；已支付、履约中或已完成订单返回 `ADMIN_ORDER_CANCEL_STATUS_INVALID`。
-- 人工退款接口只创建售后待审核单，`amountCent` 不能超过可退金额；真正退款由售后审核通过/完成触发订单退款链路推进。
+- 人工退款接口只创建售后待审核单，`amountCent` 不能超过可退金额；套餐部分退后继续退剩余子项时，剩余实付为 0 允许 `amountCent=0`。真正退款由售后审核通过/完成触发订单退款链路推进。
 - 票务人工退款可传 `refundItems=[{lineNo,quantity}]`：金额可按所选行实付分摊建议，售后 payload 回写 `refundItems/requestedItems/requestedQuantity`；门票行按所选数量向智游宝退票，快速通行仅落本地申请。不传 `refundItems` 时保持整单申请兼容。
 - 订单详情 `items[]` 增补 `lineNo/refundedQuantity/refundableQuantity/canRefund`，供管理端勾选可退行与数量。
 - 跨业态套餐 `productType=package` 详情额外返回 `packageItems[]`/`packageDetail.items[]`：每项是伪子单（`pseudoSubOrder=true`，`subOrderNo={主单号}#{itemNo}`），带 `status/statusText/couponNo/qrCodePayload/codeImage/qrImage/trackText`。主商品仍只在 `items[]` 一行，不要把伪子项混进售后退款行。`operationLogs[]` 与时间线 `eventType=packageItem` 补套餐发券/出票/核销跟踪。

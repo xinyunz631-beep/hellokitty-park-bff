@@ -268,6 +268,23 @@ class PackageOrderFulfillmentServiceTest {
     }
 
     @Test
+    void hasRefundableUnusedItemsShouldIgnoreAlreadyRefundedRows() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                mock(TicketRuntimeRepository.class),
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        when(lifecycleMapper.findPackageFulfillments("TKT-PKG-1")).thenReturn(List.of(
+                fulfillment("TICKET", "TICKET", "指定日二日票", "ZHIYOUBAO", "ZHIYOUBAO", "REFUNDED", null, "{}"),
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "UNUSED", "CPN-DINING-1", "{}")
+        ));
+
+        assertThat(service.hasRefundableUnusedItems("TKT-PKG-1")).isTrue();
+    }
+
+    @Test
     void wholeOrderRefundApplyingShouldMarkAllUnusedSubItemsApplying() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);

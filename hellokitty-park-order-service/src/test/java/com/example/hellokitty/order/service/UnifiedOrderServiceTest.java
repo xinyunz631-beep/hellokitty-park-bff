@@ -5400,6 +5400,185 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void createRefundApplicationShouldAllowPackageContinueWhenRemainingAmountIsZero() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        PackageOrderFulfillmentService packageOrderFulfillmentService = mock(PackageOrderFulfillmentService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        service.setPackageOrderFulfillmentService(packageOrderFulfillmentService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 8, 24, 19, 40, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT20260824175222624S7222A",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "PART_REFUNDED",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                1L,
+                0L,
+                0L,
+                0L,
+                1L,
+                "quote-1",
+                "",
+                "[]",
+                "PAY20260824175222624",
+                "REFUNDED",
+                "PART_REFUNDED",
+                "张信云",
+                "15366055126",
+                "",
+                "{\"productType\":\"package\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐",
+                "package",
+                "brand",
+                1L,
+                1,
+                1L,
+                "{\"productType\":\"package\"}"
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT20260824175222624S7222A")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT20260824175222624S7222A")).thenReturn(List.of(item));
+        when(lifecycleMapper.findLatestRefundApplication("TKT20260824175222624S7222A")).thenReturn(null);
+        when(lifecycleMapper.sumSuccessfulRefundAmountCent("TKT20260824175222624S7222A")).thenReturn(1L);
+        when(packageOrderFulfillmentService.hasRefundableUnusedItems("TKT20260824175222624S7222A")).thenReturn(true);
+        when(packageOrderFulfillmentService.packageItemNos("TKT20260824175222624S7222A"))
+                .thenReturn(Set.of("PKG_ITEM_TICKET_2", "PKG_ITEM_DINING_1"));
+        when(packageOrderFulfillmentService.validatePackageRefundItems(eq("TKT20260824175222624S7222A"), any(), eq(false)))
+                .thenReturn(Map.of("PKG_ITEM_DINING_1", 1));
+        when(packageOrderFulfillmentService.suggestedRefundAmountCent(eq("TKT20260824175222624S7222A"), any(), eq(0L)))
+                .thenReturn(0L);
+
+        OrderOperationResponse response = service.createRefundApplication(
+                "external-user-1",
+                "TKT20260824175222624S7222A",
+                new OrderRefundRequest(
+                        0L,
+                        List.of("PKG_ITEM_DINING_1"),
+                        "继续退剩余餐饮",
+                        List.of(new OrderRefundItemRequest("PKG_ITEM_DINING_1", 1))
+                ),
+                "admin-manual-refund"
+        );
+
+        assertThat(response.operation()).isEqualTo("REFUND_APPLY");
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(lifecycleMapper).insertAftersaleApplication(
+                any(String.class),
+                eq("TKT20260824175222624S7222A"),
+                eq("ticket"),
+                eq("refund"),
+                eq("pendingReview"),
+                any(),
+                eq("admin"),
+                any(OffsetDateTime.class)
+        );
+        verify(payClient, never()).refund(any());
+    }
+
+    @Test
+    void refundShouldVoidRemainingPackageItemsWhenPayableAlreadyRefunded() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        PackageOrderFulfillmentService packageOrderFulfillmentService = mock(PackageOrderFulfillmentService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        service.setPackageOrderFulfillmentService(packageOrderFulfillmentService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 8, 24, 19, 50, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT20260824175222624S7222A",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "PART_REFUNDED",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                1L,
+                0L,
+                0L,
+                0L,
+                1L,
+                "quote-1",
+                "",
+                "[]",
+                "PAY20260824175222624",
+                "REFUNDED",
+                "PART_REFUNDED",
+                "张信云",
+                "15366055126",
+                "",
+                "{\"productType\":\"package\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐",
+                "package",
+                "brand",
+                1L,
+                1,
+                1L,
+                "{\"productType\":\"package\"}"
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT20260824175222624S7222A")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT20260824175222624S7222A")).thenReturn(List.of(item));
+        when(lifecycleMapper.sumSuccessfulRefundAmountCent("TKT20260824175222624S7222A")).thenReturn(1L);
+        when(packageOrderFulfillmentService.packageItemNos("TKT20260824175222624S7222A"))
+                .thenReturn(Set.of("PKG_ITEM_TICKET_2", "PKG_ITEM_DINING_1"));
+        when(packageOrderFulfillmentService.validatePackageRefundItems(eq("TKT20260824175222624S7222A"), any(), eq(true)))
+                .thenReturn(Map.of("PKG_ITEM_DINING_1", 1));
+        when(packageOrderFulfillmentService.coversAllUnusedItems(eq("TKT20260824175222624S7222A"), any()))
+                .thenReturn(false);
+        when(packageOrderFulfillmentService.includesZhiyoubaoTicketItem(eq("TKT20260824175222624S7222A"), any()))
+                .thenReturn(false);
+        when(packageOrderFulfillmentService.suggestedRefundAmountCent(eq("TKT20260824175222624S7222A"), any(), eq(0L)))
+                .thenReturn(0L);
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                "TKT20260824175222624S7222A",
+                new OrderRefundRequest(
+                        0L,
+                        List.of("PKG_ITEM_DINING_1"),
+                        "继续退剩余餐饮",
+                        List.of(new OrderRefundItemRequest("PKG_ITEM_DINING_1", 1))
+                ),
+                "ADMIN",
+                "admin-config"
+        );
+
+        assertThat(response.status()).isEqualTo("PART_REFUNDED");
+        verify(payClient, never()).refund(any());
+        verify(packageOrderFulfillmentService).markItemsStatus(
+                eq("TKT20260824175222624S7222A"),
+                eq(Set.of("PKG_ITEM_DINING_1")),
+                eq("REFUNDED")
+        );
+    }
+
+    @Test
     void refundShouldCloseOnlyOneFulfillmentWhenPartialQuantitySelected() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
