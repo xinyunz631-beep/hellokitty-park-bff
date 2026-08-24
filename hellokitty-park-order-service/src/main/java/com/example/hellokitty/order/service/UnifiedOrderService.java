@@ -4658,7 +4658,11 @@ public class UnifiedOrderService {
         traveler.putIfAbsent("roleText", roleLabel);
         Map<String, String> attrs = new LinkedHashMap<>(attributesOf(source.attributes()));
         attrs.put("visitDate", visitDate.toString());
-        attrs.put("productType", "package");
+        attrs.put("productType", firstNonBlank(
+                catalogAttributes.get("productType"),
+                catalogItem.categoryId(),
+                "doubleDay"
+        ));
         attrs.put("productCode", catalogItem.itemId());
         attrs.put("skuId", catalogItem.skuId());
         attrs.put("skuName", firstNonBlank(catalogAttributes.get("skuName"), "标准票"));

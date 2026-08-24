@@ -4352,6 +4352,8 @@ class UnifiedOrderServiceTest {
                 request.ticketOrders().size() == 3
                         && request.ticketOrders().stream().filter(order -> "PST202501171026761".equals(order.goodsCode())).count() == 2
                         && request.ticketOrders().stream().filter(order -> "PST20241030992423".equals(order.goodsCode())).count() == 1
+                        && request.ticketOrders().stream().allMatch(order ->
+                                order.credentials() == null || order.credentials().isEmpty())
         ));
     }
 
@@ -4425,6 +4427,8 @@ class UnifiedOrderServiceTest {
                 request.ticketOrders().size() == 3
                         && request.ticketOrders().stream().filter(order -> "PST202501171026761".equals(order.goodsCode())).count() == 2
                         && request.ticketOrders().stream().filter(order -> "PST20241030992423".equals(order.goodsCode())).count() == 1
+                        && request.ticketOrders().stream().allMatch(order ->
+                                order.credentials() == null || order.credentials().isEmpty())
         ));
     }
 
@@ -4501,7 +4505,8 @@ class UnifiedOrderServiceTest {
 
         verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
                 request.ticketOrders().size() == 3
-                        && request.ticketOrders().stream().allMatch(order -> order.credentials() != null && order.credentials().size() == 1)
+                        && request.ticketOrders().stream().allMatch(order ->
+                                order.credentials() == null || order.credentials().isEmpty())
                         && request.ticketOrders().stream().filter(order -> "PST202501171026761".equals(order.goodsCode())).count() == 2
                         && request.ticketOrders().stream().filter(order -> "PST20241030992423".equals(order.goodsCode())).count() == 1
         ));
