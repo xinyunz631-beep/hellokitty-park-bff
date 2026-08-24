@@ -363,6 +363,18 @@
         )
     </sql>
 
+    <!-- 小程序退换/售后角标：只计退款中；整单已退成功即使售后单卡在 approved 也不计入 -->
+    <sql id="InProgressAftersalePredicate">
+        (
+            (
+                order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
+                OR <include refid="ActiveRefundApplicationPredicate"/>
+            )
+            AND order_status &lt;&gt; 'REFUNDED'
+        )
+    </sql>
+
     <sql id="OrderListStatusPredicate">
         <if test="status != null and status != ''">
             <choose>
@@ -377,12 +389,7 @@
                     AND <include refid="PendingMallReviewPredicate"/>
                 </when>
                 <when test="status == 'aftersale'">
-                    <!-- 小程序「退换/售后」角标与列表：只统计退款中，不含已退款成功 -->
-                    AND (
-                        order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                        OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
-                        OR <include refid="ActiveRefundApplicationPredicate"/>
-                    )
+                    AND <include refid="InProgressAftersalePredicate"/>
                 </when>
                 <otherwise>
                     AND order_status = #{status}
@@ -577,11 +584,7 @@
                        order_status,
                        CASE
                            WHEN <include refid="FreshPendingPaymentPredicate"/> THEN 'pendingPay'
-                           WHEN (
-                               order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                               OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
-                               OR <include refid="ActiveRefundApplicationPredicate"/>
-                           ) THEN 'aftersale'
+                           WHEN <include refid="InProgressAftersalePredicate"/> THEN 'aftersale'
                            WHEN <include refid="PendingMallReviewPredicate"/> THEN 'pendingReview'
                            WHEN order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED', 'PARTIALLY_USED', 'PARTIALLYUSED')
                                 AND NOT <include refid="ActiveRefundApplicationPredicate"/> THEN 'pendingReceive'
@@ -615,10 +618,7 @@
                             END), 0) AS pending_receive_count,
                COALESCE(SUM(CASE WHEN order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 1 ELSE 0 END), 0) AS pending_review_count,
                COALESCE(SUM(CASE
-                                WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                                    OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
-                                    OR <include refid="ActiveRefundApplicationPredicate"/>
-                                    THEN 1
+                                WHEN <include refid="InProgressAftersalePredicate"/> THEN 1
                                 ELSE 0
                             END), 0) AS aftersale_count
           FROM park_order

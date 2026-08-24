@@ -12,7 +12,7 @@
 `aftersale` 计数与列表过滤改为只包含退款中：
 
 - 保留：`REFUND_REQUESTED` / `REFUNDING` / `PART_REFUNDED` / `AFTER_SALE`，以及进行中的售后申请
-- 排除：`order_status=REFUNDED`、`refund_status=REFUNDED`
+- 排除：整单 `order_status=REFUNDED`（即使售后单仍停在 `approved`/`pendingReview` 也不计入）
 
 已退款成功订单仍可在「全部」列表查看。
 

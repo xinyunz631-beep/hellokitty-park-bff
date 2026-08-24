@@ -59,6 +59,8 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at)");
             assertThat(xml).contains("extra_payload = CAST(#{extraPayload} AS jsonb)");
             assertThat(xml).doesNotContain("status == 'aftersale'\">\n                    AND order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED')");
+            assertThat(xml).contains("<sql id=\"InProgressAftersalePredicate\">");
+            assertThat(xml).contains("AND order_status &lt;&gt; 'REFUNDED'");
             assertThat(xml).contains("<when test=\"status == 'aftersale'\">");
             assertThat(xml).contains("order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')");
             assertThat(xml).contains("refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')");
