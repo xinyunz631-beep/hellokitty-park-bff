@@ -74,7 +74,7 @@ class PackageOrderFulfillmentServiceTest {
         assertThat(dining.get("pseudoSubOrder")).isEqualTo(true);
         assertThat(dining.get("subOrderNo")).isEqualTo("TKT20260820180000001#DINING");
         assertThat(dining.get("status")).isEqualTo("UNUSED");
-        assertThat(dining.get("statusText")).isEqualTo("未使用");
+        assertThat(dining.get("statusText")).isEqualTo("待使用");
         assertThat(dining.get("qrDisplayStatus")).isEqualTo("ACTIVE");
         assertThat(dining.get("canUse")).isEqualTo(true);
         assertThat(dining.get("canRefund")).isEqualTo(true);
@@ -100,6 +100,7 @@ class PackageOrderFulfillmentServiceTest {
 
         Map<String, Object> ticket = items.get(1);
         assertThat(ticket.get("status")).isEqualTo("UNUSED");
+        assertThat(ticket.get("statusText")).isEqualTo("待入园");
         assertThat(ticket.get("codeImage")).isEqualTo("https://qr.example/main.png");
         assertThat(ticket.get("qrImage")).isEqualTo("https://qr.example/main.png");
         @SuppressWarnings("unchecked")

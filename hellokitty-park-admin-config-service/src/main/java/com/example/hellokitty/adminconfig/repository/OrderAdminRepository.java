@@ -3375,13 +3375,17 @@ public class OrderAdminRepository {
             TicketFulfillmentHint ticketHint
     ) {
         return switch (firstText(status, "UNUSED").toUpperCase(Locale.ROOT)) {
-            case "USED" -> "已使用";
+            case "USED" -> "TICKET".equalsIgnoreCase(itemType) ? "已入园" : "已使用";
             case "PARTIAL" -> "已用 " + usedQuantity + "/" + quantity;
             case "FAILED" -> firstText(ticketHint == null ? null : ticketHint.errorMessage(), "出票失败");
             case "REFUNDED" -> "已退款";
             case "REFUNDING" -> "退款中";
-            default -> "TICKET".equalsIgnoreCase(itemType) ? "未入园" : "未使用";
+            default -> unusedPackageItemStatusText(itemType);
         };
+    }
+
+    private String unusedPackageItemStatusText(String itemType) {
+        return "TICKET".equalsIgnoreCase(firstText(itemType)) ? "待入园" : "待使用";
     }
 
     private String packageItemRefundText(String status, boolean canRefund) {
