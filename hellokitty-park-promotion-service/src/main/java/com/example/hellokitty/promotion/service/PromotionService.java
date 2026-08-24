@@ -625,19 +625,32 @@ public class PromotionService {
 
     /**
      * 支付成功后核销优惠券和促销快照。
+     * 已核销快照按同订单号幂等返回，避免支付成功消息重试把订单回滚到待支付。
      */
     @Transactional
     public PromotionSnapshotResponse confirm(PromotionConfirmRequest request) {
-        StoredPromotionSnapshot snapshot = lockedSnapshot(request.promotionSnapshotNo(), request.orderNo(), request.userId());
+        StoredPromotionSnapshot snapshot = confirmableSnapshot(
+                request.promotionSnapshotNo(), request.orderNo(), request.userId());
+        if (snapshot.getStatus() == PromotionSnapshotStatus.USED) {
+            return alreadyConfirmed(request);
+        }
         couponNos(snapshot).forEach(couponNo -> dataRepository.useCoupon(couponNo, request.orderNo()));
-        snapshot.setStatus(PromotionSnapshotStatus.USED);
-        snapshotMapper.updateStatus(
+        int updated = snapshotMapper.updateStatus(
                 request.promotionSnapshotNo(),
                 request.orderNo(),
                 PromotionSnapshotStatus.LOCKED.name(),
                 PromotionSnapshotStatus.USED.name(),
                 null
         );
+        if (updated <= 0) {
+            StoredPromotionSnapshot latest = confirmableSnapshot(
+                    request.promotionSnapshotNo(), request.orderNo(), request.userId());
+            if (latest.getStatus() == PromotionSnapshotStatus.USED) {
+                return alreadyConfirmed(request);
+            }
+            throw new BizException("PROMOTION_SNAPSHOT_NOT_LOCKED", "促销快照不存在或未锁定");
+        }
+        snapshot.setStatus(PromotionSnapshotStatus.USED);
         OffsetDateTime operatedAt = OffsetDateTime.now();
         log.info("促销优惠已核销 promotionSnapshotNo={} orderNo={} payNo={}",
                 request.promotionSnapshotNo(), request.orderNo(), request.payNo());
@@ -1238,6 +1251,14 @@ public class PromotionService {
     }
 
     private StoredPromotionSnapshot lockedSnapshot(String promotionSnapshotNo, String orderNo, String userId) {
+        StoredPromotionSnapshot snapshot = confirmableSnapshot(promotionSnapshotNo, orderNo, userId);
+        if (snapshot.getStatus() != PromotionSnapshotStatus.LOCKED) {
+            throw new BizException("PROMOTION_SNAPSHOT_NOT_LOCKED", "促销快照不存在或未锁定");
+        }
+        return snapshot;
+    }
+
+    private StoredPromotionSnapshot confirmableSnapshot(String promotionSnapshotNo, String orderNo, String userId) {
         StoredPromotionSnapshot snapshot = snapshots.get(promotionSnapshotNo);
         if (snapshot == null) {
             snapshot = loadSnapshot(promotionSnapshotNo).orElse(null);
@@ -1245,14 +1266,27 @@ public class PromotionService {
                 snapshots.put(promotionSnapshotNo, snapshot);
             }
         }
-        if (snapshot == null || snapshot.getStatus() != PromotionSnapshotStatus.LOCKED) {
+        if (snapshot == null
+                || (snapshot.getStatus() != PromotionSnapshotStatus.LOCKED
+                && snapshot.getStatus() != PromotionSnapshotStatus.USED)) {
             throw new BizException("PROMOTION_SNAPSHOT_NOT_LOCKED", "促销快照不存在或未锁定");
         }
-        if (!snapshot.getOrderNo().equals(orderNo)) {
+        if (snapshot.getOrderNo() == null || !snapshot.getOrderNo().equals(orderNo)) {
             throw new BizException("PROMOTION_ORDER_NOT_MATCH", "促销快照订单号不匹配");
         }
         assertSnapshotUser(snapshot, userId);
         return snapshot;
+    }
+
+    private PromotionSnapshotResponse alreadyConfirmed(PromotionConfirmRequest request) {
+        log.info("促销优惠已核销（幂等） promotionSnapshotNo={} orderNo={} payNo={}",
+                request.promotionSnapshotNo(), request.orderNo(), request.payNo());
+        return new PromotionSnapshotResponse(
+                request.promotionSnapshotNo(),
+                request.orderNo(),
+                PromotionSnapshotStatus.USED,
+                OffsetDateTime.now()
+        );
     }
 
     private void persistQuoteSnapshot(StoredPromotionSnapshot snapshot) {

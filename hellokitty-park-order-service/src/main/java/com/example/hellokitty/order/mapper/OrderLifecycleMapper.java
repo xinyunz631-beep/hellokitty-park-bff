@@ -492,6 +492,13 @@ public interface OrderLifecycleMapper {
             @Param("status") String status
     );
 
+    int updatePackageFulfillmentPayload(
+            @Param("parentOrderNo") String parentOrderNo,
+            @Param("itemNo") String itemNo,
+            @Param("couponNo") String couponNo,
+            @Param("payload") String payload
+    );
+
     record OrderRow(
             String orderNo,
             String userId,

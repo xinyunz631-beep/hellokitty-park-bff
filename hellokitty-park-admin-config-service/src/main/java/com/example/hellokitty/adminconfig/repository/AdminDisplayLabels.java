@@ -184,6 +184,8 @@ final class AdminDisplayLabels {
             case "used" -> "已核销";
             case "partused", "partlyused" -> "部分核销";
             case "reserved" -> "已预约";
+            case "unused", "issued" -> "待核销";
+            case "failed", "fail" -> "失败";
             case "refunded", "refundsuccess" -> "已退款";
             case "exception" -> "履约异常";
             case "cancelled", "canceled", "closed" -> "已关闭";
@@ -603,14 +605,25 @@ final class AdminDisplayLabels {
             case "refunded", "refundsuccess" -> "退款成功";
             case "partrefunded", "partiallyrefunded" -> "部分退款";
             case "fulfilling" -> "履约中";
-            case "waituse", "ticketready" -> "待核销";
-            case "partused", "partlyused" -> "部分核销";
+            case "waituse", "ticketready", "unused", "issued" -> "待核销";
+            case "partused", "partlyused", "partial" -> "部分核销";
             case "used" -> "已核销";
             case "fulfilled", "received" -> "已履约";
             case "paid" -> "已支付";
             case "pendingpayment", "paying" -> "待支付";
             case "cancelled", "canceled" -> "已取消";
             case "closed" -> "已关闭";
+            default -> fallback(value);
+        };
+    }
+
+    static String packageItemStatus(String value) {
+        return switch (key(value)) {
+            case "used" -> "已核销";
+            case "partial", "partused", "partlyused" -> "部分核销";
+            case "failed", "fail" -> "失败";
+            case "issued" -> "已发券";
+            case "unused", "waituse", "ticketready" -> "待核销";
             default -> fallback(value);
         };
     }

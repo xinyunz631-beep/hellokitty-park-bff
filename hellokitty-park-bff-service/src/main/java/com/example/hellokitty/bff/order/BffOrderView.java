@@ -50,6 +50,7 @@ public record BffOrderView(
         String parentOrderNo,
         String qrDisplayStatus,
         Map<String, Object> packageDetail,
+        List<Map<String, Object>> packageItems,
         Integer packageItemCount,
         Integer packageFulfilledCount
 ) {
@@ -97,7 +98,7 @@ public record BffOrderView(
                 paymentStatus, selectedCouponNos, appliedCouponNos, lockedCouponNos, releasedCouponNos,
                 refundReturnedCouponNos, selectedCoupons, appliedCoupons, lockedCoupons, releasedCoupons,
                 refundReturnedCoupons, rejectedCoupons, contactName, contactPhone, remark, context, items,
-                ticketVouchers, annualCards, paidAt, payExpireAt, createdAt, updatedAt, null, null, null, null, null, null
+                ticketVouchers, annualCards, paidAt, payExpireAt, createdAt, updatedAt, null, null, null, null, null, null, null
         );
     }
 }

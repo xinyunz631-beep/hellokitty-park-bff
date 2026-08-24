@@ -670,6 +670,33 @@ class PromotionServiceTest {
     }
 
     @Test
+    void confirmShouldBeIdempotentWhenSnapshotAlreadyUsed() {
+        PromotionQuoteResponse quote = promotionService.quote(mallRequest());
+        PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(
+                "USER10001",
+                quote.quoteSnapshotNo(),
+                "ORDER_PROMO_IDEMPOTENT"
+        ));
+
+        PromotionSnapshotResponse first = promotionService.confirm(new PromotionConfirmRequest(
+                "USER10001",
+                lock.promotionSnapshotNo(),
+                "ORDER_PROMO_IDEMPOTENT",
+                "PAY_PROMO_IDEMPOTENT"
+        ));
+        PromotionSnapshotResponse second = promotionService.confirm(new PromotionConfirmRequest(
+                "USER10001",
+                lock.promotionSnapshotNo(),
+                "ORDER_PROMO_IDEMPOTENT",
+                "PAY_PROMO_IDEMPOTENT"
+        ));
+
+        assertThat(first.snapshotStatus()).isEqualTo(PromotionSnapshotStatus.USED);
+        assertThat(second.snapshotStatus()).isEqualTo(PromotionSnapshotStatus.USED);
+        assertThat(second.promotionSnapshotNo()).isEqualTo(lock.promotionSnapshotNo());
+    }
+
+    @Test
     void releaseShouldMoveSnapshotToReleased() {
         PromotionQuoteResponse quote = promotionService.quote(mallRequest());
         PromotionLockResponse lock = promotionService.lock(new PromotionLockRequest(

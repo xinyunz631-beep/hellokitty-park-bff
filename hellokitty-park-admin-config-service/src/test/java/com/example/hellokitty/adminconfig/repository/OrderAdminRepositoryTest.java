@@ -7,6 +7,8 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.AftersaleRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.LogisticsRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.PackageFulfillmentRow;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketFulfillmentHint;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderListSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.CouponSnapshotRow;
@@ -1542,6 +1544,87 @@ class OrderAdminRepositoryTest {
             assertThat(item.get("refundReturnStatus")).isEqualTo("未返还");
             assertThat(item.get("refundReturnStatusCode")).isEqualTo("none");
         });
+    }
+
+    @Test
+    void packageOrderDetailShouldExposePseudoSubItemsAndTracking() {
+        when(mapper.findOrderByIdentity("PKG-1")).thenReturn(orderRow(
+                "WAIT_USE",
+                "fulfilling",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of());
+        OffsetDateTime now = OffsetDateTime.now();
+        when(mapper.findPackageFulfillments("ORD-1")).thenReturn(List.of(
+                new PackageFulfillmentRow(
+                        "ORD-1#PKG_ITEM_DINING_1",
+                        "PKG_ITEM_DINING_1",
+                        "DINING",
+                        "餐饮家庭套餐",
+                        1,
+                        0,
+                        "MEMBER_COUPON",
+                        "POS",
+                        "UNUSED",
+                        "CPN-DINING-1",
+                        "{\"qrSource\":\"COUPON\",\"qrCodePayload\":\"CPN-DINING-1\"}",
+                        now,
+                        now
+                ),
+                new PackageFulfillmentRow(
+                        "ORD-1#PKG_ITEM_TICKET_2",
+                        "PKG_ITEM_TICKET_2",
+                        "TICKET",
+                        "指定日二日票",
+                        1,
+                        0,
+                        "ZHIYOUBAO",
+                        "ZHIYOUBAO",
+                        "UNUSED",
+                        null,
+                        "{}",
+                        now,
+                        now
+                )
+        ));
+        when(mapper.findTicketFulfillmentHint("ORD-1")).thenReturn(new TicketFulfillmentHint(
+                "FAILED",
+                "下单失败：商品编码不存在，请联系提供方确认",
+                "{}",
+                now
+        ));
+        when(mapper.findOrderTimelineEvents("ORD-1")).thenReturn(List.of());
+
+        Map<String, Object> detail = repository.order("PKG-1");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> packageItems = (List<Map<String, Object>>) detail.get("packageItems");
+        assertThat(packageItems).hasSize(2);
+        assertThat(packageItems.get(0).get("pseudoSubOrder")).isEqualTo(true);
+        assertThat(packageItems.get(0).get("subOrderNo")).isEqualTo("ORD-1#PKG_ITEM_DINING_1");
+        assertThat(packageItems.get(0).get("couponNo")).isEqualTo("CPN-DINING-1");
+        assertThat(packageItems.get(0).get("qrCodePayload")).isEqualTo("CPN-DINING-1");
+        assertThat(packageItems.get(1).get("status")).isEqualTo("FAILED");
+        assertThat(String.valueOf(packageItems.get(1).get("statusText"))).contains("商品编码不存在");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> logs = (List<Map<String, Object>>) detail.get("operationLogs");
+        assertThat(logs.stream().map(item -> String.valueOf(item.get("action"))).toList())
+                .contains("套餐发券", "套餐出票失败");
+        assertThat(logs.stream().map(item -> String.valueOf(item.get("remark"))).toList())
+                .anyMatch(remark -> remark.contains("券号 CPN-DINING-1"))
+                .anyMatch(remark -> remark.contains("商品编码不存在"));
+
+        Map<String, Object> timeline = repository.timeline("PKG-1");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> events = (List<Map<String, Object>>) timeline.get("events");
+        assertThat(events.stream().map(item -> String.valueOf(item.get("eventName"))).toList())
+                .contains("套餐发券", "套餐出票失败");
+        assertThat(events.stream().map(item -> String.valueOf(item.get("eventType"))).toList())
+                .contains("packageItem");
     }
 
     private OrderRow orderRow(

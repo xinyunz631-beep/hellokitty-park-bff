@@ -90,6 +90,19 @@ class OrderAdminMapperXmlTest {
     }
 
     @Test
+    void orderDetailShouldReadPackagePseudoSubOrdersFromFulfillmentTable() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(xml).contains("<select id=\"findPackageFulfillments\" resultMap=\"PackageFulfillmentRowMap\">");
+            assertThat(xml).contains("FROM park_package_fulfillment");
+            assertThat(xml).contains("WHERE parent_order_no = #{orderNo}");
+            assertThat(xml).contains("<select id=\"findTicketFulfillmentHint\" resultMap=\"TicketFulfillmentHintMap\">");
+            assertThat(xml).contains("AND scene_type = 'TICKET'");
+        }
+    }
+
+    @Test
     void orderListProductTypeFilterShouldUseTicketItemSnapshotsAndFastPassMirrors() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
             assertThat(stream).isNotNull();

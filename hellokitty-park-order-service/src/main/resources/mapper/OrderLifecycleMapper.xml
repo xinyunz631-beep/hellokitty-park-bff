@@ -1430,4 +1430,13 @@
          WHERE parent_order_no = #{parentOrderNo}
            AND item_no = #{itemNo}
     </update>
+
+    <update id="updatePackageFulfillmentPayload">
+        UPDATE park_package_fulfillment
+           SET payload = CAST(#{payload} AS jsonb),
+               coupon_no = COALESCE(#{couponNo}, coupon_no),
+               updated_at = CURRENT_TIMESTAMP
+         WHERE parent_order_no = #{parentOrderNo}
+           AND item_no = #{itemNo}
+    </update>
 </mapper>

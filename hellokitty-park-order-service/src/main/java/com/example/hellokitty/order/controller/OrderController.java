@@ -38,6 +38,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.util.Map;
 
 /**
  * 订单服务对 BFF 暴露的内部接口。
@@ -230,6 +231,29 @@ public class OrderController {
             return ApiResponse.ok(unifiedOrderService.detailForScope(userId, memberNo, phone, idCard, Boolean.TRUE.equals(includeNonMemberOrders), orderNo));
         }
         return ApiResponse.ok(unifiedOrderService.detail(userId, orderNo));
+    }
+
+    @GetMapping("/orders/{orderNo}/package-items/{itemNo}")
+    @Operation(summary = "查询套餐伪子单详情", description = "订单明细点击套餐子项：返回二维码、状态和商品快照，不创建真实子订单。")
+    public ApiResponse<Map<String, Object>> packageItemDetail(
+            @PathVariable String orderNo,
+            @PathVariable String itemNo,
+            @RequestParam String userId,
+            @RequestParam(required = false) String memberNo,
+            @RequestParam(required = false) String phone,
+            @RequestParam(required = false) String idCard,
+            @RequestParam(required = false) Boolean includeNonMemberOrders
+    ) {
+        log.info("order.package.item.detail orderNo={} itemNo={}", orderNo, itemNo);
+        return ApiResponse.ok(unifiedOrderService.packageItemDetail(
+                userId,
+                memberNo,
+                phone,
+                idCard,
+                Boolean.TRUE.equals(includeNonMemberOrders),
+                orderNo,
+                itemNo
+        ));
     }
 
     @GetMapping("/orders/{orderNo}/status-snapshot")

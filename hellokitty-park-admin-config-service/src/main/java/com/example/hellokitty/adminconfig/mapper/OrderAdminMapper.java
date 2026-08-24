@@ -51,6 +51,10 @@ public interface OrderAdminMapper {
 
     List<OrderItemRow> findOrderItems(@Param("orderNo") String orderNo);
 
+    List<PackageFulfillmentRow> findPackageFulfillments(@Param("orderNo") String orderNo);
+
+    TicketFulfillmentHint findTicketFulfillmentHint(@Param("orderNo") String orderNo);
+
     int countRefundedFulfillmentsByLine(
             @Param("orderNo") String orderNo,
             @Param("lineNo") String lineNo
@@ -562,6 +566,31 @@ public interface OrderAdminMapper {
             int quantity,
             long amountCent,
             String attributes
+    ) {
+    }
+
+    record PackageFulfillmentRow(
+            String childOrderNo,
+            String itemNo,
+            String itemType,
+            String itemName,
+            int quantity,
+            int usedQuantity,
+            String fulfillmentType,
+            String verifySource,
+            String status,
+            String couponNo,
+            String payload,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {
+    }
+
+    record TicketFulfillmentHint(
+            String fulfillmentStatus,
+            String errorMessage,
+            String voucherPayload,
+            OffsetDateTime updatedAt
     ) {
     }
 

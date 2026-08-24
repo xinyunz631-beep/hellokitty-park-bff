@@ -57,9 +57,11 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -200,6 +202,8 @@ public class UnifiedOrderService {
 
     private PackageOrderFulfillmentService packageOrderFulfillmentService;
 
+    private UnifiedOrderService self;
+
     @Autowired
     public UnifiedOrderService(
             OrderCatalogMapper catalogMapper,
@@ -323,6 +327,12 @@ public class UnifiedOrderService {
     @Autowired(required = false)
     public void setPackageOrderFulfillmentService(PackageOrderFulfillmentService packageOrderFulfillmentService) {
         this.packageOrderFulfillmentService = packageOrderFulfillmentService;
+    }
+
+    @Autowired
+    @Lazy
+    public void setSelf(UnifiedOrderService self) {
+        this.self = self;
     }
 
     public OrderConfirmResponse confirm(String userId, OrderUnifiedRequest request) {
@@ -458,6 +468,38 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
         return loadOrder(row, true, viewerIdentity(normalizedUserId, normalizedMemberNo, normalizedPhone, normalizedIdCard));
+    }
+
+    public Map<String, Object> packageItemDetail(
+            String userId,
+            String memberNo,
+            String phone,
+            String idCard,
+            boolean includeNonMemberOrders,
+            String orderNo,
+            String itemNo
+    ) {
+        String normalizedUserId = required(userId, "userId");
+        String normalizedOrderNo = required(orderNo, "orderNo");
+        String normalizedItemNo = required(itemNo, "itemNo");
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findScopedOrder(
+                normalizedUserId,
+                normalizeText(memberNo),
+                normalizeText(phone),
+                normalizeText(idCard),
+                includeNonMemberOrders,
+                normalizedOrderNo
+        );
+        if (row == null) {
+            row = lifecycleMapper.findOrder(normalizedUserId, normalizedOrderNo);
+        }
+        if (row == null) {
+            throw new BizException("ORDER_NOT_FOUND", "订单不存在");
+        }
+        if (packageOrderFulfillmentService == null) {
+            throw new BizException("ORDER_PACKAGE_ITEM_NOT_FOUND", "套餐子项不存在");
+        }
+        return packageOrderFulfillmentService.itemDetail(row, normalizedItemNo);
     }
 
     public OrderPageResult<OrderView> list(String userId, String sceneType, int page, int size) {
@@ -842,8 +884,24 @@ public class UnifiedOrderService {
         if (row == null) {
             throw new BizException("ORDER_NOT_FOUND", "订单不存在");
         }
-        if (List.of("WAIT_USE", "FULFILLING", "FULFILLED", "USED", "COMPLETED").contains(row.orderStatus())) {
+        if (List.of("WAIT_USE", "FULFILLED", "USED", "COMPLETED").contains(row.orderStatus())) {
             log.info("order.payment.paid.idempotent orderNo={} status={}", row.orderNo(), row.orderStatus());
+            return;
+        }
+        if ("FULFILLING".equals(row.orderStatus()) && !"FAILED".equals(row.fulfillmentStatus())) {
+            log.info("order.payment.paid.idempotent orderNo={} status={} fulfillment={}",
+                    row.orderNo(), row.orderStatus(), row.fulfillmentStatus());
+            return;
+        }
+        if ("FULFILLING".equals(row.orderStatus()) && "FAILED".equals(row.fulfillmentStatus())) {
+            log.info("order.payment.paid.retryFailedFulfillment orderNo={}", row.orderNo());
+            scheduleFulfillAfterPaid(row.orderNo(), row.sceneType());
+            return;
+        }
+        if ("PAID".equals(row.orderStatus())) {
+            log.info("order.payment.paid.alreadyPaid orderNo={} fulfillment={}",
+                    row.orderNo(), row.fulfillmentStatus());
+            scheduleFulfillAfterPaid(row.orderNo(), row.sceneType());
             return;
         }
         if (isRefundingOrRefunded(row)) {
@@ -896,7 +954,15 @@ public class UnifiedOrderService {
         if (paid > 0) {
             increaseMallProductSalesIfNeeded(row.orderNo(), row.sceneType());
         }
-        fulfillAfterPaid(row.orderNo(), row.sceneType());
+        scheduleFulfillAfterPaid(row.orderNo(), row.sceneType());
+    }
+
+    /**
+     * 支付确认事务提交后再履约，避免拆单/出票失败把已支付回滚成 PAYING。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void fulfillPaidOrder(String orderNo, String sceneType) {
+        fulfillAfterPaid(orderNo, sceneType);
     }
 
     @Transactional
@@ -3594,6 +3660,16 @@ public class UnifiedOrderService {
                     "payNo", payNo
             )), "PROMOTION_CONFIRM_FAILED");
         } catch (RuntimeException exception) {
+            if (isPromotionAlreadyConsumed(exception)) {
+                log.warn(
+                        "order.promotion.confirm.alreadyConsumed orderNo={} snapshotNo={} payNo={} error={}",
+                        orderNo,
+                        promotionSnapshotNo,
+                        payNo,
+                        exception.getMessage()
+                );
+                return;
+            }
             if (!tolerateFailure) {
                 throw exception;
             }
@@ -3606,6 +3682,20 @@ public class UnifiedOrderService {
                     exception
             );
         }
+    }
+
+    private boolean isPromotionAlreadyConsumed(Throwable exception) {
+        Throwable current = exception;
+        while (current != null) {
+            String message = current.getMessage();
+            if (message != null
+                    && (message.contains("PROMOTION_SNAPSHOT_NOT_LOCKED")
+                    || message.contains("促销快照不存在或未锁定"))) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private void releasePromotionQuietly(String userId, String promotionSnapshotNo, String orderNo, String reason) {
@@ -3713,6 +3803,26 @@ public class UnifiedOrderService {
                     lock.quantity()
             );
         }
+    }
+
+    private void scheduleFulfillAfterPaid(String orderNo, String sceneType) {
+        Runnable fulfill = () -> {
+            if (self != null) {
+                self.fulfillPaidOrder(orderNo, sceneType);
+            } else {
+                fulfillAfterPaid(orderNo, sceneType);
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    fulfill.run();
+                }
+            });
+            return;
+        }
+        fulfill.run();
     }
 
     private void fulfillAfterPaid(String orderNo, String sceneType) {
@@ -5284,7 +5394,7 @@ public class UnifiedOrderService {
     }
 
     /**
-     * 仅套票（productType=combo）向智游宝传 credentials；
+     * 套票（productType=combo）和跨业态套餐（productType=package）向智游宝传 credentials；
      * 年卡/单日票/双日票/快速通等其它票型一律不传，避免非实名票被拒。
      */
     private List<ZhiyoubaoCredential> zhiyoubaoCredentials(
@@ -5294,6 +5404,10 @@ public class UnifiedOrderService {
     ) {
         Map<String, String> attributes = attributesOf(item.attributes());
         boolean comboPackage = "combo".equalsIgnoreCase(firstNonBlank(
+                attributes.get("productType"),
+                item.categoryId(),
+                ""
+        )) || "package".equalsIgnoreCase(firstNonBlank(
                 attributes.get("productType"),
                 item.categoryId(),
                 ""
@@ -6224,6 +6338,14 @@ public class UnifiedOrderService {
     }
 
     private void refundAfterTicketIssueFailure(OrderLifecycleMapper.OrderRow row, String issueError) {
+        if (isPackageFulfillmentOrder(row)) {
+            log.warn(
+                    "order.ticket.issue.failed.skipRefund package orderNo={} error={}",
+                    row.orderNo(),
+                    firstNonBlank(issueError, "智游宝出票失败")
+            );
+            return;
+        }
         Map<String, Object> thirdpartyPayload = jsonPayload(
                 "vendor", "ZHIYOUBAO",
                 "status", "ISSUE_FAILED",
@@ -9612,6 +9734,16 @@ public class UnifiedOrderService {
         }
         String lower = normalized.toLowerCase(Locale.ROOT);
         return "annualpass".equals(lower) || "annual_pass".equals(lower) || "annual-pass".equals(lower);
+    }
+
+    private boolean isPackageFulfillmentOrder(OrderLifecycleMapper.OrderRow row) {
+        if (row == null) {
+            return false;
+        }
+        if ("package".equalsIgnoreCase(row.orderType()) || StringUtils.hasText(row.parentOrderNo())) {
+            return true;
+        }
+        return packageOrderFulfillmentService != null && packageOrderFulfillmentService.isPackageTicketOrder(row.orderNo());
     }
 
     private boolean isRefundingOrRefunded(OrderLifecycleMapper.OrderRow row) {
