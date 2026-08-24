@@ -99,7 +99,7 @@ public class OrderAdminRepository {
     private static final Set<String> BUSINESS_TYPES = Set.of("ticket", "mall", "hotel", "dining");
 
     private static final Set<String> ORDER_STATUSES = Set.of(
-            "pendingPayment", "paid", "fulfilling", "fulfilled", "cancelled", "refunding", "refunded", "closed"
+            "pendingPayment", "paid", "fulfilling", "fulfilled", "cancelled", "refunding", "partRefunded", "refunded", "closed"
     );
 
     private static final Map<String, String> AFTERSALE_SYSTEM_OPERATOR_DISPLAYS = Map.of(
@@ -3715,9 +3715,12 @@ public class OrderAdminRepository {
         if ("REFUNDED".equals(normalizedOrderStatus) || "REFUNDED".equals(normalizedRefundStatus)) {
             return "succeeded";
         }
-        if (Set.of("REFUNDING", "PART_REFUNDED", "AFTER_SALE").contains(normalizedOrderStatus)
-                || Set.of("PROCESSING", "PART_REFUNDED").contains(normalizedRefundStatus)) {
+        if (Set.of("REFUNDING", "AFTER_SALE").contains(normalizedOrderStatus)
+                || "PROCESSING".equals(normalizedRefundStatus)) {
             return "processing";
+        }
+        if ("PART_REFUNDED".equals(normalizedOrderStatus) || "PART_REFUNDED".equals(normalizedRefundStatus)) {
+            return "partRefunded";
         }
         if ("REFUND_REQUESTED".equals(normalizedOrderStatus) || "REQUESTED".equals(normalizedRefundStatus)) {
             return "pending";

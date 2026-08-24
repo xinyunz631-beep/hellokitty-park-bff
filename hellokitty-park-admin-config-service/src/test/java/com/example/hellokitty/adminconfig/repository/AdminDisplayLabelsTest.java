@@ -41,6 +41,8 @@ class AdminDisplayLabelsTest {
         assertThat(AdminDisplayLabels.operationStatus("used")).isEqualTo("已核销");
         assertThat(AdminDisplayLabels.operationStatus("REFUNDING")).isEqualTo("退款中");
         assertThat(AdminDisplayLabels.operationStatus("refunding")).isEqualTo("退款中");
+        assertThat(AdminDisplayLabels.orderStatus("partRefunded")).isEqualTo("部分退款");
+        assertThat(AdminDisplayLabels.refundStatus("partRefunded")).isEqualTo("部分退款");
         assertThat(AdminDisplayLabels.operationStatus("pendingReview")).isEqualTo("待审核");
         assertThat(AdminDisplayLabels.aftersaleStatus("pendingReview")).isEqualTo("待审核");
         assertThat(AdminDisplayLabels.fulfillmentStatus("REFUNDED")).isEqualTo("已退款");

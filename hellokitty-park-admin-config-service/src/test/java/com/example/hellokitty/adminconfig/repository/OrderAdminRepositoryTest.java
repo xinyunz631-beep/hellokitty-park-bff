@@ -108,6 +108,32 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void orderMapsSettledPartialRefundAsPartRefunded() {
+        when(mapper.findOrderByIdentity("ORD-PART")).thenReturn(orderRow(
+                "PART_REFUNDED",
+                "partRefunded",
+                "paid",
+                "PART_REFUNDED",
+                1L,
+                "RF-PART-1",
+                "PAY-RF-PART-1"
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of());
+
+        Map<String, Object> response = repository.order("ORD-PART");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> paymentSnapshot = (Map<String, Object>) response.get("paymentSnapshot");
+        @SuppressWarnings("unchecked")
+        List<String> riskFlags = (List<String>) response.get("riskFlags");
+        assertThat(response.get("orderStatus")).isEqualTo("partRefunded");
+        assertThat(response.get("orderStatusDisplay")).isEqualTo("部分退款");
+        assertThat(response.get("paymentStatus")).isEqualTo("paid");
+        assertThat(paymentSnapshot.get("refundStatus")).isEqualTo("partRefunded");
+        assertThat(riskFlags).doesNotContain("退款中");
+    }
+
+    @Test
     void orderShouldPreferActiveRiskFlagsFromRiskTable() {
         when(mapper.findOrderByIdentity("ORD-RISK")).thenReturn(orderRow(
                 "WAIT_USE",

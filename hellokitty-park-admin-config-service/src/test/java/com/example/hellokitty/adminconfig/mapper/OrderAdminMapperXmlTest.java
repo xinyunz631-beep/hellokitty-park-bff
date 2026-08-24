@@ -78,6 +78,7 @@ class OrderAdminMapperXmlTest {
             assertThat(xml).contains("active_refund_aftersale.aftersale_status IN ('pendingReview', 'processing', 'approved')");
             assertThat(xml.split("ActiveRefundAftersaleExistsExpression").length - 1).isGreaterThanOrEqualTo(3);
             assertThat(xml).contains("WHEN o.order_status = 'REFUNDED' OR COALESCE(o.refund_status, 'NONE') = 'REFUNDED' THEN 'refunded'");
+            assertThat(xml).contains("THEN 'partRefunded'");
             assertThat(xml).contains("summary_rows.payment_status IN ('paid', 'refunding', 'refunded')");
             assertThat(xml).contains("summary_rows.frontend_order_status = 'refunding'");
             assertThat(xml).contains("summary_rows.has_active_risk");

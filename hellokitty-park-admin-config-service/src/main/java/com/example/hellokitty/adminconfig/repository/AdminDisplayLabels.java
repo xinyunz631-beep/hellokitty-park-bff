@@ -167,6 +167,7 @@ final class AdminDisplayLabels {
             case "used" -> "已使用";
             case "partused", "partlyused" -> "部分使用";
             case "refunding" -> "退款中";
+            case "partrefunded", "partiallyrefunded" -> "部分退款";
             case "refunded" -> "退款成功";
             case "cancelled", "canceled" -> "已取消";
             case "closed" -> "已关闭";
@@ -198,6 +199,7 @@ final class AdminDisplayLabels {
             case "none", "norefund" -> "无退款";
             case "pending" -> "待提交";
             case "processing", "refunding" -> "退款中";
+            case "partrefunded", "partiallyrefunded" -> "部分退款";
             case "success", "succeeded", "refunded" -> "退款成功";
             case "failed" -> "退款失败";
             default -> fallback(value);
