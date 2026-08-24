@@ -117,6 +117,47 @@ class PackageOrderFulfillmentServiceTest {
     }
 
     @Test
+    void packageListDetailShouldOmitQrImagesAndNotice() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProduct());
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of(
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "UNUSED", "CPN-DINING-1", """
+                        {"productCode":"DINING-FAMILY","couponNo":"CPN-DINING-1","qrCodePayload":"CPN-DINING-1","qrSource":"COUPON"}
+                        """),
+                fulfillment("TICKET", "TICKET", "指定日二日票", "ZHIYOUBAO", "ZHIYOUBAO", "UNUSED", null, """
+                        {"productCode":"TICKET-2D","qrSource":"PARENT_TICKET","qrCodePayload":"ZYB-MAIN","codeImage":"https://qr.example/main.png","qrImage":"https://qr.example/main.png"}
+                        """)
+        ));
+
+        Map<String, Object> detail = service.packageDetail(row, true);
+
+        assertThat(detail.get("notice")).isNull();
+        assertThat(detail.get("refundRule")).isNull();
+        assertThat(detail.get("productTitle")).isEqualTo("家庭套餐");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("packageItems");
+        assertThat(items).hasSize(2);
+        Map<String, Object> ticket = items.get(1);
+        assertThat(ticket.get("statusText")).isEqualTo("待入园");
+        assertThat(ticket.get("itemName")).isEqualTo("指定日二日票");
+        assertThat(ticket).doesNotContainKeys("codeImage", "qrImage", "product");
+        assertThat(ticket.get("ticketVouchers")).isEqualTo(List.of());
+        assertThat(ticket.get("tickets")).isEqualTo(List.of());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> ticketQr = (Map<String, Object>) ticket.get("qr");
+        assertThat(ticketQr).doesNotContainKeys("codeImage", "qrImage");
+    }
+
+    @Test
     void validatePackageRefundItemsShouldRejectAlreadyRefundingUnlessCompleting() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(

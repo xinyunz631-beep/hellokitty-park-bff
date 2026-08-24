@@ -429,7 +429,7 @@ public class PackageOrderFulfillmentService {
         }
         List<PackageFulfillmentRow> fulfillments = lifecycleMapper.findPackageFulfillments(parentOrderNo);
         FulfillmentRow ticketFulfillment = firstTicketFulfillment(parentOrderNo);
-        Map<String, Object> parentQr = parentTicketQr(parentOrderNo);
+        Map<String, Object> parentQr = listView ? Map.of() : parentTicketQr(parentOrderNo);
         Map<String, PackageFulfillmentRow> fulfillmentByItemNo = new LinkedHashMap<>();
         if (fulfillments != null) {
             for (PackageFulfillmentRow fulfillment : fulfillments) {
@@ -486,10 +486,12 @@ public class PackageOrderFulfillmentService {
                 product == null ? null : product.title()
         ));
         detail.put("advancePurchaseText", "需提前一天购买");
-        detail.put("notice", product == null ? "" : plainDisplayText(product.notice()));
-        detail.put("refundRule", product == null
-                ? DEFAULT_PACKAGE_REFUND_RULE
-                : firstText(plainDisplayText(product.refundRule()), DEFAULT_PACKAGE_REFUND_RULE));
+        if (!listView) {
+            detail.put("notice", product == null ? "" : plainDisplayText(product.notice()));
+            detail.put("refundRule", product == null
+                    ? DEFAULT_PACKAGE_REFUND_RULE
+                    : firstText(plainDisplayText(product.refundRule()), DEFAULT_PACKAGE_REFUND_RULE));
+        }
         detail.put("allFulfilled", allFulfilled);
         detail.put("qrDisplayStatus", allFulfilled || orderRefunded ? "GRAY" : "ACTIVE");
         detail.put("items", items);
@@ -762,11 +764,18 @@ public class PackageOrderFulfillmentService {
         }
         String effectiveFulfillmentType = normalizeFulfillmentType(fulfillmentType, itemType);
         Map<String, Object> qr = qrView(stored, couponNo, listView);
-        if (usesParentTicket(effectiveFulfillmentType, itemType) && parentQr != null && !parentQr.isEmpty()) {
+        if (!listView && usesParentTicket(effectiveFulfillmentType, itemType) && parentQr != null && !parentQr.isEmpty()) {
             qr.putAll(parentQr);
             qr.put("source", "PARENT_TICKET");
         }
         qr.put("displayStatus", item.get("qrDisplayStatus"));
+        if (listView) {
+            item.put("qr", qr);
+            item.put("qrCodePayload", qr.get("qrCodePayload"));
+            item.put("ticketVouchers", List.of());
+            item.put("tickets", List.of());
+            return item;
+        }
         List<Map<String, Object>> ticketVouchers = packageItemTicketVouchers(
                 parentOrderNo,
                 itemNo,
@@ -797,9 +806,7 @@ public class PackageOrderFulfillmentService {
         item.put("qrImage", qr.get("qrImage"));
         item.put("ticketVouchers", ticketVouchers);
         item.put("tickets", ticketVouchers);
-        if (!listView) {
-            item.put("product", productSnapshot(catalog, stored, item));
-        }
+        item.put("product", productSnapshot(catalog, stored, item));
         return item;
     }
 

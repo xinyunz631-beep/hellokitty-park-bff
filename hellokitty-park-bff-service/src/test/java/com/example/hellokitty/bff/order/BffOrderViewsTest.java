@@ -98,6 +98,84 @@ class BffOrderViewsTest {
         assertThat(view.items()).isEmpty();
     }
 
+    @Test
+    void listShouldStripPackageQrImagesAndNotice() {
+        Map<String, Object> ticket = new java.util.LinkedHashMap<>();
+        ticket.put("itemNo", "PKG_ITEM_TICKET_1");
+        ticket.put("itemName", "指定日二日票");
+        ticket.put("status", "UNUSED");
+        ticket.put("statusText", "待入园");
+        ticket.put("codeImage", "data:image/png;base64,AAA");
+        ticket.put("qrImage", "data:image/png;base64,BBB");
+        ticket.put("ticketVouchers", List.of(Map.of("qrImage", "data:image/png;base64,CCC")));
+        ticket.put("qr", Map.of(
+                "qrCodePayload", "ZYB-MAIN",
+                "qrImage", "data:image/png;base64,DDD"
+        ));
+        Map<String, Object> packageDetail = new java.util.LinkedHashMap<>();
+        packageDetail.put("pseudoSubOrder", true);
+        packageDetail.put("productTitle", "家庭套餐");
+        packageDetail.put("notice", "<p>很长的须知</p>");
+        packageDetail.put("refundRule", "入园后不可部分退");
+        packageDetail.put("items", List.of(ticket));
+        packageDetail.put("packageItems", List.of(ticket));
+        OrderView order = order(
+                "TKT20260820175400905S7222N",
+                "WAIT_USE",
+                Map.of()
+        );
+        order = new OrderView(
+                order.orderNo(),
+                order.userId(),
+                order.sceneType(),
+                order.orderStatus(),
+                order.paymentChannel(),
+                order.channel(),
+                order.originalAmountCent(),
+                order.freightAmountCent(),
+                order.discountAmountCent(),
+                order.freightDiscountCent(),
+                order.payableAmountCent(),
+                order.quoteSnapshotNo(),
+                order.promotionSnapshotNo(),
+                order.payNo(),
+                order.paymentStatus(),
+                order.selectedCouponNos(),
+                order.contactName(),
+                order.contactPhone(),
+                order.remark(),
+                order.context(),
+                order.items(),
+                List.of(Map.of("qrImage", "data:image/png;base64,EEE")),
+                order.annualCards(),
+                order.paidAt(),
+                order.payExpireAt(),
+                order.createdAt(),
+                order.updatedAt(),
+                "package",
+                null,
+                "ACTIVE",
+                packageDetail,
+                7,
+                0
+        );
+
+        BffOrderView view = BffOrderViews.orders(List.of(order)).get(0);
+
+        assertThat(view.ticketVouchers()).isEmpty();
+        assertThat(view.packageDetail().get("notice")).isNull();
+        assertThat(view.packageDetail().get("refundRule")).isNull();
+        assertThat(view.packageDetail().get("productTitle")).isEqualTo("家庭套餐");
+        assertThat(view.packageItems()).hasSize(1);
+        assertThat(view.packageItems().get(0)).doesNotContainKeys("codeImage", "qrImage", "ticketVouchers");
+        assertThat(view.packageItems().get(0).get("statusText")).isEqualTo("待入园");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> qr = (Map<String, Object>) view.packageItems().get(0).get("qr");
+        assertThat(qr.get("qrCodePayload")).isEqualTo("ZYB-MAIN");
+        assertThat(qr).doesNotContainKeys("qrImage", "codeImage");
+        assertThat(BffOrderViews.order(order).packageItems().get(0).get("qrImage")).isEqualTo("data:image/png;base64,BBB");
+    }
+
     private OrderView order(String orderNo, String orderStatus, Map<String, String> context) {
         OffsetDateTime time = OffsetDateTime.parse("2026-07-15T12:21:02+08:00");
         return new OrderView(

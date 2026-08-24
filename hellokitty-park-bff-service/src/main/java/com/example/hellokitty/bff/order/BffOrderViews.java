@@ -7,9 +7,12 @@ import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Maps internal order-service DTOs to front-facing BFF DTOs.
@@ -187,7 +190,127 @@ public final class BffOrderViews {
         if (views == null) {
             return null;
         }
-        return views.stream().map(BffOrderViews::order).toList();
+        return views.stream().map(BffOrderViews::listOrder).toList();
+    }
+
+    private static final Set<String> LIST_IMAGE_KEYS = Set.of(
+            "codeImage", "qrImage", "img", "qrCodeUrl"
+    );
+
+    private static BffOrderView listOrder(OrderView view) {
+        BffOrderView mapped = order(view);
+        if (mapped == null) {
+            return null;
+        }
+        List<Map<String, Object>> slimItems = slimPackageItems(mapped.packageItems());
+        return new BffOrderView(
+                mapped.orderNo(),
+                mapped.sceneType(),
+                mapped.orderStatus(),
+                mapped.paymentChannel(),
+                mapped.channel(),
+                mapped.originalAmountCent(),
+                mapped.freightAmountCent(),
+                mapped.discountAmountCent(),
+                mapped.freightDiscountCent(),
+                mapped.payableAmountCent(),
+                mapped.quoteSnapshotNo(),
+                mapped.promotionSnapshotNo(),
+                mapped.payNo(),
+                mapped.paymentStatus(),
+                mapped.selectedCouponNos(),
+                mapped.appliedCouponNos(),
+                mapped.lockedCouponNos(),
+                mapped.releasedCouponNos(),
+                mapped.refundReturnedCouponNos(),
+                mapped.selectedCoupons(),
+                mapped.appliedCoupons(),
+                mapped.lockedCoupons(),
+                mapped.releasedCoupons(),
+                mapped.refundReturnedCoupons(),
+                mapped.rejectedCoupons(),
+                mapped.contactName(),
+                mapped.contactPhone(),
+                mapped.remark(),
+                mapped.context(),
+                mapped.items(),
+                List.of(),
+                List.of(),
+                mapped.paidAt(),
+                mapped.payExpireAt(),
+                mapped.createdAt(),
+                mapped.updatedAt(),
+                mapped.orderType(),
+                mapped.parentOrderNo(),
+                mapped.qrDisplayStatus(),
+                slimListPackageDetail(mapped.packageDetail(), slimItems),
+                slimItems,
+                mapped.packageItemCount(),
+                mapped.packageFulfilledCount()
+        );
+    }
+
+    private static Map<String, Object> slimListPackageDetail(
+            Map<String, Object> packageDetail,
+            List<Map<String, Object>> slimItems
+    ) {
+        if (packageDetail == null || packageDetail.isEmpty()) {
+            return packageDetail;
+        }
+        Map<String, Object> slim = new LinkedHashMap<>();
+        copyIfPresent(slim, packageDetail, "pseudoSubOrder");
+        copyIfPresent(slim, packageDetail, "productCode");
+        copyIfPresent(slim, packageDetail, "productTitle");
+        copyIfPresent(slim, packageDetail, "allFulfilled");
+        copyIfPresent(slim, packageDetail, "qrDisplayStatus");
+        if (slimItems != null) {
+            slim.put("items", slimItems);
+            slim.put("packageItems", slimItems);
+        }
+        return slim;
+    }
+
+    private static void copyIfPresent(Map<String, Object> target, Map<String, Object> source, String key) {
+        if (source.containsKey(key)) {
+            target.put(key, source.get(key));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> slimPackageItems(List<Map<String, Object>> items) {
+        if (items == null) {
+            return null;
+        }
+        List<Map<String, Object>> slimItems = new ArrayList<>();
+        for (Map<String, Object> item : items) {
+            slimItems.add(stripListImages(item));
+        }
+        return slimItems;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> stripListImages(Map<String, Object> source) {
+        if (source == null) {
+            return null;
+        }
+        Map<String, Object> slim = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : source.entrySet()) {
+            String key = entry.getKey();
+            if (LIST_IMAGE_KEYS.contains(key)
+                    || "ticketVouchers".equals(key)
+                    || "tickets".equals(key)
+                    || "product".equals(key)
+                    || "notice".equals(key)) {
+                continue;
+            }
+            Object value = entry.getValue();
+            if ("qr".equals(key) && value instanceof Map<?, ?> qr) {
+                slim.put(key, stripListImages((Map<String, Object>) qr));
+                continue;
+            }
+            slim.put(key, value);
+        }
+        return slim;
     }
 
     public static OrderPageResult<BffOrderView> orders(OrderPageResult<OrderView> page) {
