@@ -4,6 +4,7 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
+import com.example.hellokitty.order.mapper.OrderLifecycleMapper.AftersaleApplicationRow;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.FulfillmentRow;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.OrderItemRow;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.OrderRow;
@@ -245,6 +246,78 @@ class PackageOrderFulfillmentServiceTest {
             assertThat(item.get("canRefund")).isEqualTo(false);
             assertThat(item.get("canRefundText")).isEqualTo("已退款");
         });
+    }
+
+    @Test
+    void wholeOrderRefundApplyingShouldMarkAllUnusedSubItemsApplying() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProduct());
+        when(lifecycleMapper.findLatestRefundApplication(row.orderNo())).thenReturn(new AftersaleApplicationRow(
+                "AFTERSALE_1",
+                "pendingReview",
+                "{\"aftersaleStatus\":\"pendingReview\",\"requestedAmount\":108800}",
+                null,
+                null
+        ));
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of(
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "UNUSED", "CPN-DINING-1", "{}"),
+                fulfillment("TICKET", "TICKET", "指定日二日票", "ZHIYOUBAO", "ZHIYOUBAO", "UNUSED", null, "{}")
+        ));
+
+        Map<String, Object> detail = service.packageDetail(row, true);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("packageItems");
+        assertThat(items).allSatisfy(item -> {
+            assertThat(item.get("status")).isEqualTo("REFUND_APPLYING");
+            assertThat(item.get("statusText")).isEqualTo("退款申请中");
+            assertThat(item.get("qrDisplayStatus")).isEqualTo("GRAY");
+            assertThat(item.get("canUse")).isEqualTo(false);
+            assertThat(item.get("canRefund")).isEqualTo(false);
+            assertThat(item.get("canRefundText")).isEqualTo("退款申请中");
+        });
+    }
+
+    @Test
+    void partialRefundApplyingShouldNotOverlayUnselectedSubItems() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProduct());
+        when(lifecycleMapper.findLatestRefundApplication(row.orderNo())).thenReturn(new AftersaleApplicationRow(
+                "AFTERSALE_1",
+                "pendingReview",
+                "{\"packageRefundItems\":[{\"itemNo\":\"DINING\",\"quantity\":1}]}",
+                null,
+                null
+        ));
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of(
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "REFUNDING", "CPN-DINING-1", "{}"),
+                fulfillment("TICKET", "TICKET", "指定日二日票", "ZHIYOUBAO", "ZHIYOUBAO", "UNUSED", null, "{}")
+        ));
+
+        Map<String, Object> detail = service.packageDetail(row, true);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("packageItems");
+        assertThat(items.get(0).get("status")).isEqualTo("REFUNDING");
+        assertThat(items.get(0).get("statusText")).isEqualTo("退款中");
+        assertThat(items.get(1).get("status")).isEqualTo("UNUSED");
+        assertThat(items.get(1).get("statusText")).isEqualTo("待入园");
     }
 
     @Test

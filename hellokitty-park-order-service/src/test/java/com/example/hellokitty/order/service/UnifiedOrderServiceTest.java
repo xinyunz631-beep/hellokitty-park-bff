@@ -2829,7 +2829,7 @@ class UnifiedOrderServiceTest {
                     assertThat(voucher.get("qrCodePayload")).isEqualTo("");
                     assertThat(voucher.get("qrCodeUrl")).isEqualTo("");
                     assertThat(voucher.get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/QUJDRA==");
-                    assertThat(voucher.get("qrImage")).isEqualTo("data:image/jpeg;base64,/9j/QUJDRA==");
+                    assertThat(voucher.get("qrImage")).isNull();
                     @SuppressWarnings("unchecked")
                     Map<String, String> rawFields = (Map<String, String>) voucher.get("rawFields");
                     assertThat(rawFields.get("img")).isEqualTo("/9j/QUJDRA==");
@@ -2891,7 +2891,7 @@ class UnifiedOrderServiceTest {
                     assertThat(voucher.get("voucherCode")).isEqualTo("");
                     assertThat(voucher.get("qrCodePayload")).isEqualTo("");
                     assertThat(voucher.get("codeImage")).isEqualTo("data:image/jpeg;base64,/9j/RUZHSA==");
-                    assertThat(voucher.get("qrImage")).isEqualTo("data:image/jpeg;base64,/9j/RUZHSA==");
+                    assertThat(voucher.get("qrImage")).isNull();
                     @SuppressWarnings("unchecked")
                     Map<String, String> rawFields = (Map<String, String>) voucher.get("rawFields");
                     assertThat(rawFields.get("img")).isEqualTo("/9j/RUZHSA==");

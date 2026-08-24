@@ -146,7 +146,10 @@ class BffOrderViewsTest {
                 order.remark(),
                 order.context(),
                 order.items(),
-                List.of(Map.of("qrImage", "data:image/png;base64,EEE")),
+                List.of(Map.of(
+                        "codeImage", "data:image/png;base64,EEE",
+                        "qrImage", "data:image/png;base64,EEE"
+                )),
                 order.annualCards(),
                 order.paidAt(),
                 order.payExpireAt(),
@@ -173,7 +176,9 @@ class BffOrderViewsTest {
         Map<String, Object> qr = (Map<String, Object>) view.packageItems().get(0).get("qr");
         assertThat(qr.get("qrCodePayload")).isEqualTo("ZYB-MAIN");
         assertThat(qr).doesNotContainKeys("qrImage", "codeImage");
-        assertThat(BffOrderViews.order(order).packageItems().get(0).get("qrImage")).isEqualTo("data:image/png;base64,BBB");
+        assertThat(BffOrderViews.order(order).packageItems().get(0)).doesNotContainKeys("qrImage", "codeImage");
+        assertThat(BffOrderViews.order(order).ticketVouchers().get(0).get("codeImage")).isEqualTo("data:image/png;base64,EEE");
+        assertThat(BffOrderViews.order(order).ticketVouchers().get(0).get("qrImage")).isNull();
     }
 
     private OrderView order(String orderNo, String orderStatus, Map<String, String> context) {

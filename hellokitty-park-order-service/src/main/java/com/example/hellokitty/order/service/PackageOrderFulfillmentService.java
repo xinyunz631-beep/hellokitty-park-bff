@@ -21,6 +21,7 @@ import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderUnifiedRequest;
 import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
+import com.example.hellokitty.order.mapper.OrderLifecycleMapper.AftersaleApplicationRow;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.FulfillmentRow;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.OrderItemRow;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.OrderRow;
@@ -71,7 +72,7 @@ public class PackageOrderFulfillmentService {
     private static final String DEFAULT_PACKAGE_REFUND_RULE = "入园后不可部分退；全部项目均未使用可整单退款。";
 
     private static final Set<String> INACTIVE_PACKAGE_ITEM_STATUSES = Set.of(
-            "USED", "FAILED", "REFUNDED", "REFUNDING"
+            "USED", "FAILED", "REFUNDED", "REFUNDING", "REFUND_APPLYING"
     );
 
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {
@@ -429,6 +430,7 @@ public class PackageOrderFulfillmentService {
         }
         List<PackageFulfillmentRow> fulfillments = lifecycleMapper.findPackageFulfillments(parentOrderNo);
         FulfillmentRow ticketFulfillment = firstTicketFulfillment(parentOrderNo);
+        boolean wholeOrderRefundApplying = isWholeOrderRefundApplying(row, parentOrderNo);
         Map<String, Object> parentQr = listView ? Map.of() : parentTicketQr(parentOrderNo);
         Map<String, PackageFulfillmentRow> fulfillmentByItemNo = new LinkedHashMap<>();
         if (fulfillments != null) {
@@ -451,7 +453,8 @@ public class PackageOrderFulfillmentService {
                         parentQr,
                         listView,
                         row.orderStatus(),
-                        row.refundStatus()
+                        row.refundStatus(),
+                        wholeOrderRefundApplying
                 );
                 if ("USED".equals(item.get("status"))) {
                     fulfilledCount++;
@@ -468,7 +471,8 @@ public class PackageOrderFulfillmentService {
                         parentQr,
                         listView,
                         row.orderStatus(),
-                        row.refundStatus()
+                        row.refundStatus(),
+                        wholeOrderRefundApplying
                 );
                 if ("USED".equals(item.get("status"))) {
                     fulfilledCount++;
@@ -538,7 +542,7 @@ public class PackageOrderFulfillmentService {
             return 0;
         }
         return (int) rows.stream()
-                .filter(item -> "USED".equals(resolveStatus(item, item.fulfillmentType(), item.itemType(), null, null, null)))
+                .filter(item -> "USED".equals(resolveStatus(item, item.fulfillmentType(), item.itemType(), null, null, null, false)))
                 .count();
     }
 
@@ -684,7 +688,8 @@ public class PackageOrderFulfillmentService {
             Map<String, Object> parentQr,
             boolean listView,
             String orderStatus,
-            String refundStatus
+            String refundStatus,
+            boolean wholeOrderRefundApplying
     ) {
         Map<String, Object> stored = fulfillment == null ? Map.of() : readObjectMap(fulfillment.payload());
         String itemNo = catalog != null ? catalog.itemNo() : fulfillment.itemNo();
@@ -693,8 +698,18 @@ public class PackageOrderFulfillmentService {
                 ? defaultText(catalog.fulfillmentType(), "MEMBER_COUPON")
                 : defaultText(fulfillment.fulfillmentType(), "MEMBER_COUPON");
         String status = fulfillment == null
-                ? (isOrderRefunded(orderStatus, refundStatus) ? "REFUNDED" : "UNUSED")
-                : resolveStatus(fulfillment, fulfillmentType, itemType, ticketFulfillment, orderStatus, refundStatus);
+                ? (isOrderRefunded(orderStatus, refundStatus)
+                ? "REFUNDED"
+                : (wholeOrderRefundApplying ? "REFUND_APPLYING" : "UNUSED"))
+                : resolveStatus(
+                fulfillment,
+                fulfillmentType,
+                itemType,
+                ticketFulfillment,
+                orderStatus,
+                refundStatus,
+                wholeOrderRefundApplying
+        );
         int quantity = catalog != null ? Math.max(catalog.quantity(), 1) : fulfillment.quantity();
         int usedQuantity = fulfillment == null ? 0 : fulfillment.usedQuantity();
         String couponNo = fulfillment == null ? null : fulfillment.couponNo();
@@ -1305,7 +1320,8 @@ public class PackageOrderFulfillmentService {
             String itemType,
             FulfillmentRow ticketFulfillment,
             String orderStatus,
-            String refundStatus
+            String refundStatus,
+            boolean wholeOrderRefundApplying
     ) {
         if (row.usedQuantity() >= row.quantity() && row.quantity() > 0) {
             return "USED";
@@ -1319,11 +1335,17 @@ public class PackageOrderFulfillmentService {
         if (usesParentTicket(fulfillmentType, itemType) && ticketFailed(ticketFulfillment)) {
             return "FAILED";
         }
-        if ("REFUNDED".equalsIgnoreCase(row.status()) || "REFUNDING".equalsIgnoreCase(row.status())) {
-            return row.status().toUpperCase(Locale.ROOT);
+        if ("REFUNDED".equalsIgnoreCase(row.status())) {
+            return "REFUNDED";
         }
         if (isOrderRefunded(orderStatus, refundStatus)) {
             return "REFUNDED";
+        }
+        if (wholeOrderRefundApplying) {
+            return "REFUND_APPLYING";
+        }
+        if ("REFUNDING".equalsIgnoreCase(row.status())) {
+            return "REFUNDING";
         }
         return defaultText(row.status(), "UNUSED");
     }
@@ -1344,6 +1366,7 @@ public class PackageOrderFulfillmentService {
             );
             case "REFUNDED" -> "已退款";
             case "REFUNDING" -> "退款中";
+            case "REFUND_APPLYING" -> "退款申请中";
             default -> unusedPackageItemStatusText(itemType);
         };
     }
@@ -1356,6 +1379,7 @@ public class PackageOrderFulfillmentService {
         return switch (defaultText(status, "UNUSED").toUpperCase(Locale.ROOT)) {
             case "REFUNDED" -> "已退款";
             case "REFUNDING" -> "退款中";
+            case "REFUND_APPLYING" -> "退款申请中";
             case "USED", "PARTIAL" -> "已使用不可退";
             case "FAILED" -> "出票失败不可退";
             default -> "可退款";
@@ -1365,6 +1389,43 @@ public class PackageOrderFulfillmentService {
     private boolean isOrderRefunded(String orderStatus, String refundStatus) {
         return "REFUNDED".equalsIgnoreCase(firstText(orderStatus))
                 || "REFUNDED".equalsIgnoreCase(firstText(refundStatus));
+    }
+
+    private boolean isWholeOrderRefundApplying(OrderRow row, String parentOrderNo) {
+        if (row == null || isOrderRefunded(row.orderStatus(), row.refundStatus())) {
+            return false;
+        }
+        String orderStatus = firstText(row.orderStatus()).toUpperCase(Locale.ROOT);
+        if (List.of("REFUND_REQUESTED", "AFTER_SALE").contains(orderStatus)) {
+            return !hasPartialPackageRefundSelection(parentOrderNo);
+        }
+        AftersaleApplicationRow application = lifecycleMapper.findLatestRefundApplication(parentOrderNo);
+        if (application == null || !isPendingRefundReview(application.aftersaleStatus())) {
+            return false;
+        }
+        return !hasPartialPackageRefundSelection(application);
+    }
+
+    private boolean isPendingRefundReview(String aftersaleStatus) {
+        String normalized = firstText(aftersaleStatus).replace("-", "_").toLowerCase(Locale.ROOT);
+        return "pendingreview".equals(normalized) || "pending_review".equals(normalized);
+    }
+
+    private boolean hasPartialPackageRefundSelection(String parentOrderNo) {
+        AftersaleApplicationRow application = lifecycleMapper.findLatestRefundApplication(parentOrderNo);
+        return hasPartialPackageRefundSelection(application);
+    }
+
+    private boolean hasPartialPackageRefundSelection(AftersaleApplicationRow application) {
+        if (application == null) {
+            return false;
+        }
+        Map<String, Object> payload = readObjectMap(application.payload());
+        Object raw = payload.get("packageRefundItems");
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            return false;
+        }
+        return true;
     }
 
     private String plainDisplayText(String raw) {

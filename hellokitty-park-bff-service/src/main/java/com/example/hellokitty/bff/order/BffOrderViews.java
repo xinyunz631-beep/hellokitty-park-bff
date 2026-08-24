@@ -31,6 +31,7 @@ public final class BffOrderViews {
             return null;
         }
         OrderView sanitizedView = MallRuntimeSanitizer.sanitizeMallOrder(view);
+        List<Map<String, Object>> slimItems = slimPackageItems(packageItemsOf(sanitizedView.packageDetail()));
         return new BffOrderView(
                 sanitizedView.orderNo(),
                 sanitizedView.sceneType(),
@@ -62,7 +63,7 @@ public final class BffOrderViews {
                 sanitizedView.remark(),
                 sanitizedView.context(),
                 sanitizedView.items(),
-                sanitizedView.ticketVouchers(),
+                compactDuplicateVoucherImages(sanitizedView.ticketVouchers()),
                 sanitizedView.annualCards(),
                 sanitizedView.paidAt(),
                 sanitizedView.payExpireAt(),
@@ -71,8 +72,8 @@ public final class BffOrderViews {
                 sanitizedView.orderType(),
                 sanitizedView.parentOrderNo(),
                 sanitizedView.qrDisplayStatus(),
-                sanitizedView.packageDetail(),
-                packageItemsOf(sanitizedView.packageDetail()),
+                slimListPackageDetail(sanitizedView.packageDetail(), slimItems),
+                slimItems,
                 sanitizedView.packageItemCount(),
                 sanitizedView.packageFulfilledCount()
         );
@@ -274,6 +275,27 @@ public final class BffOrderViews {
         if (source.containsKey(key)) {
             target.put(key, source.get(key));
         }
+    }
+
+    private static List<Map<String, Object>> compactDuplicateVoucherImages(List<Map<String, Object>> vouchers) {
+        if (vouchers == null) {
+            return null;
+        }
+        List<Map<String, Object>> compacted = new ArrayList<>();
+        for (Map<String, Object> voucher : vouchers) {
+            if (voucher == null) {
+                compacted.add(null);
+                continue;
+            }
+            Map<String, Object> copy = new LinkedHashMap<>(voucher);
+            Object codeImage = copy.get("codeImage");
+            Object qrImage = copy.get("qrImage");
+            if (codeImage != null && codeImage.equals(qrImage)) {
+                copy.remove("qrImage");
+            }
+            compacted.add(copy);
+        }
+        return compacted;
     }
 
     @SuppressWarnings("unchecked")

@@ -7482,7 +7482,24 @@ public class UnifiedOrderService {
                     voucherRefundStatus
             ));
         }
+        compactDuplicateVoucherImages(vouchers);
         return vouchers;
+    }
+
+    private void compactDuplicateVoucherImages(List<Map<String, Object>> vouchers) {
+        if (vouchers == null || vouchers.isEmpty()) {
+            return;
+        }
+        for (Map<String, Object> voucher : vouchers) {
+            if (voucher == null) {
+                continue;
+            }
+            String codeImage = stringValue(voucher.get("codeImage"));
+            String qrImage = stringValue(voucher.get("qrImage"));
+            if (StringUtils.hasText(codeImage) && codeImage.equals(qrImage)) {
+                voucher.remove("qrImage");
+            }
+        }
     }
 
     private Map<String, List<OrderLifecycleMapper.FulfillmentRow>> groupZhiyoubaoTicketFulfillmentsByLine(
@@ -9091,7 +9108,7 @@ public class UnifiedOrderService {
         context = enrichLogisticsContext(row, context, listView);
         Map<String, Object> packageDetail = packageOrderFulfillmentService == null
                 ? null
-                : packageOrderFulfillmentService.packageDetail(row, listView);
+                : packageOrderFulfillmentService.packageDetail(row, true);
         String orderType = packageOrderFulfillmentService == null ? row.orderType() : packageOrderFulfillmentService.orderType(row);
         return new OrderView(
                 row.orderNo(),
