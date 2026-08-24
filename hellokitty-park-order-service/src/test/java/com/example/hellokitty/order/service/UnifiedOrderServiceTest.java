@@ -4284,13 +4284,101 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void fulfillTicketShouldIssuePackageTicketsWithAdultAndChildProductionCodes() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                mock(OrderPayClient.class),
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK"
+        );
+        LocalDate visitDate = LocalDate.parse("2026-08-21");
+        when(catalogMapper.findTicketItem("10940", "10940_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow(
+                        "10940",
+                        "当日成人票（1日升级2日）",
+                        29000L,
+                        "PST202501171026761"
+                ));
+        when(catalogMapper.findTicketItem("10941", "10941_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow(
+                        "10941",
+                        "当日儿童票（1日升级2日）",
+                        18000L,
+                        "PST20241030992423"
+                ));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAID", "FULFILLING", "NONE", OffsetDateTime.now());
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐1088元",
+                "package",
+                "brand",
+                108800L,
+                1,
+                108800L,
+                "{\"visitDate\":\"2026-08-21\",\"productType\":\"package\",\"productCode\":\"HKP-PKG-FAMILY-1088\","
+                        + "\"travelers\":["
+                        + "{\"name\":\"成人一\",\"idCard\":\"310101199001011234\",\"role\":\"adult\"},"
+                        + "{\"name\":\"成人二\",\"idCard\":\"310101199002021234\",\"role\":\"adult\"},"
+                        + "{\"name\":\"儿童一\",\"idCard\":\"310101201501011234\",\"role\":\"child\"}"
+                        + "]}"
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("orderCode", "TKT202606220001")
+        ));
+        when(thirdPartyService.sendZhiyoubaoSms("TKT202606220001", null))
+                .thenReturn(new ZhiyoubaoGatewayResponse("sendSms", "0", "success", "", Map.of()));
+
+        service.fulfillPaidOrder("TKT202606220001", "TICKET");
+
+        verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
+                request.ticketOrders().size() == 3
+                        && request.ticketOrders().stream().filter(order -> "PST202501171026761".equals(order.goodsCode())).count() == 2
+                        && request.ticketOrders().stream().filter(order -> "PST20241030992423".equals(order.goodsCode())).count() == 1
+        ));
+    }
+
+    @Test
     void handlePaymentPaidShouldPassCredentialsForCrossScenePackage() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
-        UnifiedOrderService service = service(lifecycleMapper, promotionClient, thirdPartyService);
+        UnifiedOrderService service = new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                promotionClient,
+                mock(OrderPayClient.class),
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK"
+        );
         OffsetDateTime paidAt = OffsetDateTime.of(2026, 8, 20, 12, 0, 0, 0, ZoneOffset.ofHours(8));
-        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAID", "FULFILLING", "NONE", paidAt.minusMinutes(5));
+        LocalDate visitDate = LocalDate.parse("2026-08-21");
+        when(catalogMapper.findTicketItem("10940", "10940_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow("10940", "当日成人票（1日升级2日）", 29000L, "PST202501171026761"));
+        when(catalogMapper.findTicketItem("10941", "10941_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow("10941", "当日儿童票（1日升级2日）", 18000L, "PST20241030992423"));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAYING", "NONE", "NONE", paidAt.minusMinutes(5));
         OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
                 "LINE-1",
                 "HKP-PKG-FAMILY-1088",
@@ -4298,13 +4386,18 @@ class UnifiedOrderServiceTest {
                 "家庭套餐",
                 "package",
                 "brand",
-                1L,
+                108800L,
                 1,
-                1L,
-                "{\"visitDate\":\"2026-08-21\",\"productType\":\"package\",\"zhiyoubaoGoodsCode\":\"PFT202605201166740\",\"travelers\":[{\"name\":\"安庆\",\"idCard\":\"412728199602094512\"}]}"
+                108800L,
+                "{\"visitDate\":\"2026-08-21\",\"productType\":\"package\",\"travelers\":["
+                        + "{\"name\":\"安庆\",\"idCard\":\"412728199602094512\",\"role\":\"adult\"},"
+                        + "{\"name\":\"安庆二\",\"idCard\":\"412728199602094513\",\"role\":\"adult\"},"
+                        + "{\"name\":\"儿童\",\"idCard\":\"412728201501014512\",\"role\":\"child\"}"
+                        + "]}"
         );
 
         when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row, row);
+        when(lifecycleMapper.updatePaid(eq("TKT202606220001"), eq("PAYNO-1"), eq("WECHAT"), eq(paidAt))).thenReturn(1);
         when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
         when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
                 "sendCode",
@@ -4332,33 +4425,23 @@ class UnifiedOrderServiceTest {
                 Map.of()
         ));
 
-        verify(lifecycleMapper, never()).insertStatusEvent(
-                eq("TKT202606220001"),
-                eq("PAYMENT_PAID"),
-                any(),
-                any(),
-                any(),
-                any(),
-                any()
-        );
         verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
-                request.ticketOrders().size() == 1
-                        && "PFT202605201166740".equals(request.ticketOrders().get(0).goodsCode())
-                        && request.ticketOrders().get(0).credentials() != null
-                        && request.ticketOrders().get(0).credentials().size() == 1
-                        && "安庆".equals(request.ticketOrders().get(0).credentials().get(0).name())
-                        && "412728199602094512".equals(request.ticketOrders().get(0).credentials().get(0).id())
+                request.ticketOrders().size() == 3
+                        && request.ticketOrders().stream().allMatch(order -> order.credentials() != null && order.credentials().size() == 1)
+                        && request.ticketOrders().stream().filter(order -> "PST202501171026761".equals(order.goodsCode())).count() == 2
+                        && request.ticketOrders().stream().filter(order -> "PST20241030992423".equals(order.goodsCode())).count() == 1
         ));
     }
 
     @Test
-    void handlePaymentPaidShouldNotRefundPackageWhenZhiyoubaoIssueFails() {
+    void handlePaymentPaidShouldRefundPackageWhenZhiyoubaoIssueFails() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
         UnifiedOrderService service = new UnifiedOrderService(
-                mock(OrderCatalogMapper.class),
+                catalogMapper,
                 lifecycleMapper,
                 promotionClient,
                 payClient,
@@ -4370,6 +4453,11 @@ class UnifiedOrderServiceTest {
                 "PARK"
         );
         OffsetDateTime paidAt = OffsetDateTime.of(2026, 8, 20, 12, 46, 59, 0, ZoneOffset.ofHours(8));
+        LocalDate visitDate = LocalDate.parse("2026-08-21");
+        when(catalogMapper.findTicketItem("10940", "10940_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow("10940", "当日成人票（1日升级2日）", 29000L, "PST202501171026761"));
+        when(catalogMapper.findTicketItem("10941", "10941_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow("10941", "当日儿童票（1日升级2日）", 18000L, "PST20241030992423"));
         OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
                 "TKT20260819171440561S7222V",
                 "external-user-1",
@@ -4412,7 +4500,11 @@ class UnifiedOrderServiceTest {
                 1L,
                 1,
                 1L,
-                "{\"visitDate\":\"2026-08-21\",\"productType\":\"package\",\"zhiyoubaoGoodsCode\":\"PFT202605201166740\",\"travelers\":[{\"name\":\"安庆\",\"idCard\":\"412728199602094512\"}]}"
+                "{\"visitDate\":\"2026-08-21\",\"productType\":\"package\",\"travelers\":["
+                        + "{\"name\":\"安庆\",\"idCard\":\"412728199602094512\",\"role\":\"adult\"},"
+                        + "{\"name\":\"安庆二\",\"idCard\":\"412728199602094513\",\"role\":\"adult\"},"
+                        + "{\"name\":\"儿童\",\"idCard\":\"412728201501014512\",\"role\":\"child\"}"
+                        + "]}"
         );
         when(lifecycleMapper.findOrderForUpdate("TKT20260819171440561S7222V")).thenReturn(row, row);
         when(lifecycleMapper.updatePaid(
@@ -4425,6 +4517,11 @@ class UnifiedOrderServiceTest {
         when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of()));
         when(thirdPartyService.sendZhiyoubaoCode(any()))
                 .thenThrow(new BizException("ORDER_ZHIYOUBAO_ISSUE_FAILED", "下单失败：商品编码不存在，请联系提供方确认"));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "refundNo", "RF-TEST-1",
+                "refundStatus", "SUCCESS",
+                "payRefundNo", "PR-TEST-1"
+        )));
 
         service.handlePaymentPaid(new OrderPaymentPaidMessage(
                 "PAY20260819171451dbdb2db824fd",
@@ -4436,11 +4533,19 @@ class UnifiedOrderServiceTest {
                 Map.of()
         ));
 
-        verify(lifecycleMapper, never()).insertRefund(
-                any(), any(), any(), any(), anyLong(), any(), any(), any(), any()
+        verify(lifecycleMapper).insertRefund(
+                any(),
+                eq("TKT20260819171440561S7222V"),
+                any(),
+                any(),
+                eq(1L),
+                eq("PROCESSING"),
+                eq("ZHIYOUBAO_ISSUE_FAILED"),
+                any(),
+                any()
         );
-        verify(payClient, never()).refund(any());
-        verify(promotionClient, never()).refundReturnCoupons(any());
+        verify(payClient).refund(any());
+        verify(thirdPartyService).sendChuanglanTicketIssueFailedSms(any());
     }
 
     @Test
@@ -7962,6 +8067,30 @@ class UnifiedOrderServiceTest {
                 dailySaleStartTime,
                 dailySaleEndTime,
                 "{\"productCode\":\"" + productCode + "\",\"skuId\":\"" + skuId + "\",\"skuName\":\"标准票\"}"
+        );
+    }
+
+    private OrderCatalogMapper.CatalogItemRow packageTicketCatalogRow(
+            String productCode,
+            String itemName,
+            long unitPriceCent,
+            String zhiyoubaoGoodsCode
+    ) {
+        return new OrderCatalogMapper.CatalogItemRow(
+                "INV-" + productCode,
+                productCode,
+                productCode + "_standard",
+                itemName,
+                "TICKET",
+                "doubleDay",
+                "brand",
+                unitPriceCent,
+                1000,
+                "00:00",
+                "23:59",
+                "{\"productCode\":\"" + productCode
+                        + "\",\"skuId\":\"" + productCode + "_standard"
+                        + "\",\"productType\":\"doubleDay\",\"zhiyoubaoGoodsCode\":\"" + zhiyoubaoGoodsCode + "\"}"
         );
     }
 

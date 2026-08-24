@@ -43,6 +43,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 /**
  * 跨业态套餐支付后按子项履约：不拆真实子单，子项作为伪子订单挂在主单上。
@@ -93,6 +94,10 @@ public class PackageOrderFulfillmentService {
         return loadPackageProduct(orderNo) != null;
     }
 
+    public TicketProductView findPackageProduct(String orderNo) {
+        return loadPackageProduct(orderNo);
+    }
+
     public void validatePurchase(OrderUnifiedRequest request, LocalDate visitDate, Map<String, String> attributes, boolean creating) {
         TicketProductView product = loadProduct(firstText(attributes.get("productCode"), attributes.get("itemId")));
         if (product == null || !"package".equalsIgnoreCase(product.productType())) {
@@ -130,7 +135,7 @@ public class PackageOrderFulfillmentService {
         }
     }
 
-    public void fulfillAfterPaid(String orderNo, Consumer<String> ticketFulfiller) {
+    public void fulfillAfterPaid(String orderNo, Consumer<String> ticketFulfiller, BiConsumer<String, String> failureHandler) {
         OrderRow parent = lifecycleMapper.findOrderByOrderNo(orderNo);
         TicketProductView product = loadPackageProduct(orderNo);
         if (parent == null || product == null) {
@@ -141,10 +146,20 @@ public class PackageOrderFulfillmentService {
         List<TicketProductView.PackageItem> items = product.packageItems() == null ? List.of() : product.packageItems();
         List<PackageFulfillmentRow> existing = lifecycleMapper.findPackageFulfillments(orderNo);
         boolean alreadyDispatched = existing != null && !existing.isEmpty();
+        String dispatchError = null;
         if (!alreadyDispatched) {
             for (TicketProductView.PackageItem item : items) {
-                dispatchPackageItem(parent, item);
+                String itemError = dispatchPackageItem(parent, item);
+                if (StringUtils.hasText(itemError)) {
+                    dispatchError = firstText(dispatchError, itemError);
+                }
             }
+        }
+        if (StringUtils.hasText(dispatchError)) {
+            if (failureHandler != null) {
+                failureHandler.accept(orderNo, dispatchError);
+            }
+            return;
         }
         try {
             ticketFulfiller.accept(orderNo);
@@ -155,6 +170,13 @@ public class PackageOrderFulfillmentService {
                     exception.getMessage(),
                     exception
             );
+            return;
+        }
+        if (hasPackageFulfillmentFailure(orderNo) || hasFailedZhiyoubaoTicketFulfillment(orderNo)) {
+            if (failureHandler != null) {
+                failureHandler.accept(orderNo, firstPackageFulfillmentError(orderNo));
+            }
+            return;
         }
         attachSharedQr(orderNo);
         lifecycleMapper.updateStatus(
@@ -166,6 +188,10 @@ public class PackageOrderFulfillmentService {
                 null
         );
         log.info("order.package.fulfilled parentOrderNo={} itemCount={}", orderNo, items.size());
+    }
+
+    public void fulfillAfterPaid(String orderNo, Consumer<String> ticketFulfiller) {
+        fulfillAfterPaid(orderNo, ticketFulfiller, null);
     }
 
     public Map<String, Object> packageDetail(OrderRow row, boolean listView) {
@@ -289,7 +315,7 @@ public class PackageOrderFulfillmentService {
         return isPackageTicketOrder(row.orderNo()) ? "package" : null;
     }
 
-    private void dispatchPackageItem(OrderRow parent, TicketProductView.PackageItem item) {
+    private String dispatchPackageItem(OrderRow parent, TicketProductView.PackageItem item) {
         String couponNo = null;
         String status = "UNUSED";
         Map<String, Object> payload = catalogPayload(item);
@@ -299,6 +325,8 @@ public class PackageOrderFulfillmentService {
             try {
                 couponNo = issueCoupons(parent, parent.orderNo(), item);
             } catch (RuntimeException exception) {
+                status = "FAILED";
+                payload.put("errorMessage", firstText(exception.getMessage(), "套餐发券失败"));
                 log.error(
                         "order.package.coupon.issue.failed parentOrderNo={} itemNo={} error={}",
                         parent.orderNo(),
@@ -311,6 +339,8 @@ public class PackageOrderFulfillmentService {
             if (StringUtils.hasText(couponNo)) {
                 payload.put("qrCodePayload", couponNo);
                 payload.put("qrSource", "COUPON");
+            } else if ("FAILED".equals(status)) {
+                return firstText(stringValue(payload.get("errorMessage")), "套餐发券失败");
             }
         } else if (isLocalFastPassItem(item.itemType(), fulfillmentType)) {
             try {
@@ -325,6 +355,7 @@ public class PackageOrderFulfillmentService {
                         exception.getMessage(),
                         exception
                 );
+                return firstText(stringValue(payload.get("errorMessage")), "快速通出码失败");
             }
         }
         lifecycleMapper.insertPackageFulfillment(
@@ -340,6 +371,50 @@ public class PackageOrderFulfillmentService {
                 couponNo,
                 toJson(payload)
         );
+        return "FAILED".equals(status) ? firstText(stringValue(payload.get("errorMessage")), "套餐子项履约失败") : null;
+    }
+
+    private boolean hasPackageFulfillmentFailure(String orderNo) {
+        List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (rows == null) {
+            return false;
+        }
+        return rows.stream().anyMatch(row -> "FAILED".equalsIgnoreCase(defaultText(row.status(), "")));
+    }
+
+    private boolean hasFailedZhiyoubaoTicketFulfillment(String orderNo) {
+        List<FulfillmentRow> rows = lifecycleMapper.findFulfillments(orderNo, "TICKET", null);
+        if (rows == null) {
+            return false;
+        }
+        return rows.stream().anyMatch(row ->
+                "FAILED".equalsIgnoreCase(defaultText(row.fulfillmentStatus(), ""))
+                        && "ZHIYOUBAO".equalsIgnoreCase(defaultText(row.vendor(), ""))
+        );
+    }
+
+    private String firstPackageFulfillmentError(String orderNo) {
+        List<PackageFulfillmentRow> packageRows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (packageRows != null) {
+            for (PackageFulfillmentRow row : packageRows) {
+                if ("FAILED".equalsIgnoreCase(defaultText(row.status(), ""))) {
+                    Map<String, Object> payload = readObjectMap(row.payload());
+                    String error = firstText(stringValue(payload.get("errorMessage")), row.itemName());
+                    if (StringUtils.hasText(error)) {
+                        return error;
+                    }
+                }
+            }
+        }
+        List<FulfillmentRow> ticketRows = lifecycleMapper.findFulfillments(orderNo, "TICKET", null);
+        if (ticketRows != null) {
+            for (FulfillmentRow row : ticketRows) {
+                if ("FAILED".equalsIgnoreCase(defaultText(row.fulfillmentStatus(), ""))) {
+                    return firstText(row.errorMessage(), "套餐门票出票失败");
+                }
+            }
+        }
+        return "套餐履约失败";
     }
 
     private void attachSharedQr(String parentOrderNo) {

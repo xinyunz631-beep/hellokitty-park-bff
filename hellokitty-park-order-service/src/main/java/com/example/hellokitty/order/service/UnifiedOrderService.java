@@ -49,6 +49,7 @@ import com.example.hellokitty.order.dto.thirdparty.zhiyoubao.ZhiyoubaoTicketOrde
 import com.example.hellokitty.order.mapper.OrderCatalogMapper;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
 import com.example.hellokitty.order.mq.OrderRefundPublisher;
+import com.example.hellokitty.order.runtime.ticket.TicketProductView;
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.WriterException;
@@ -164,6 +165,11 @@ public class UnifiedOrderService {
             "WAIT_USE",
             "REFUNDING"
     );
+
+    /** 跨业态套餐 2 大 1 小门票子项：按生产成人/儿童票智游宝编码出票 */
+    private static final String PACKAGE_ADULT_TICKET_PRODUCT_CODE = "10940";
+
+    private static final String PACKAGE_CHILD_TICKET_PRODUCT_CODE = "10941";
 
     private static final List<String> MALL_SHENDA_FAILURE_ACTIVE_STATUSES = List.of(
             "PAID",
@@ -3830,7 +3836,11 @@ public class UnifiedOrderService {
             switch (sceneType) {
                 case "TICKET" -> {
                     if (packageOrderFulfillmentService != null && packageOrderFulfillmentService.isPackageTicketOrder(orderNo)) {
-                        packageOrderFulfillmentService.fulfillAfterPaid(orderNo, this::fulfillTicket);
+                        packageOrderFulfillmentService.fulfillAfterPaid(
+                                orderNo,
+                                this::fulfillTicket,
+                                this::refundAfterPackageFulfillmentFailure
+                        );
                     } else {
                         fulfillTicket(orderNo);
                     }
@@ -4463,6 +4473,10 @@ public class UnifiedOrderService {
         List<ZhiyoubaoTicketIssueUnit> units = new ArrayList<>();
         for (OrderLifecycleMapper.OrderItemRow item : items) {
             Map<String, String> attributes = attributesOf(item.attributes());
+            if (isPackageTicketOrderItem(attributes)) {
+                units.addAll(packageZhiyoubaoTicketIssueUnits(row, item, attributes));
+                continue;
+            }
             LocalDate visitDate = localDate(attributes.get("visitDate"), "票务履约缺少 visitDate");
             String goodsCode = firstNonBlank(
                     attributes.get("zhiyoubaoGoodsCode"),
@@ -4498,6 +4512,239 @@ public class UnifiedOrderService {
             }
         }
         return units;
+    }
+
+    private boolean isPackageTicketOrderItem(Map<String, String> attributes) {
+        return "package".equalsIgnoreCase(firstNonBlank(attributes.get("productType"), ""));
+    }
+
+    private List<ZhiyoubaoTicketIssueUnit> packageZhiyoubaoTicketIssueUnits(
+            OrderLifecycleMapper.OrderRow row,
+            OrderLifecycleMapper.OrderItemRow item,
+            Map<String, String> attributes
+    ) {
+        LocalDate visitDate = localDate(attributes.get("visitDate"), "票务履约缺少 visitDate");
+        List<String> roles = packageTicketIssueRoles(row.orderNo(), attributes);
+        if (roles.isEmpty()) {
+            throw new BizException("ORDER_PACKAGE_TICKET_ROLES_MISSING", "套餐门票出行人配置不完整");
+        }
+        List<Map<String, String>> travelerFields = packageTicketTravelerFields(attributes.get("travelers"), roles.size());
+        List<ZhiyoubaoTicketIssueUnit> units = new ArrayList<>();
+        String lineSubOrderCode = zhiyoubaoSubOrderCode(row.orderNo(), item.lineNo());
+        int issueQuantity = roles.size();
+        for (int index = 0; index < roles.size(); index++) {
+            String role = roles.get(index);
+            OrderCatalogMapper.CatalogItemRow catalogItem = resolvePackageTicketCatalog(role, visitDate);
+            Map<String, String> catalogAttributes = attributesOf(catalogItem.attributes());
+            String goodsCode = firstNonBlank(
+                    catalogAttributes.get("zhiyoubaoGoodsCode"),
+                    catalogAttributes.get("goodsCode"),
+                    catalogAttributes.get("externalGoodsCode")
+            );
+            if (!StringUtils.hasText(goodsCode)) {
+                throw new BizException(
+                        "ORDER_TICKET_ZHIYOUBAO_GOODS_CODE_MISSING",
+                        "套餐门票子项未配置智游宝商品编码：" + catalogItem.itemName()
+                );
+            }
+            int sequence = index + 1;
+            String subOrderCode = zhiyoubaoLocalTicketCode(lineSubOrderCode, issueQuantity, sequence);
+            OrderLifecycleMapper.OrderItemRow issueItem = syntheticPackageTicketItem(
+                    item,
+                    catalogItem,
+                    catalogAttributes,
+                    travelerFields.get(index),
+                    role,
+                    visitDate
+            );
+            BigDecimal issueUnitPrice = yuan(catalogItem.unitPriceCent());
+            units.add(new ZhiyoubaoTicketIssueUnit(
+                    nextBusinessNo("FF"),
+                    issueItem,
+                    sequence,
+                    subOrderCode,
+                    subOrderCode,
+                    1,
+                    issueUnitPrice,
+                    issueUnitPrice,
+                    visitDate,
+                    goodsCode
+            ));
+        }
+        return units;
+    }
+
+    private List<String> packageTicketIssueRoles(String orderNo, Map<String, String> attributes) {
+        List<Map<String, Object>> travelers = readTravelerObjects(attributes.get("travelers"));
+        if (!travelers.isEmpty()) {
+            List<String> roles = new ArrayList<>();
+            for (Map<String, Object> traveler : travelers) {
+                roles.add(packageTicketRoleLabel(traveler));
+            }
+            return roles;
+        }
+        TicketProductView packageProduct = packageOrderFulfillmentService == null
+                ? null
+                : packageOrderFulfillmentService.findPackageProduct(orderNo);
+        if (packageProduct != null && packageProduct.packageItems() != null) {
+            for (TicketProductView.PackageItem packageItem : packageProduct.packageItems()) {
+                if (!"TICKET".equalsIgnoreCase(packageItem.itemType())) {
+                    continue;
+                }
+                List<String> parsed = parsePackageAudienceRoles(packageItem.audienceText());
+                if (!parsed.isEmpty()) {
+                    return parsed;
+                }
+            }
+            if (packageProduct.skuRules() != null && !packageProduct.skuRules().isEmpty()) {
+                List<String> travelerRoles = packageProduct.skuRules().get(0).travelerRoles();
+                if (travelerRoles != null && !travelerRoles.isEmpty()) {
+                    return travelerRoles.stream().map(this::packageTicketRoleLabelFromToken).toList();
+                }
+            }
+        }
+        return List.of("成人", "成人", "儿童");
+    }
+
+    private List<Map<String, String>> packageTicketTravelerFields(String travelersJson, int roleCount) {
+        List<Map<String, Object>> travelers = readTravelerObjects(travelersJson);
+        List<Map<String, String>> fields = new ArrayList<>();
+        for (Map<String, Object> traveler : travelers) {
+            fields.add(toTextMap(traveler));
+        }
+        if (fields.isEmpty()) {
+            throw new BizException("ORDER_PACKAGE_TRAVELER_INVALID", "套餐出行人姓名和证件不能为空");
+        }
+        Map<String, String> seed = fields.get(fields.size() - 1);
+        while (fields.size() < roleCount) {
+            fields.add(new LinkedHashMap<>(seed));
+        }
+        if (fields.size() > roleCount) {
+            return fields.subList(0, roleCount);
+        }
+        return fields;
+    }
+
+    private OrderCatalogMapper.CatalogItemRow resolvePackageTicketCatalog(String role, LocalDate visitDate) {
+        boolean child = isPackageChildRole(role);
+        String productCode = child ? PACKAGE_CHILD_TICKET_PRODUCT_CODE : PACKAGE_ADULT_TICKET_PRODUCT_CODE;
+        String skuId = productCode + "_standard";
+        OrderCatalogMapper.CatalogItemRow catalogItem = catalogMapper.findTicketItem(productCode, skuId, visitDate);
+        if (catalogItem == null) {
+            throw new BizException("ORDER_TICKET_NOT_AVAILABLE", "套餐门票子项不可售：" + productCode);
+        }
+        return catalogItem;
+    }
+
+    private OrderLifecycleMapper.OrderItemRow syntheticPackageTicketItem(
+            OrderLifecycleMapper.OrderItemRow source,
+            OrderCatalogMapper.CatalogItemRow catalogItem,
+            Map<String, String> catalogAttributes,
+            Map<String, String> travelerFields,
+            String roleLabel,
+            LocalDate visitDate
+    ) {
+        Map<String, Object> traveler = new LinkedHashMap<>();
+        if (travelerFields != null) {
+            traveler.putAll(travelerFields);
+        }
+        traveler.putIfAbsent("role", isPackageChildRole(roleLabel) ? "child" : "adult");
+        traveler.putIfAbsent("roleText", roleLabel);
+        Map<String, String> attrs = new LinkedHashMap<>(attributesOf(source.attributes()));
+        attrs.put("visitDate", visitDate.toString());
+        attrs.put("productType", "package");
+        attrs.put("productCode", catalogItem.itemId());
+        attrs.put("skuId", catalogItem.skuId());
+        attrs.put("skuName", firstNonBlank(catalogAttributes.get("skuName"), "标准票"));
+        attrs.put("zhiyoubaoGoodsCode", firstNonBlank(
+                catalogAttributes.get("zhiyoubaoGoodsCode"),
+                catalogAttributes.get("goodsCode"),
+                catalogAttributes.get("externalGoodsCode")
+        ));
+        attrs.put("comboDisplayRoleTitle", roleLabel);
+        attrs.put("travelers", toJson(List.of(traveler)));
+        return new OrderLifecycleMapper.OrderItemRow(
+                source.lineNo(),
+                catalogItem.itemId(),
+                source.itemType(),
+                catalogItem.itemName(),
+                firstNonBlank(catalogAttributes.get("productType"), catalogItem.categoryId(), source.categoryId()),
+                source.brandId(),
+                catalogItem.unitPriceCent(),
+                1,
+                catalogItem.unitPriceCent(),
+                toJson(attrs)
+        );
+    }
+
+    private List<Map<String, Object>> readTravelerObjects(String travelersJson) {
+        if (!StringUtils.hasText(travelersJson)) {
+            return List.of();
+        }
+        try {
+            List<Map<String, Object>> travelers = objectMapper.readValue(travelersJson, OBJECT_MAP_LIST_TYPE);
+            return travelers == null ? List.of() : travelers;
+        } catch (JacksonException exception) {
+            return List.of();
+        }
+    }
+
+    private String packageTicketRoleLabel(Map<String, Object> traveler) {
+        if (traveler == null || traveler.isEmpty()) {
+            return "成人";
+        }
+        String role = Objects.toString(traveler.get("role"), "");
+        if (!StringUtils.hasText(role)) {
+            role = Objects.toString(traveler.get("roleText"), "");
+        }
+        return packageTicketRoleLabelFromToken(role);
+    }
+
+    private String packageTicketRoleLabelFromToken(String roleToken) {
+        String normalized = firstNonBlank(roleToken, "成人");
+        if (normalized.toUpperCase(Locale.ROOT).contains("CHILD") || normalized.contains("儿童")) {
+            return "儿童";
+        }
+        return "成人";
+    }
+
+    private boolean isPackageChildRole(String roleLabel) {
+        return packageTicketRoleLabelFromToken(roleLabel).contains("儿童");
+    }
+
+    /**
+     * 解析套餐门票 audienceText，例如 {@code 2大1小} → [成人, 成人, 儿童]。
+     */
+    private List<String> parsePackageAudienceRoles(String audienceText) {
+        String raw = normalizeBlank(audienceText);
+        if (raw == null) {
+            return List.of();
+        }
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\d+)\\s*大.*?(\\d+)\\s*小")
+                .matcher(raw.trim());
+        if (!matcher.find()) {
+            return List.of();
+        }
+        int adults = Math.max(Integer.parseInt(matcher.group(1)), 0);
+        int children = Math.max(Integer.parseInt(matcher.group(2)), 0);
+        List<String> roles = new ArrayList<>();
+        for (int i = 0; i < adults; i++) {
+            roles.add("成人");
+        }
+        for (int i = 0; i < children; i++) {
+            roles.add("儿童");
+        }
+        return roles;
+    }
+
+    private void refundAfterPackageFulfillmentFailure(String orderNo, String issueError) {
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrderForUpdate(orderNo);
+        if (row == null || isRefundingOrRefunded(row)) {
+            return;
+        }
+        notifyTicketIssueFailedQuietly(row);
+        refundAfterTicketIssueFailure(row, firstNonBlank(issueError, "套餐履约失败"));
     }
 
     private String zhiyoubaoSubOrderCode(String orderNo, String lineNo) {
@@ -6338,14 +6585,6 @@ public class UnifiedOrderService {
     }
 
     private void refundAfterTicketIssueFailure(OrderLifecycleMapper.OrderRow row, String issueError) {
-        if (isPackageFulfillmentOrder(row)) {
-            log.warn(
-                    "order.ticket.issue.failed.skipRefund package orderNo={} error={}",
-                    row.orderNo(),
-                    firstNonBlank(issueError, "智游宝出票失败")
-            );
-            return;
-        }
         Map<String, Object> thirdpartyPayload = jsonPayload(
                 "vendor", "ZHIYOUBAO",
                 "status", "ISSUE_FAILED",
@@ -9734,16 +9973,6 @@ public class UnifiedOrderService {
         }
         String lower = normalized.toLowerCase(Locale.ROOT);
         return "annualpass".equals(lower) || "annual_pass".equals(lower) || "annual-pass".equals(lower);
-    }
-
-    private boolean isPackageFulfillmentOrder(OrderLifecycleMapper.OrderRow row) {
-        if (row == null) {
-            return false;
-        }
-        if ("package".equalsIgnoreCase(row.orderType()) || StringUtils.hasText(row.parentOrderNo())) {
-            return true;
-        }
-        return packageOrderFulfillmentService != null && packageOrderFulfillmentService.isPackageTicketOrder(row.orderNo());
     }
 
     private boolean isRefundingOrRefunded(OrderLifecycleMapper.OrderRow row) {
