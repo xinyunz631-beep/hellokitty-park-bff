@@ -1079,8 +1079,8 @@ public class TicketRuntimeRepository {
         return new TicketProductView(
                 row.id(),
                 row.productCode(),
-                row.title(),
-                row.subtitle(),
+                displayFamilyPackageTitle(row.productCode(), row.title()),
+                displayFamilyPackageSubtitle(row.productCode(), row.subtitle()),
                 row.productType(),
                 row.categorySection(),
                 row.classifyName(),
@@ -2461,6 +2461,24 @@ public class TicketRuntimeRepository {
     }
 
     private record PageWindow(int limit, int offset) {
+    }
+
+    private String displayFamilyPackageTitle(String productCode, String title) {
+        if ("HKP-PKG-FAMILY-1088".equalsIgnoreCase(productCode == null ? "" : productCode.trim())) {
+            return "家庭套餐";
+        }
+        String current = title == null ? "" : title.trim();
+        if (current.contains("家庭套餐") && current.contains("1088")) {
+            return "家庭套餐";
+        }
+        return title;
+    }
+
+    private String displayFamilyPackageSubtitle(String productCode, String subtitle) {
+        if ("HKP-PKG-FAMILY-1088".equalsIgnoreCase(productCode == null ? "" : productCode.trim())) {
+            return null;
+        }
+        return subtitle;
     }
 
     private VerificationTransition transitionByUsage(int usedTimes, int totalUseTimes) {

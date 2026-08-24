@@ -89,6 +89,7 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1071,9 +1072,21 @@ public class UnifiedOrderService {
         if (shouldBlockAnnualCardRefund(operatorType) && containsAnnualCardRefundBlockedItem(row, items)) {
             throw new BizException("ORDER_ANNUAL_CARD_REFUND_NOT_SUPPORTED", "年卡类订单暂不支持在线退款，请联系客服");
         }
+        Map<String, Integer> packageRefundItems = packageRefundItemsOf(row.orderNo(), request);
         Map<String, Integer> refundLineQty = validateAndNormalizeRefundItems(row, items, request, false);
-        long amountCent = refundApplicationAmount(row, request, null, items);
         long refundableAmount = Math.max(row.payableAmountCent() - Math.max(alreadyRefundedAmountCent(row), 0L), 0L);
+        long amountCent = refundApplicationAmount(row, request, null, items);
+        if (!packageRefundItems.isEmpty()
+                && (request == null || request.refundAmountCent() == null || request.refundAmountCent() <= 0)) {
+            amountCent = packageOrderFulfillmentService.suggestedRefundAmountCent(
+                    row.orderNo(),
+                    packageRefundItems,
+                    refundableAmount
+            );
+            if (amountCent <= 0 && refundableAmount > 0) {
+                amountCent = refundableAmount;
+            }
+        }
         if (amountCent <= 0 || amountCent > refundableAmount) {
             throw new BizException("ORDER_REFUND_AMOUNT_INVALID", "退款金额不合法");
         }
@@ -1093,6 +1106,7 @@ public class UnifiedOrderService {
                 refundLineQty,
                 items
         );
+        appendPackageRefundItems(payload, packageRefundItems);
         lifecycleMapper.insertAftersaleApplication(
                 recordId,
                 row.orderNo(),
@@ -1120,7 +1134,14 @@ public class UnifiedOrderService {
                         "source", firstNonBlank(source, "mini-program-order-refund")
                 ))
         );
-        returnZhiyoubaoAfterRefundApplicationCommit(row, items, recordId, refundSource, refundLineQty);
+        returnZhiyoubaoAfterRefundApplicationCommit(
+                row,
+                items,
+                recordId,
+                refundSource,
+                zhiyoubaoRefundQty(row.orderNo(), refundLineQty, packageRefundItems)
+        );
+        applyPackageItemRefundApplication(row, packageRefundItems, recordId);
         OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
                 recordId,
                 "pendingReview",
@@ -1328,8 +1349,13 @@ public class UnifiedOrderService {
         if (isHotelPackageChildTicketOrder(row)) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "酒店套票门票请在酒店订单发起退款");
         }
+        Map<String, Integer> pendingPackageRefundItems = packageRefundItemsOf(row.orderNo(), request);
         if (packageOrderFulfillmentService != null) {
-            packageOrderFulfillmentService.assertRefundable(row.orderNo());
+            if (pendingPackageRefundItems.isEmpty()) {
+                packageOrderFulfillmentService.assertRefundable(row.orderNo());
+            } else {
+                packageOrderFulfillmentService.assertRefundable(row.orderNo(), pendingPackageRefundItems.keySet());
+            }
         }
         if (!isRefundableOrderStatus(row.orderStatus(), operatorType)) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "当前订单状态不允许退款");
@@ -1351,8 +1377,19 @@ public class UnifiedOrderService {
         );
         long refundableAmount = Math.max(row.payableAmountCent() - Math.max(alreadyRefundedAmountCent(row), 0L), 0L);
         long refundAmount = request.refundAmountCent() == null || request.refundAmountCent() == 0
-                ? (refundLineQty.isEmpty() ? refundableAmount : calculateRefundAmountByItems(items, refundLineQty))
+                ? (refundLineQty.isEmpty()
+                    ? (!pendingPackageRefundItems.isEmpty()
+                        ? packageOrderFulfillmentService.suggestedRefundAmountCent(
+                                row.orderNo(), pendingPackageRefundItems, refundableAmount)
+                        : refundableAmount)
+                    : calculateRefundAmountByItems(items, refundLineQty))
                 : request.refundAmountCent();
+        if (!pendingPackageRefundItems.isEmpty()
+                && (request.refundAmountCent() == null || request.refundAmountCent() == 0)
+                && refundAmount <= 0
+                && refundableAmount > 0) {
+            refundAmount = refundableAmount;
+        }
         if (isZeroPayBypassedOrder(row)) {
             refundAmount = 0L;
         }
@@ -1363,7 +1400,13 @@ public class UnifiedOrderService {
         String refundNo = StringUtils.hasText(refundNoOverride) ? refundNoOverride : nextBusinessNo("RF");
         OrderRefundSource refundSource = OrderRefundSource.fromOperatorType(operatorType);
         Map<String, Object> thirdpartyPayload = preprocessedThirdpartyPayload == null
-                ? refundZhiyoubaoIgnoringFailure(row, items, refundNo, refundSource, refundLineQty)
+                ? refundZhiyoubaoIgnoringFailure(
+                        row,
+                        items,
+                        refundNo,
+                        refundSource,
+                        zhiyoubaoRefundQty(row.orderNo(), refundLineQty, pendingPackageRefundItems)
+                )
                 : new LinkedHashMap<>(preprocessedThirdpartyPayload);
         thirdpartyPayload.put("refundSource", refundSource.code());
         thirdpartyPayload.put("refundSourceDisplay", refundSource.displayName());
@@ -1499,6 +1542,10 @@ public class UnifiedOrderService {
                 reason(request.reason()),
                 "REFUNDED".equals(refundStatus)
         );
+        if (!pendingPackageRefundItems.isEmpty()) {
+            packageOrderFulfillmentService.markItemsStatus(row.orderNo(), pendingPackageRefundItems.keySet(), "REFUNDED");
+            voidSelectedPackageCouponsQuietly(row.userId(), row.orderNo(), refundNo, pendingPackageRefundItems.keySet());
+        }
         lifecycleMapper.insertStatusEvent(
                 row.orderNo(),
                 "REFUND",
@@ -9502,7 +9549,7 @@ public class UnifiedOrderService {
                 // 年卡赠送订单按查看者角色给商品名拼后缀（自用/购买人/赠送人），其余商品名保持原样。
                 String displayName = annualCardSuffix != null && isAnnualCardItem(item)
                         ? item.itemName() + annualCardSuffix
-                        : item.itemName();
+                        : PackageOrderFulfillmentService.displayPackageProductTitle(item.itemId(), item.itemName());
                 Map<String, String> displayAttributes = enrichOrderItemImage(sceneType, item, attributes);
                 if (listView) {
                     displayAttributes = slimListItemAttributes(displayAttributes);
@@ -10098,6 +10145,102 @@ public class UnifiedOrderService {
         return isRefundingOrRefunded(row);
     }
 
+    private Map<String, Integer> packageRefundItemsOf(String orderNo, OrderRefundRequest request) {
+        if (packageOrderFulfillmentService == null || !StringUtils.hasText(orderNo)) {
+            return Map.of();
+        }
+        Set<String> packageItemNos = packageOrderFulfillmentService.packageItemNos(orderNo);
+        if (packageItemNos.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Integer> requested = refundLineQuantities(request, null);
+        if (requested.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Integer> selected = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> entry : requested.entrySet()) {
+            if (packageItemNos.contains(entry.getKey())) {
+                selected.put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (selected.isEmpty()) {
+            return Map.of();
+        }
+        return packageOrderFulfillmentService.validatePackageRefundItems(orderNo, selected);
+    }
+
+    private Map<String, Integer> zhiyoubaoRefundQty(
+            String orderNo,
+            Map<String, Integer> refundLineQty,
+            Map<String, Integer> packageRefundItems
+    ) {
+        if (packageRefundItems == null || packageRefundItems.isEmpty()) {
+            return refundLineQty == null ? Map.of() : refundLineQty;
+        }
+        if (packageOrderFulfillmentService.includesZhiyoubaoTicketItem(orderNo, packageRefundItems.keySet())) {
+            return Map.of();
+        }
+        return Map.of("__skip_zyb__", 1);
+    }
+
+    private void appendPackageRefundItems(Map<String, Object> payload, Map<String, Integer> packageRefundItems) {
+        if (payload == null || packageRefundItems == null || packageRefundItems.isEmpty()) {
+            return;
+        }
+        List<Map<String, Object>> items = packageRefundItems.entrySet().stream()
+                .map(entry -> jsonPayload("lineNo", entry.getKey(), "itemNo", entry.getKey(), "quantity", entry.getValue()))
+                .toList();
+        payload.put("packageRefundItems", items);
+        Object existing = payload.get("refundItems");
+        if (existing instanceof List<?> list && !list.isEmpty()) {
+            List<Object> merged = new ArrayList<>(list);
+            merged.addAll(items);
+            payload.put("refundItems", merged);
+            payload.put("requestedItems", merged);
+        } else {
+            payload.put("refundItems", items);
+            payload.put("requestedItems", items);
+        }
+    }
+
+    private void applyPackageItemRefundApplication(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, Integer> packageRefundItems,
+            String recordId
+    ) {
+        if (packageOrderFulfillmentService == null || packageRefundItems == null || packageRefundItems.isEmpty()) {
+            return;
+        }
+        packageOrderFulfillmentService.markItemsStatus(row.orderNo(), packageRefundItems.keySet(), "REFUNDING");
+        voidSelectedPackageCouponsQuietly(row.userId(), row.orderNo(), recordId, packageRefundItems.keySet());
+    }
+
+    private void voidSelectedPackageCouponsQuietly(
+            String userId,
+            String orderNo,
+            String refundNo,
+            Collection<String> itemNos
+    ) {
+        if (packageOrderFulfillmentService == null || itemNos == null || itemNos.isEmpty()) {
+            return;
+        }
+        List<String> couponNos = packageOrderFulfillmentService.selectedCouponNos(orderNo, itemNos);
+        if (couponNos.isEmpty()) {
+            return;
+        }
+        try {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("userId", userId);
+            request.put("orderNo", orderNo);
+            request.put("couponNos", couponNos);
+            request.put("reason", firstNonBlank(refundNo, "PACKAGE_ITEM_REFUND"));
+            promotionClient.voidPackageGrantCoupons(request);
+        } catch (RuntimeException exception) {
+            log.error("order.promotion.package-item.void.failed orderNo={} refundNo={} error={}",
+                    orderNo, refundNo, exception.getMessage(), exception);
+        }
+    }
+
     private Map<String, Integer> validateAndNormalizeRefundItems(
             OrderLifecycleMapper.OrderRow row,
             List<OrderLifecycleMapper.OrderItemRow> items,
@@ -10105,6 +10248,13 @@ public class UnifiedOrderService {
             boolean allowAlreadyRefundedZhiyoubaoLines
     ) {
         Map<String, Integer> requested = refundLineQuantities(request, null);
+        if (requested.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> packageItemNos = packageOrderFulfillmentService == null
+                ? Set.of()
+                : packageOrderFulfillmentService.packageItemNos(row.orderNo());
+        requested.entrySet().removeIf(entry -> packageItemNos.contains(entry.getKey()));
         if (requested.isEmpty()) {
             return Map.of();
         }

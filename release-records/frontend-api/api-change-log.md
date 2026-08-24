@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-24 | [套餐子项部分退、已退状态、退改规则与改名](changes/2026-08-24-package-partial-refund-status-name.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 字段补齐/行为扩展 | `/api/bff/orders**`、`/api/admin-config/orders/{id}/manual-refund`、票务商品详情 | 已退子项显示已退款并置灰；弹窗可勾套餐子项；回传 `refundRule`；标题改为家庭套餐 | 待发 UAT `order,admin-config,promotion`；本轮不发 PROD |
 | 2026-08-24 | [套餐限购 1 份](changes/2026-08-24-package-purchase-limit-one.md) | 小程序、hkp-mp | 行为纠正 | 票务商品详情 `skuRules.maxQuantity`；套餐下单 | 套餐最多买 1 份；超限 `ORDER_PACKAGE_QUANTITY_EXCEEDED` | 待发 UAT `order`；本轮不发 PROD |
 | 2026-08-24 | [退换/售后角标只计退款中 + 套餐退款作废赠券](changes/2026-08-24-aftersale-badge-refunding-only-and-package-coupon-void.md) | 小程序、hkp-mp | 行为纠正 | `GET /api/bff/orders/status-counts`；退款后内部作废套餐券 | `aftersale` 角标只含退款中；套餐整单退款后 `PACKAGE_GRANT` 券变为 `VOIDED` | 待发 UAT `promotion,order,bff`；本轮不发 PROD |
 | 2026-08-24 | [管理端套餐伪子项透出金额与售后文案](changes/2026-08-24-admin-package-item-amount-aftersale.md) | 后端管理平台、hkp-admin | 字段补齐 | `GET /api/admin-config/orders/{id}` | 子订单行读 `totalAmount/amountCent` 与 `canRefundText/canAfterSaleText`，勿再写死 `-` | 待发 UAT `admin-config`；本轮不发 PROD |

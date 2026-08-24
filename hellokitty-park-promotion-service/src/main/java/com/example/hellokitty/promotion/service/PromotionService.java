@@ -808,7 +808,17 @@ public class PromotionService {
         if (!StringUtils.hasText(orderNo)) {
             throw new BizException("PROMOTION_PACKAGE_VOID_ORDER_REQUIRED", "作废套餐券缺少订单号");
         }
-        Map<String, Object> result = dataRepository.voidPackageGrantCoupons(userId, orderNo);
+        List<String> couponNos = new ArrayList<>();
+        Object rawCouponNos = request == null ? null : request.get("couponNos");
+        if (rawCouponNos instanceof List<?> list) {
+            for (Object item : list) {
+                String couponNo = textValue(item);
+                if (StringUtils.hasText(couponNo)) {
+                    couponNos.add(couponNo);
+                }
+            }
+        }
+        Map<String, Object> result = dataRepository.voidPackageGrantCoupons(userId, orderNo, couponNos);
         log.info("promotion.package-grant.voided userId={} orderNo={} result={}", userId, orderNo, result);
         return result;
     }

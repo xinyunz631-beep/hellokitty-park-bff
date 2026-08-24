@@ -301,7 +301,8 @@ public interface PromotionMemberCouponMapper {
      */
     int voidPackageGrantCoupons(
             @Param("orderNo") String orderNo,
-            @Param("userId") String userId
+            @Param("userId") String userId,
+            @Param("couponNos") List<String> couponNos
     );
 
     /**
@@ -309,7 +310,8 @@ public interface PromotionMemberCouponMapper {
      */
     int voidPackageGrantCrmCoupons(
             @Param("orderNo") String orderNo,
-            @Param("userId") String userId
+            @Param("userId") String userId,
+            @Param("couponNos") List<String> couponNos
     );
 
     /**

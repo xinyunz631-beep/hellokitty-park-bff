@@ -271,7 +271,7 @@
 | 订单时间线 | GET | `/api/admin-config/orders/{id}/timeline` | path `id=orderNo/dbId` | `events[]` | 聚合订单、支付、退款、售后、物流、评价、履约、套餐伪子项和后台备注事件 |
 | 订单备注 | POST | `/api/admin-config/orders/{id}/remark` | `remark`, `visibility?`, `tags?`, `operator?` | `OrderOperationLog` | 写入 `park_order.remark` 最新备注，并持久化 `admin_order_remark` 历史、可见范围和标签 |
 | 后台取消 | POST | `/api/admin-config/orders/{id}/cancel` | `reason`, `remark?`, `operator?` | `{ order, event }` | 仅未支付、待支付、关闭或已取消订单可直接取消；已支付/履约中订单需走售后退款 |
-| 人工退款 | POST | `/api/admin-config/orders/{id}/manual-refund` | `amountCent`, `reason`, `refundMethod?`, `remark?`, `operator?`, `refundItems?[{lineNo,quantity}]` | `{ orderNo, aftersale }` | 创建 `admin_order_aftersale` 待审核退款申请；票务单可按行/数量部分退并转发 order，不伪造支付网关退款成功 |
+| 人工退款 | POST | `/api/admin-config/orders/{id}/manual-refund` | `amountCent`, `reason`, `refundMethod?`, `remark?`, `operator?`, `refundItems?[{lineNo,quantity}]` | `{ orderNo, aftersale }` | 创建 `admin_order_aftersale` 待审核退款申请；票务单可按行/数量部分退并转发 order；套餐单 `lineNo` 可传伪子项 `itemNo`，申请时门票向智游宝按张退、券作废，审核通过后退对应维护价（不超过剩余实付） |
 | 优惠券追溯 | GET | `/api/admin-config/orders/{id}/coupons` | path `id=orderNo/dbId` | `{ orderNo, couponSnapshots[] }` | 按订单 `selectedCouponNos` 追溯会员券和券模板；模板缺失时仍返回券号快照 |
 | 支付流水 | GET | `/api/admin-config/orders/{id}/payment-events` | path `id=orderNo/dbId` | `{ orderNo, paymentEvents[] }` | 聚合订单支付状态、退款记录和支付/退款/取消状态事件 |
 | 订单风险 | PATCH | `/api/admin-config/orders/{id}/risk` | `riskFlags`, `riskLevel`, `riskStatus`, `reason`, `operator?` | `OrderRiskRecord` | 按订单号生成确定性 `RISK-ORDER-{orderNo}`，写入或更新 `admin_order_risk` 手动风险记录 |

@@ -2153,6 +2153,9 @@ public class OrderAdminRepository {
             LinkedHashMap<String, Object> packageDetail = new LinkedHashMap<>();
             packageDetail.put("pseudoSubOrder", true);
             packageDetail.put("items", packageItems);
+            packageDetail.put("productTitle", itemRows.isEmpty()
+                    ? ""
+                    : displayPackageItemName(itemRows.get(0).itemId(), itemRows.get(0).itemName()));
             view.put("packageItems", packageItems);
             view.put("packageDetail", packageDetail);
         }
@@ -2192,7 +2195,7 @@ public class OrderAdminRepository {
         view.put("itemId", row.id());
         view.put("bizObjectId", row.itemId());
         view.put("lineNo", firstText(row.lineNo(), row.id()));
-        view.put("title", sanitizeSensitiveText(row.itemName()));
+        view.put("title", sanitizeSensitiveText(displayPackageItemName(row.itemId(), row.itemName())));
         view.put("skuName", sanitizeSensitiveText(firstText(text(attributes.get("skuName")), text(attributes.get("specName")), row.itemType())));
         view.put("imageUrl", sanitizeSensitiveText(text(attributes.get("imageUrl"))));
         view.put("quantity", row.quantity());
@@ -3209,7 +3212,7 @@ public class OrderAdminRepository {
         String itemType = firstText(row.itemType(), "");
         String fulfillmentType = firstText(row.fulfillmentType(), "MEMBER_COUPON");
         String couponNo = firstText(row.couponNo(), text(stored.get("couponNo")));
-        String status = resolvePackageItemStatus(row, ticketHint);
+        String status = resolvePackageItemStatus(order, row, ticketHint);
         String subOrderNo = firstText(row.childOrderNo(), order.orderNo() + "#" + firstText(row.itemNo(), "ITEM"));
         LinkedHashMap<String, Object> item = new LinkedHashMap<>();
         item.put("subOrderNo", subOrderNo);
@@ -3235,11 +3238,15 @@ public class OrderAdminRepository {
         item.put("verifySource", row.verifySource());
         item.put("status", status);
         item.put("statusText", packageItemStatusText(status, itemType, row.usedQuantity(), row.quantity(), ticketHint));
-        // 伪子单不可独立退款/售后，随主单处理；给前端可展示文案，避免表格空白成 "-"。
-        item.put("canRefund", false);
-        item.put("canAfterSale", false);
-        item.put("canRefundText", "不可单独退款");
-        item.put("canAfterSaleText", "随主单售后");
+        boolean canRefund = "UNUSED".equalsIgnoreCase(status)
+                && !"REFUNDED".equalsIgnoreCase(firstText(order.orderStatus(), ""));
+        item.put("lineNo", row.itemNo());
+        item.put("canRefund", canRefund);
+        item.put("canAfterSale", canRefund);
+        item.put("canRefundText", packageItemRefundText(status, canRefund));
+        item.put("canAfterSaleText", packageItemRefundText(status, canRefund));
+        item.put("refundableQuantity", canRefund ? 1 : 0);
+        item.put("refundAmountCent", amountCent);
         item.put("couponNo", couponNo);
         item.put("productCode", firstText(text(stored.get("productCode")), text(stored.get("refProductCode"))));
         Map<String, Object> qr = packageItemQr(stored, couponNo, fulfillmentType, ticketHint);
@@ -3247,7 +3254,9 @@ public class OrderAdminRepository {
         item.put("qrCodePayload", qr.get("qrCodePayload"));
         item.put("codeImage", qr.get("codeImage"));
         item.put("qrImage", qr.get("qrImage"));
-        item.put("qrDisplayStatus", "USED".equals(status) || "FAILED".equals(status) ? "GRAY" : "ACTIVE");
+        item.put("qrDisplayStatus", Set.of("USED", "FAILED", "REFUNDED", "REFUNDING").contains(firstText(status, "").toUpperCase(Locale.ROOT))
+                ? "GRAY"
+                : "ACTIVE");
         item.put("trackText", packageItemRemark(row, status, ticketHint));
         return item;
     }
@@ -3279,6 +3288,10 @@ public class OrderAdminRepository {
     }
 
     private String resolvePackageItemStatus(PackageFulfillmentRow row, TicketFulfillmentHint ticketHint) {
+        return resolvePackageItemStatus(null, row, ticketHint);
+    }
+
+    private String resolvePackageItemStatus(OrderRow order, PackageFulfillmentRow row, TicketFulfillmentHint ticketHint) {
         if (row.usedQuantity() >= row.quantity() && row.quantity() > 0) {
             return "USED";
         }
@@ -3288,6 +3301,12 @@ public class OrderAdminRepository {
         String stored = firstText(row.status(), "UNUSED").toUpperCase(Locale.ROOT);
         if (usesParentTicket(row) && ticketFailed(ticketHint)) {
             return "FAILED";
+        }
+        if ("REFUNDED".equals(stored) || "REFUNDING".equals(stored)) {
+            return stored;
+        }
+        if (order != null && "REFUNDED".equalsIgnoreCase(firstText(order.orderStatus(), ""))) {
+            return "REFUNDED";
         }
         return stored;
     }
@@ -3359,8 +3378,31 @@ public class OrderAdminRepository {
             case "USED" -> "已使用";
             case "PARTIAL" -> "已用 " + usedQuantity + "/" + quantity;
             case "FAILED" -> firstText(ticketHint == null ? null : ticketHint.errorMessage(), "出票失败");
+            case "REFUNDED" -> "已退款";
+            case "REFUNDING" -> "退款中";
             default -> "TICKET".equalsIgnoreCase(itemType) ? "未入园" : "未使用";
         };
+    }
+
+    private String packageItemRefundText(String status, boolean canRefund) {
+        return switch (firstText(status, "UNUSED").toUpperCase(Locale.ROOT)) {
+            case "REFUNDED" -> "已退款";
+            case "REFUNDING" -> "退款中";
+            case "USED", "PARTIAL" -> "已使用不可退";
+            case "FAILED" -> "出票失败不可退";
+            default -> canRefund ? "可退款" : "不可单独退款";
+        };
+    }
+
+    private String displayPackageItemName(String itemId, String itemName) {
+        if ("HKP-PKG-FAMILY-1088".equalsIgnoreCase(firstText(itemId, ""))) {
+            return "家庭套餐";
+        }
+        String title = firstText(itemName, "");
+        if (title.contains("家庭套餐") && title.contains("1088")) {
+            return "家庭套餐";
+        }
+        return itemName;
     }
 
     private String packageItemTypeText(String itemType) {

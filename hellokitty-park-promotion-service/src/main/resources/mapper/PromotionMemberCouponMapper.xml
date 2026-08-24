@@ -1108,6 +1108,12 @@
                    AND p.external_user_id = #{userId}
            )
            </if>
+           <if test="couponNos != null and couponNos.size() &gt; 0">
+           AND coupon_code IN
+           <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+                #{couponNo}
+           </foreach>
+           </if>
     </update>
 
     <update id="voidPackageGrantCoupons">
@@ -1134,6 +1140,12 @@
            )
            <if test="userId != null and userId != ''">
            AND user_id = #{userId}
+           </if>
+           <if test="couponNos != null and couponNos.size() &gt; 0">
+           AND coupon_no IN
+           <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+                #{couponNo}
+           </foreach>
            </if>
     </update>
 

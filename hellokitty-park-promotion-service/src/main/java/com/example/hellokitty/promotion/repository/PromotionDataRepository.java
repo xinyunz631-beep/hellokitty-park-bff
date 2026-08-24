@@ -210,4 +210,8 @@ public interface PromotionDataRepository {
      * 套餐整单退款后作废未使用的 PACKAGE_GRANT 券。
      */
     Map<String, Object> voidPackageGrantCoupons(String userId, String orderNo);
+
+    default Map<String, Object> voidPackageGrantCoupons(String userId, String orderNo, List<String> couponNos) {
+        return voidPackageGrantCoupons(userId, orderNo);
+    }
 }

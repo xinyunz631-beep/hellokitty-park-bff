@@ -62,6 +62,9 @@ class PackageOrderFulfillmentServiceTest {
 
         assertThat(detail.get("qrDisplayStatus")).isEqualTo("ACTIVE");
         assertThat(detail.get("pseudoSubOrder")).isEqualTo(true);
+        assertThat(detail.get("productTitle")).isEqualTo("家庭套餐");
+        assertThat(String.valueOf(detail.get("refundRule"))).contains("入园后不可部分退");
+        assertThat(detail.get("notice")).isNotNull();
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("items");
         assertThat(detail.get("packageItems")).isSameAs(items);
@@ -73,6 +76,10 @@ class PackageOrderFulfillmentServiceTest {
         assertThat(dining.get("status")).isEqualTo("UNUSED");
         assertThat(dining.get("statusText")).isEqualTo("未使用");
         assertThat(dining.get("qrDisplayStatus")).isEqualTo("ACTIVE");
+        assertThat(dining.get("canUse")).isEqualTo(true);
+        assertThat(dining.get("canRefund")).isEqualTo(true);
+        assertThat(dining.get("canRefundText")).isEqualTo("可退款");
+        assertThat(dining.get("lineNo")).isEqualTo("DINING");
         assertThat(dining.get("qrCodePayload")).isEqualTo("CPN-DINING-1");
         assertThat(dining.get("couponNo")).isEqualTo("CPN-DINING-1");
         assertThat(dining.get("trackText")).isEqualTo("餐饮家庭套餐，券号 CPN-DINING-1");
@@ -104,6 +111,70 @@ class PackageOrderFulfillmentServiceTest {
         assertThat(itemDetail.get("parentOrderNo")).isEqualTo(row.orderNo());
         assertThat(itemDetail.get("couponNo")).isEqualTo("CPN-DINING-1");
         assertThat(itemDetail.get("product")).isNotNull();
+    }
+
+    @Test
+    void refundedPackageShouldMarkSubItemsRefundedAndGray() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        OrderRow row = new OrderRow(
+                "TKT20260820180000001",
+                "user-1",
+                "WECHAT",
+                "app",
+                "user-1",
+                "TICKET",
+                "REFUNDED",
+                "WECHAT",
+                "MINI_PROGRAM",
+                null,
+                108800L,
+                0L,
+                0L,
+                0L,
+                108800L,
+                null,
+                null,
+                null,
+                "PAY1",
+                "REFUNDED",
+                "REFUNDED",
+                "张三",
+                "13800000000",
+                null,
+                "{}",
+                null,
+                null,
+                null,
+                null,
+                "package"
+        );
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProduct());
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of(
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "REFUNDED", "CPN-DINING-1",
+                        "{\"productCode\":\"DINING-FAMILY\",\"couponNo\":\"CPN-DINING-1\"}"),
+                fulfillment("TICKET", "TICKET", "指定日二日票", "ZHIYOUBAO", "ZHIYOUBAO", "UNUSED", null, "{}")
+        ));
+
+        Map<String, Object> detail = service.packageDetail(row, false);
+        assertThat(detail.get("qrDisplayStatus")).isEqualTo("GRAY");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("packageItems");
+        assertThat(items).allSatisfy(item -> {
+            assertThat(item.get("status")).isEqualTo("REFUNDED");
+            assertThat(item.get("statusText")).isEqualTo("已退款");
+            assertThat(item.get("qrDisplayStatus")).isEqualTo("GRAY");
+            assertThat(item.get("canUse")).isEqualTo(false);
+            assertThat(item.get("canRefund")).isEqualTo(false);
+            assertThat(item.get("canRefundText")).isEqualTo("已退款");
+        });
     }
 
     @Test

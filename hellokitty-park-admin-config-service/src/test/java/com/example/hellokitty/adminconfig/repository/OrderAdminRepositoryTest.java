@@ -1609,7 +1609,9 @@ class OrderAdminRepositoryTest {
         assertThat(packageItems.get(0).get("qrCodePayload")).isEqualTo("CPN-DINING-1");
         assertThat(packageItems.get(0).get("unitSettlePriceCent")).isEqualTo(18000L);
         assertThat(packageItems.get(0).get("totalAmount")).isEqualTo(18000L);
-        assertThat(packageItems.get(0).get("canRefundText")).isEqualTo("不可单独退款");
+        assertThat(packageItems.get(0).get("canRefundText")).isEqualTo("可退款");
+        assertThat(packageItems.get(0).get("canRefund")).isEqualTo(true);
+        assertThat(packageItems.get(0).get("lineNo")).isEqualTo("PKG_ITEM_DINING_1");
         assertThat(packageItems.get(1).get("status")).isEqualTo("FAILED");
         assertThat(packageItems.get(1).get("amountCent")).isEqualTo(45000L);
         assertThat(String.valueOf(packageItems.get(1).get("statusText"))).contains("商品编码不存在");

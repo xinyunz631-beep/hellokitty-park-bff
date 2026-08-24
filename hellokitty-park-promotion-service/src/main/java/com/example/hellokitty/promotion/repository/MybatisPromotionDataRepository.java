@@ -374,12 +374,21 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
 
     @Override
     public Map<String, Object> voidPackageGrantCoupons(String userId, String orderNo) {
-        List<String> couponNos = memberCouponMapper.selectPackageGrantCouponNos(orderNo, userId);
-        int crmAffected = memberCouponMapper.voidPackageGrantCrmCoupons(orderNo, userId);
-        int promotionAffected = memberCouponMapper.voidPackageGrantCoupons(orderNo, userId);
+        return voidPackageGrantCoupons(userId, orderNo, List.of());
+    }
+
+    @Override
+    public Map<String, Object> voidPackageGrantCoupons(String userId, String orderNo, List<String> couponNos) {
+        List<String> selected = couponNos == null ? List.of() : couponNos.stream().filter(org.springframework.util.StringUtils::hasText).toList();
+        List<String> voidedNos = memberCouponMapper.selectPackageGrantCouponNos(orderNo, userId);
+        if (!selected.isEmpty() && voidedNos != null) {
+            voidedNos = voidedNos.stream().filter(selected::contains).toList();
+        }
+        int crmAffected = memberCouponMapper.voidPackageGrantCrmCoupons(orderNo, userId, selected.isEmpty() ? null : selected);
+        int promotionAffected = memberCouponMapper.voidPackageGrantCoupons(orderNo, userId, selected.isEmpty() ? null : selected);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderNo", orderNo);
-        result.put("couponNos", couponNos == null ? List.of() : couponNos);
+        result.put("couponNos", voidedNos == null ? List.of() : voidedNos);
         result.put("crmVoidedCount", crmAffected);
         result.put("promotionVoidedCount", promotionAffected);
         return result;
