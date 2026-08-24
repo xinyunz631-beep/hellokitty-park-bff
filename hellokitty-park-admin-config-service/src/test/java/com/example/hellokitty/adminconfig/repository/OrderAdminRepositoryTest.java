@@ -26,6 +26,7 @@ import com.example.hellokitty.common.order.OrderRefundRequest;
 import feign.FeignException;
 import feign.Request;
 import feign.Response;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
@@ -594,6 +595,44 @@ class OrderAdminRepositoryTest {
                     BizException bizException = (BizException) exception;
                     assertThat(bizException.code()).isEqualTo("ADMIN_ORDER_REFUND_FAILED");
                     assertThat(bizException.getMessage()).contains("当前订单状态不允许退款");
+                });
+
+        verify(mapper, never()).updateAftersale(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void auditAftersaleUnwrapsCircuitBreakerFeignFailure() {
+        when(mapper.findAftersaleByIdentity("AS-1")).thenReturn(aftersaleRow(
+                "{\"requestedAmount\":1,\"requestedQuantity\":1,\"refundItems\":[{\"lineNo\":\"PKG_ITEM_DINING_1\",\"quantity\":1}]}"
+        ));
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "WAIT_USE",
+                "paid",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq(HKP_ADMIN_OPERATOR), any()))
+                .thenThrow(new NoFallbackAvailableException(
+                        "No fallback available.",
+                        feignBadRequest("""
+                                {"success":false,"code":"ORDER_REFUND_ITEM_INVALID","message":"套餐子项当前不可退：餐饮家庭套餐（城堡餐厅）"}
+                                """)
+                ));
+
+        assertThatThrownBy(() -> repository.auditAftersale("AS-1", Map.of(
+                "aftersaleStatus", "approved",
+                "approvedAmount", 1,
+                "approvedQuantity", 1,
+                "remark", "同意退款"
+        ), HKP_ADMIN_OPERATOR))
+                .isInstanceOf(BizException.class)
+                .satisfies(exception -> {
+                    BizException bizException = (BizException) exception;
+                    assertThat(bizException.code()).isEqualTo("ADMIN_ORDER_REFUND_FAILED");
+                    assertThat(bizException.getMessage()).contains("套餐子项当前不可退");
                 });
 
         verify(mapper, never()).updateAftersale(anyString(), anyString(), anyString(), anyString(), any());

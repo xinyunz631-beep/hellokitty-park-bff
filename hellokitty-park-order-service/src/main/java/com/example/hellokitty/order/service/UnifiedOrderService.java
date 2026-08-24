@@ -1349,12 +1349,12 @@ public class UnifiedOrderService {
         if (isHotelPackageChildTicketOrder(row)) {
             throw new BizException("ORDER_REFUND_NOT_ALLOWED", "酒店套票门票请在酒店订单发起退款");
         }
-        Map<String, Integer> pendingPackageRefundItems = packageRefundItemsOf(row.orderNo(), request);
+        Map<String, Integer> pendingPackageRefundItems = packageRefundItemsOf(row.orderNo(), request, true);
         if (packageOrderFulfillmentService != null) {
             if (pendingPackageRefundItems.isEmpty()) {
                 packageOrderFulfillmentService.assertRefundable(row.orderNo());
             } else {
-                packageOrderFulfillmentService.assertRefundable(row.orderNo(), pendingPackageRefundItems.keySet());
+                packageOrderFulfillmentService.assertRefundable(row.orderNo(), pendingPackageRefundItems.keySet(), true);
             }
         }
         if (!isRefundableOrderStatus(row.orderStatus(), operatorType)) {
@@ -10146,6 +10146,14 @@ public class UnifiedOrderService {
     }
 
     private Map<String, Integer> packageRefundItemsOf(String orderNo, OrderRefundRequest request) {
+        return packageRefundItemsOf(orderNo, request, false);
+    }
+
+    private Map<String, Integer> packageRefundItemsOf(
+            String orderNo,
+            OrderRefundRequest request,
+            boolean allowPendingRefund
+    ) {
         if (packageOrderFulfillmentService == null || !StringUtils.hasText(orderNo)) {
             return Map.of();
         }
@@ -10166,7 +10174,7 @@ public class UnifiedOrderService {
         if (selected.isEmpty()) {
             return Map.of();
         }
-        return packageOrderFulfillmentService.validatePackageRefundItems(orderNo, selected);
+        return packageOrderFulfillmentService.validatePackageRefundItems(orderNo, selected, allowPendingRefund);
     }
 
     private Map<String, Integer> zhiyoubaoRefundQty(

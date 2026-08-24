@@ -40,6 +40,7 @@ import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.order.OrderRefundItemRequest;
 import com.example.hellokitty.common.order.OrderRefundRequest;
 import feign.FeignException;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -443,6 +444,8 @@ public class OrderAdminRepository {
             );
         } catch (FeignException exception) {
             throw new BizException("ADMIN_ORDER_REFUND_FAILED", orderRefundFailureMessage(exception));
+        } catch (NoFallbackAvailableException exception) {
+            throw new BizException("ADMIN_ORDER_REFUND_FAILED", orderRefundFailureMessage(unwrapFeign(exception)));
         }
         Map<String, Object> orderRefundResult = requireOk(response, "ADMIN_ORDER_REFUND_FAILED");
         OrderRow refreshed = resolveOrder(row.orderNo());
@@ -1040,6 +1043,11 @@ public class OrderAdminRepository {
                 );
             } catch (FeignException exception) {
                 throw new BizException("ADMIN_ORDER_REFUND_APPLICATION_FAILED", orderRefundFailureMessage(exception));
+            } catch (NoFallbackAvailableException exception) {
+                throw new BizException(
+                        "ADMIN_ORDER_REFUND_APPLICATION_FAILED",
+                        orderRefundFailureMessage(unwrapFeign(exception))
+                );
             }
             Map<String, Object> operation = requireOk(response, "ADMIN_ORDER_REFUND_APPLICATION_FAILED");
             String recordId = aftersaleRecordIdFromRefundApplication(operation);
@@ -3058,6 +3066,9 @@ public class OrderAdminRepository {
     }
 
     private String orderRefundFailureMessage(FeignException exception) {
+        if (exception == null) {
+            return "订单服务退款失败";
+        }
         String body = exception.contentUTF8();
         if (StringUtils.hasText(body)) {
             try {
@@ -3071,6 +3082,17 @@ public class OrderAdminRepository {
             }
         }
         return firstText(exception.getMessage(), "订单服务退款失败");
+    }
+
+    private FeignException unwrapFeign(Throwable exception) {
+        Throwable current = exception;
+        while (current != null) {
+            if (current instanceof FeignException feign) {
+                return feign;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     private Optional<String> textOptional(Map<?, ?> data, String key) {

@@ -1,6 +1,7 @@
 package com.example.hellokitty.order.service;
 
 import com.example.hellokitty.common.api.ApiResponse;
+import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.order.client.OrderPromotionClient;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper;
 import com.example.hellokitty.order.mapper.OrderLifecycleMapper.FulfillmentRow;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
@@ -112,6 +114,32 @@ class PackageOrderFulfillmentServiceTest {
         assertThat(itemDetail.get("parentOrderNo")).isEqualTo(row.orderNo());
         assertThat(itemDetail.get("couponNo")).isEqualTo("CPN-DINING-1");
         assertThat(itemDetail.get("product")).isNotNull();
+    }
+
+    @Test
+    void validatePackageRefundItemsShouldRejectAlreadyRefundingUnlessCompleting() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                mock(TicketRuntimeRepository.class),
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        when(lifecycleMapper.findPackageFulfillments("TKT20260820180000001")).thenReturn(List.of(
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "REFUNDING", "CPN-DINING-1", "{}")
+        ));
+
+        assertThatThrownBy(() -> service.validatePackageRefundItems("TKT20260820180000001", Map.of("DINING", 1)))
+                .isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("ORDER_REFUND_ITEM_INVALID");
+
+        Map<String, Integer> completing = service.validatePackageRefundItems(
+                "TKT20260820180000001",
+                Map.of("DINING", 1),
+                true
+        );
+        assertThat(completing).containsEntry("DINING", 1);
     }
 
     @Test

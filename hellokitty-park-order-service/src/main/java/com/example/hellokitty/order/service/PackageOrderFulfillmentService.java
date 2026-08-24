@@ -167,10 +167,14 @@ public class PackageOrderFulfillmentService {
     }
 
     public void assertRefundable(String orderNo) {
-        assertRefundable(orderNo, Set.of());
+        assertRefundable(orderNo, Set.of(), false);
     }
 
     public void assertRefundable(String orderNo, Collection<String> selectedItemNos) {
+        assertRefundable(orderNo, selectedItemNos, false);
+    }
+
+    public void assertRefundable(String orderNo, Collection<String> selectedItemNos, boolean allowPendingRefund) {
         List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
         if (rows == null || rows.isEmpty()) {
             return;
@@ -193,7 +197,8 @@ public class PackageOrderFulfillmentService {
                         selected.isEmpty() ? "套餐已有子项核销，不能整单退款" : "套餐子项已核销，不能退款：" + firstText(row.itemName(), row.itemNo())
                 );
             }
-            if ("REFUNDED".equalsIgnoreCase(row.status()) || "REFUNDING".equalsIgnoreCase(row.status())) {
+            if ("REFUNDED".equalsIgnoreCase(row.status())
+                    || (!allowPendingRefund && "REFUNDING".equalsIgnoreCase(row.status()))) {
                 throw new BizException(
                         "ORDER_PACKAGE_ITEM_ALREADY_REFUNDING",
                         "套餐子项已在退款中或已退：" + firstText(row.itemName(), row.itemNo())
@@ -203,6 +208,14 @@ public class PackageOrderFulfillmentService {
     }
 
     public Map<String, Integer> validatePackageRefundItems(String orderNo, Map<String, Integer> requested) {
+        return validatePackageRefundItems(orderNo, requested, false);
+    }
+
+    public Map<String, Integer> validatePackageRefundItems(
+            String orderNo,
+            Map<String, Integer> requested,
+            boolean allowPendingRefund
+    ) {
         if (requested == null || requested.isEmpty()) {
             return Map.of();
         }
@@ -226,16 +239,17 @@ public class PackageOrderFulfillmentService {
             if (quantity <= 0) {
                 throw new BizException("ORDER_REFUND_ITEM_INVALID", "套餐子项退款数量不合法：" + itemNo);
             }
+            boolean pendingRefund = "REFUNDING".equalsIgnoreCase(row.status());
             if (row.usedQuantity() > 0
                     || "USED".equalsIgnoreCase(row.status())
                     || "PARTIAL".equalsIgnoreCase(row.status())
                     || "REFUNDED".equalsIgnoreCase(row.status())
-                    || "REFUNDING".equalsIgnoreCase(row.status())) {
+                    || (pendingRefund && !allowPendingRefund)) {
                 throw new BizException("ORDER_REFUND_ITEM_INVALID", "套餐子项当前不可退：" + firstText(row.itemName(), itemNo));
             }
             normalized.put(itemNo, 1);
         }
-        assertRefundable(orderNo, normalized.keySet());
+        assertRefundable(orderNo, normalized.keySet(), allowPendingRefund);
         return normalized;
     }
 
