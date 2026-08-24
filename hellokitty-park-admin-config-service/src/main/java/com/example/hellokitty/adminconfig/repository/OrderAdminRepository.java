@@ -3220,11 +3220,26 @@ public class OrderAdminRepository {
         item.put("itemName", firstText(row.itemName(), row.itemNo()));
         item.put("quantity", row.quantity());
         item.put("usedQuantity", row.usedQuantity());
+        long unitOriginalPriceCent = parseDisplayAmountCent(stored.get("unitOriginalPriceCent"));
+        long unitSettlePriceCent = parseDisplayAmountCent(stored.get("unitSettlePriceCent"));
+        long quantity = Math.max(row.quantity(), 0);
+        long amountCent = unitSettlePriceCent * quantity;
+        // 管理端商品表金额列：子项展示套餐配置结算价合计；原价一并透出便于核对。
+        item.put("unitOriginalPriceCent", unitOriginalPriceCent);
+        item.put("unitSettlePriceCent", unitSettlePriceCent);
+        item.put("unitPrice", unitSettlePriceCent);
+        item.put("totalAmount", amountCent);
+        item.put("amountCent", amountCent);
         item.put("fulfillmentType", fulfillmentType);
         item.put("fulfillmentTypeText", packageFulfillmentTypeText(fulfillmentType));
         item.put("verifySource", row.verifySource());
         item.put("status", status);
         item.put("statusText", packageItemStatusText(status, itemType, row.usedQuantity(), row.quantity(), ticketHint));
+        // 伪子单不可独立退款/售后，随主单处理；给前端可展示文案，避免表格空白成 "-"。
+        item.put("canRefund", false);
+        item.put("canAfterSale", false);
+        item.put("canRefundText", "不可单独退款");
+        item.put("canAfterSaleText", "随主单售后");
         item.put("couponNo", couponNo);
         item.put("productCode", firstText(text(stored.get("productCode")), text(stored.get("refProductCode"))));
         Map<String, Object> qr = packageItemQr(stored, couponNo, fulfillmentType, ticketHint);
@@ -3555,6 +3570,22 @@ public class OrderAdminRepository {
             throw new BizException(code, message);
         }
         return number;
+    }
+
+    private long parseDisplayAmountCent(Object value) {
+        if (value == null || !StringUtils.hasText(String.valueOf(value))) {
+            return 0L;
+        }
+        try {
+            if (value instanceof Number numericValue) {
+                long number = numericValue.longValue();
+                return number < 0 ? 0L : number;
+            }
+            long number = Long.parseLong(String.valueOf(value).trim());
+            return number < 0 ? 0L : number;
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
     }
 
     private String paymentChannelName(String value) {

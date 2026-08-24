@@ -1571,7 +1571,7 @@ class OrderAdminRepositoryTest {
                         "POS",
                         "UNUSED",
                         "CPN-DINING-1",
-                        "{\"qrSource\":\"COUPON\",\"qrCodePayload\":\"CPN-DINING-1\"}",
+                        "{\"qrSource\":\"COUPON\",\"qrCodePayload\":\"CPN-DINING-1\",\"unitOriginalPriceCent\":19800,\"unitSettlePriceCent\":18000}",
                         now,
                         now
                 ),
@@ -1586,7 +1586,7 @@ class OrderAdminRepositoryTest {
                         "ZHIYOUBAO",
                         "UNUSED",
                         null,
-                        "{}",
+                        "{\"unitOriginalPriceCent\":72000,\"unitSettlePriceCent\":45000}",
                         now,
                         now
                 )
@@ -1607,7 +1607,11 @@ class OrderAdminRepositoryTest {
         assertThat(packageItems.get(0).get("subOrderNo")).isEqualTo("ORD-1#PKG_ITEM_DINING_1");
         assertThat(packageItems.get(0).get("couponNo")).isEqualTo("CPN-DINING-1");
         assertThat(packageItems.get(0).get("qrCodePayload")).isEqualTo("CPN-DINING-1");
+        assertThat(packageItems.get(0).get("unitSettlePriceCent")).isEqualTo(18000L);
+        assertThat(packageItems.get(0).get("totalAmount")).isEqualTo(18000L);
+        assertThat(packageItems.get(0).get("canRefundText")).isEqualTo("不可单独退款");
         assertThat(packageItems.get(1).get("status")).isEqualTo("FAILED");
+        assertThat(packageItems.get(1).get("amountCent")).isEqualTo(45000L);
         assertThat(String.valueOf(packageItems.get(1).get("statusText"))).contains("商品编码不存在");
 
         @SuppressWarnings("unchecked")
