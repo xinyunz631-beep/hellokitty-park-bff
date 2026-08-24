@@ -13,6 +13,7 @@ import com.example.hellokitty.promotion.repository.model.PromotionRefundReturnOp
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -204,4 +205,9 @@ public interface PromotionDataRepository {
      * 回退模板核销数量。
      */
     void decreaseTemplateUsedStock(String templateNo, long count);
+
+    /**
+     * 套餐整单退款后作废未使用的 PACKAGE_GRANT 券。
+     */
+    Map<String, Object> voidPackageGrantCoupons(String userId, String orderNo);
 }

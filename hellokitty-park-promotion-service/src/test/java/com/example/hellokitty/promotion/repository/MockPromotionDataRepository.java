@@ -286,6 +286,16 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
         // Mock repository does not track template stock.
     }
 
+    @Override
+    public Map<String, Object> voidPackageGrantCoupons(String userId, String orderNo) {
+        return Map.of(
+                "orderNo", orderNo,
+                "couponNos", List.of(),
+                "crmVoidedCount", 0,
+                "promotionVoidedCount", 0
+        );
+    }
+
     private String operationKey(String userId, String idempotencyKey) {
         return userId + ":" + idempotencyKey;
     }

@@ -295,4 +295,28 @@ public interface PromotionMemberCouponMapper {
             @Param("templateNo") String templateNo,
             @Param("count") long count
     );
+
+    /**
+     * 按套餐订单号作废尚未使用的套餐发放券（promotion 侧）。
+     */
+    int voidPackageGrantCoupons(
+            @Param("orderNo") String orderNo,
+            @Param("userId") String userId
+    );
+
+    /**
+     * 按套餐订单号作废尚未使用的套餐发放券（CRM 侧）。
+     */
+    int voidPackageGrantCrmCoupons(
+            @Param("orderNo") String orderNo,
+            @Param("userId") String userId
+    );
+
+    /**
+     * 查询订单关联的套餐发放券号，便于日志与回写。
+     */
+    List<String> selectPackageGrantCouponNos(
+            @Param("orderNo") String orderNo,
+            @Param("userId") String userId
+    );
 }

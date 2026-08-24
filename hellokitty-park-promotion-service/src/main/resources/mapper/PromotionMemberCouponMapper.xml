@@ -1057,6 +1057,86 @@
         ORDER BY operated_at ASC NULLS LAST, updated_at ASC, created_at ASC
     </select>
 
+    <!-- 套餐整单退款：作废 PACKAGE_GRANT 且未核销的券 -->
+    <select id="selectPackageGrantCouponNos" resultType="java.lang.String">
+        SELECT c.coupon_code
+          FROM crm_member_coupon_instance c
+         WHERE c.deleted = FALSE
+           AND c.coupon_status IN ('AVAILABLE', 'LOCKED')
+           AND COALESCE(c.extra_payload ->> 'source', '') = 'PACKAGE_GRANT'
+           AND (
+                c.extra_payload ->> 'giftId' = #{orderNo}
+                OR c.extra_payload ->> 'batchId' = #{orderNo}
+                OR c.extra_payload ->> 'issueBatchId' = #{orderNo}
+           )
+           <if test="userId != null and userId != ''">
+           AND c.member_no IN (
+                SELECT p.member_no
+                  FROM crm_member_profile p
+                 WHERE p.deleted = FALSE
+                   AND p.external_user_id = #{userId}
+           )
+           </if>
+         ORDER BY c.id ASC
+    </select>
+
+    <update id="voidPackageGrantCrmCoupons">
+        UPDATE crm_member_coupon_instance
+           SET coupon_status = 'VOIDED',
+               voided_at = CURRENT_TIMESTAMP,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1,
+               extra_payload = jsonb_set(
+                   COALESCE(extra_payload, '{}'::jsonb),
+                   '{voidReason}',
+                   to_jsonb('PACKAGE_ORDER_REFUNDED'::text),
+                   true
+               )
+         WHERE deleted = FALSE
+           AND coupon_status IN ('AVAILABLE', 'LOCKED')
+           AND COALESCE(extra_payload ->> 'source', '') = 'PACKAGE_GRANT'
+           AND (
+                extra_payload ->> 'giftId' = #{orderNo}
+                OR extra_payload ->> 'batchId' = #{orderNo}
+                OR extra_payload ->> 'issueBatchId' = #{orderNo}
+           )
+           <if test="userId != null and userId != ''">
+           AND member_no IN (
+                SELECT p.member_no
+                  FROM crm_member_profile p
+                 WHERE p.deleted = FALSE
+                   AND p.external_user_id = #{userId}
+           )
+           </if>
+    </update>
+
+    <update id="voidPackageGrantCoupons">
+        UPDATE promotion_member_coupon
+           SET coupon_status = 'VOIDED',
+               refund_return_status = 'voided',
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE coupon_status IN ('AVAILABLE', 'LOCKED')
+           AND COALESCE(source, '') = 'PACKAGE_GRANT'
+           AND (
+                package_no = #{orderNo}
+                OR coupon_no IN (
+                    SELECT c.coupon_code
+                      FROM crm_member_coupon_instance c
+                     WHERE c.deleted = FALSE
+                       AND COALESCE(c.extra_payload ->> 'source', '') = 'PACKAGE_GRANT'
+                       AND (
+                            c.extra_payload ->> 'giftId' = #{orderNo}
+                            OR c.extra_payload ->> 'batchId' = #{orderNo}
+                            OR c.extra_payload ->> 'issueBatchId' = #{orderNo}
+                       )
+                )
+           )
+           <if test="userId != null and userId != ''">
+           AND user_id = #{userId}
+           </if>
+    </update>
+
     <insert id="insertRefundReturnOperation">
         INSERT INTO promotion_refund_return_operation (
             user_id,

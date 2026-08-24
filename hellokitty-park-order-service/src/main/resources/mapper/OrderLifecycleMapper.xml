@@ -377,9 +377,10 @@
                     AND <include refid="PendingMallReviewPredicate"/>
                 </when>
                 <when test="status == 'aftersale'">
+                    <!-- 小程序「退换/售后」角标与列表：只统计退款中，不含已退款成功 -->
                     AND (
-                        order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
-                        OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                        order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                        OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
                         OR <include refid="ActiveRefundApplicationPredicate"/>
                     )
                 </when>
@@ -577,8 +578,8 @@
                        CASE
                            WHEN <include refid="FreshPendingPaymentPredicate"/> THEN 'pendingPay'
                            WHEN (
-                               order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
-                               OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                               order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
+                               OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
                                OR <include refid="ActiveRefundApplicationPredicate"/>
                            ) THEN 'aftersale'
                            WHEN <include refid="PendingMallReviewPredicate"/> THEN 'pendingReview'
@@ -615,7 +616,7 @@
                COALESCE(SUM(CASE WHEN order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 1 ELSE 0 END), 0) AS pending_review_count,
                COALESCE(SUM(CASE
                                 WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')
-                                    OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')
+                                    OR refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')
                                     OR <include refid="ActiveRefundApplicationPredicate"/>
                                     THEN 1
                                 ELSE 0

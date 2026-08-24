@@ -1848,5 +1848,15 @@ class PromotionServiceTest {
         public void decreaseTemplateUsedStock(String templateNo, long count) {
             decreasedTemplateUsedCounts.merge(templateNo, count, Long::sum);
         }
+
+        @Override
+        public Map<String, Object> voidPackageGrantCoupons(String userId, String orderNo) {
+            return Map.of(
+                    "orderNo", orderNo,
+                    "couponNos", List.of(),
+                    "crmVoidedCount", 0,
+                    "promotionVoidedCount", 0
+            );
+        }
     }
 }

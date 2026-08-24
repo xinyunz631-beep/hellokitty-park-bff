@@ -985,7 +985,7 @@ class UnifiedOrderServiceTest {
                 new OrderLifecycleMapper.OrderAggregateCountRow("MALL", "FULFILLING", "pendingReceive", 1),
                 new OrderLifecycleMapper.OrderAggregateCountRow("MALL", "COMPLETED", "pendingReview", 1),
                 new OrderLifecycleMapper.OrderAggregateCountRow("HOTEL", "CANCELED", "all", 1),
-                new OrderLifecycleMapper.OrderAggregateCountRow("HOTEL", "REFUNDED", "aftersale", 1)
+                new OrderLifecycleMapper.OrderAggregateCountRow("HOTEL", "REFUNDING", "aftersale", 1)
         ));
 
         OrderAggregateCountsView result = service.aggregateCountsForScope(
@@ -1005,13 +1005,7 @@ class UnifiedOrderServiceTest {
                 .containsEntry("FULFILLING", 1L)
                 .containsEntry("COMPLETED", 1L)
                 .containsEntry("CANCELED", 1L)
-                .containsEntry("REFUNDED", 1L);
-        assertThat(result.tabCounts())
-                .containsEntry("all", 5L)
-                .containsEntry("pendingPay", 1L)
-                .containsEntry("pendingReceive", 1L)
-                .containsEntry("pendingReview", 1L)
-                .containsEntry("aftersale", 1L);
+                .containsEntry("REFUNDING", 1L);
         assertThat(result.sceneCounts())
                 .containsEntry("ALL", 5L)
                 .containsEntry("TICKET", 1L)

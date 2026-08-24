@@ -22,8 +22,10 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -368,6 +370,19 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
         if (count > 0) {
             memberCouponMapper.decreaseTemplateUsedStock(templateNo, count);
         }
+    }
+
+    @Override
+    public Map<String, Object> voidPackageGrantCoupons(String userId, String orderNo) {
+        List<String> couponNos = memberCouponMapper.selectPackageGrantCouponNos(orderNo, userId);
+        int crmAffected = memberCouponMapper.voidPackageGrantCrmCoupons(orderNo, userId);
+        int promotionAffected = memberCouponMapper.voidPackageGrantCoupons(orderNo, userId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("orderNo", orderNo);
+        result.put("couponNos", couponNos == null ? List.of() : couponNos);
+        result.put("crmVoidedCount", crmAffected);
+        result.put("promotionVoidedCount", promotionAffected);
+        return result;
     }
 
     private PromotionActivity toActivity(PromotionActivityRecord record) {

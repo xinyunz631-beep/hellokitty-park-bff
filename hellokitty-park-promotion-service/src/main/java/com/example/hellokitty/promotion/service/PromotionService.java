@@ -798,6 +798,21 @@ public class PromotionService {
         return response;
     }
 
+    /**
+     * 套餐整单退款后作废未核销的 PACKAGE_GRANT 券。
+     */
+    @Transactional
+    public Map<String, Object> voidPackageGrantCoupons(Map<String, Object> request) {
+        String userId = textValue(request == null ? null : request.get("userId"));
+        String orderNo = textValue(request == null ? null : request.get("orderNo"));
+        if (!StringUtils.hasText(orderNo)) {
+            throw new BizException("PROMOTION_PACKAGE_VOID_ORDER_REQUIRED", "作废套餐券缺少订单号");
+        }
+        Map<String, Object> result = dataRepository.voidPackageGrantCoupons(userId, orderNo);
+        log.info("promotion.package-grant.voided userId={} orderNo={} result={}", userId, orderNo, result);
+        return result;
+    }
+
     public PromotionOrderCouponFactsView orderCouponFacts(String userId, String orderNo, String promotionSnapshotNo) {
         if (!StringUtils.hasText(userId) || !StringUtils.hasText(orderNo)) {
             return emptyOrderCouponFacts();

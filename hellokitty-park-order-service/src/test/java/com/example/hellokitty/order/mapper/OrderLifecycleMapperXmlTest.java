@@ -59,9 +59,11 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at)");
             assertThat(xml).contains("extra_payload = CAST(#{extraPayload} AS jsonb)");
             assertThat(xml).doesNotContain("status == 'aftersale'\">\n                    AND order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED')");
-            assertThat(xml).contains("status == 'aftersale'\">\n                    AND (");
-            assertThat(xml).contains("order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')");
-            assertThat(xml).contains("refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')");
+            assertThat(xml).contains("<when test=\"status == 'aftersale'\">");
+            assertThat(xml).contains("order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'AFTER_SALE')");
+            assertThat(xml).contains("refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED')");
+            assertThat(xml).doesNotContain("order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')");
+            assertThat(xml).doesNotContain("refund_status IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED')");
         }
     }
 

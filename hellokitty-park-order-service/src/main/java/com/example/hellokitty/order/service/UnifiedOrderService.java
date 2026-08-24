@@ -1496,7 +1496,8 @@ public class UnifiedOrderService {
                 row.orderNo(),
                 refundNo,
                 refundAmount,
-                reason(request.reason())
+                reason(request.reason()),
+                "REFUNDED".equals(refundStatus)
         );
         lifecycleMapper.insertStatusEvent(
                 row.orderNo(),
@@ -1741,7 +1742,8 @@ public class UnifiedOrderService {
                 row.orderNo(),
                 refund.refundNo(),
                 refund.refundAmountCent(),
-                reason(refund.reason())
+                reason(refund.reason()),
+                "REFUNDED".equals(refundStatus)
         );
         lifecycleMapper.insertStatusEvent(
                 row.orderNo(),
@@ -3722,6 +3724,17 @@ public class UnifiedOrderService {
     }
 
     private void refundReturnPromotionQuietly(String userId, String orderNo, String refundNo, long refundAmountCent, String reason) {
+        refundReturnPromotionQuietly(userId, orderNo, refundNo, refundAmountCent, reason, true);
+    }
+
+    private void refundReturnPromotionQuietly(
+            String userId,
+            String orderNo,
+            String refundNo,
+            long refundAmountCent,
+            String reason,
+            boolean voidPackageGrants
+    ) {
         if (!StringUtils.hasText(userId) || !StringUtils.hasText(orderNo)) {
             return;
         }
@@ -3744,6 +3757,45 @@ public class UnifiedOrderService {
         } catch (RuntimeException exception) {
             log.error("order.promotion.refund-return.failed orderNo={} refundNo={} error={}",
                     orderNo, refundNo, exception.getMessage(), exception);
+        }
+        if (voidPackageGrants) {
+            voidPackageGrantCouponsQuietly(userId, orderNo, refundNo, reason);
+        }
+    }
+
+    private void voidPackageGrantCouponsQuietly(String userId, String orderNo, String refundNo, String reason) {
+        try {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("userId", userId);
+            request.put("orderNo", orderNo);
+            request.put("reason", firstNonBlank(reason, "ORDER_REFUNDED"));
+            if (StringUtils.hasText(refundNo)) {
+                request.put("refundNo", refundNo);
+            }
+            ApiResponse<Map<String, Object>> response = promotionClient.voidPackageGrantCoupons(request);
+            log.info("order.promotion.package-grant.voided orderNo={} refundNo={} response={}",
+                    orderNo, refundNo, response == null ? null : response.data());
+            markPackageFulfillmentsRefunded(orderNo);
+        } catch (RuntimeException exception) {
+            log.error("order.promotion.package-grant.void-failed orderNo={} refundNo={} error={}",
+                    orderNo, refundNo, exception.getMessage(), exception);
+        }
+    }
+
+    private void markPackageFulfillmentsRefunded(String orderNo) {
+        List<OrderLifecycleMapper.PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        for (OrderLifecycleMapper.PackageFulfillmentRow row : rows) {
+            if (row == null || !StringUtils.hasText(row.itemNo())) {
+                continue;
+            }
+            String status = firstNonBlank(row.status(), "");
+            if ("REFUNDED".equalsIgnoreCase(status) || "USED".equalsIgnoreCase(status)) {
+                continue;
+            }
+            lifecycleMapper.markPackageFulfillmentUsed(orderNo, row.itemNo(), row.usedQuantity(), "REFUNDED");
         }
     }
 

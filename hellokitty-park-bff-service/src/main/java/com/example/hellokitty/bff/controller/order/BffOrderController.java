@@ -98,11 +98,11 @@ public class BffOrderController {
 
     private static final Set<String> PENDING_PAY_STATUSES = Set.of("PENDING_PAYMENT", "PAYING");
 
+    /** 退换/售后角标：仅退款中，不含已退款成功。 */
     private static final Set<String> AFTERSALE_STATUSES = Set.of(
             "REFUND_REQUESTED",
             "REFUNDING",
             "PART_REFUNDED",
-            "REFUNDED",
             "AFTER_SALE"
     );
 
