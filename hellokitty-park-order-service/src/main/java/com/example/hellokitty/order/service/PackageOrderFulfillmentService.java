@@ -98,7 +98,13 @@ public class PackageOrderFulfillmentService {
         return loadPackageProduct(orderNo);
     }
 
-    public void validatePurchase(OrderUnifiedRequest request, LocalDate visitDate, Map<String, String> attributes, boolean creating) {
+    public void validatePurchase(
+            OrderUnifiedRequest request,
+            LocalDate visitDate,
+            Map<String, String> attributes,
+            int quantity,
+            boolean creating
+    ) {
         TicketProductView product = loadProduct(firstText(attributes.get("productCode"), attributes.get("itemId")));
         if (product == null || !"package".equalsIgnoreCase(product.productType())) {
             return;
@@ -118,8 +124,32 @@ public class PackageOrderFulfillmentService {
                     "套餐子项已售罄" + (StringUtils.hasText(product.packageInfo().soldOutItemName())
                             ? "：" + product.packageInfo().soldOutItemName() : ""));
         }
+        validatePurchaseQuantity(product, quantity);
         if (creating) {
             validateTravelers(attributes.get("travelers"), product);
+        }
+    }
+
+    private void validatePurchaseQuantity(TicketProductView product, int quantity) {
+        int purchaseQuantity = Math.max(quantity, 0);
+        if (purchaseQuantity <= 0) {
+            throw new BizException("ORDER_PACKAGE_QUANTITY_INVALID", "套餐购买数量必须大于 0");
+        }
+        int minQuantity = 1;
+        int maxQuantity = 1;
+        if (product.skuRules() != null && !product.skuRules().isEmpty() && product.skuRules().get(0) != null) {
+            TicketProductView.SkuRule skuRule = product.skuRules().get(0);
+            minQuantity = Math.max(skuRule.minQuantity(), 1);
+            // 套餐默认限购 1 份；sku.maxQuantity 若更小则取更小值，若未配置/更大则仍按 1 份封顶。
+            int configuredMax = skuRule.maxQuantity() > 0 ? skuRule.maxQuantity() : 1;
+            maxQuantity = Math.min(configuredMax, 1);
+            maxQuantity = Math.max(maxQuantity, minQuantity);
+        }
+        if (purchaseQuantity < minQuantity || purchaseQuantity > maxQuantity) {
+            throw new BizException(
+                    "ORDER_PACKAGE_QUANTITY_EXCEEDED",
+                    "该套餐限购 " + maxQuantity + " 份，不能购买 " + purchaseQuantity + " 份"
+            );
         }
     }
 

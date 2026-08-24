@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-08-24 | [套餐限购 1 份](changes/2026-08-24-package-purchase-limit-one.md) | 小程序、hkp-mp | 行为纠正 | 票务商品详情 `skuRules.maxQuantity`；套餐下单 | 套餐最多买 1 份；超限 `ORDER_PACKAGE_QUANTITY_EXCEEDED` | 待发 UAT `order`；本轮不发 PROD |
 | 2026-08-24 | [退换/售后角标只计退款中 + 套餐退款作废赠券](changes/2026-08-24-aftersale-badge-refunding-only-and-package-coupon-void.md) | 小程序、hkp-mp | 行为纠正 | `GET /api/bff/orders/status-counts`；退款后内部作废套餐券 | `aftersale` 角标只含退款中；套餐整单退款后 `PACKAGE_GRANT` 券变为 `VOIDED` | 待发 UAT `promotion,order,bff`；本轮不发 PROD |
 | 2026-08-24 | [管理端套餐伪子项透出金额与售后文案](changes/2026-08-24-admin-package-item-amount-aftersale.md) | 后端管理平台、hkp-admin | 字段补齐 | `GET /api/admin-config/orders/{id}` | 子订单行读 `totalAmount/amountCent` 与 `canRefundText/canAfterSaleText`，勿再写死 `-` | 待发 UAT `admin-config`；本轮不发 PROD |
 | 2026-08-24 | [套餐门票/快速通按张返回多码](changes/2026-08-24-package-item-multi-ticket-vouchers.md) | 小程序、hkp-mp | 字段补齐/数量语义纠正 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}` | 多码在 `ticketVouchers[]`；`quantity` 仍是子项份数（家庭门票=1）；`voucherCount`=码张数。必须遍历 `ticketVouchers`，只读顶层 `codeImage` 只会看到 1 张 | 待发 UAT `order`；本轮不发 PROD |

@@ -3439,7 +3439,7 @@ public class UnifiedOrderService {
             attributes.putAll(selection.attributes() == null ? Map.of() : selection.attributes());
             attributes.put("visitDate", visitDate.toString());
             if ("package".equalsIgnoreCase(attributes.get("productType")) && packageOrderFulfillmentService != null) {
-                packageOrderFulfillmentService.validatePurchase(request, visitDate, attributes, creating);
+                packageOrderFulfillmentService.validatePurchase(request, visitDate, attributes, quantity, creating);
             }
             OrderSubmitItem item = new OrderSubmitItem(
                     required(selection.lineNo(), "lineNo"),
