@@ -4,11 +4,6 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
-<<<<<<< HEAD
-| 2026-08-21 | [整单退款后自动完结售后和风险待办](changes/2026-08-21-refunded-order-auto-close-todos.md) | 后端管理平台、hkp-admin | 行为纠正/无新增路径 | 工作台待办、售后列表、风险列表 | 全额退款后不再留待审核售后/风险处理 | 待发布 `order,admin-config` |
-| 2026-08-21 | [商城深大运费单独一行并带快递费名称](changes/2026-08-21-mall-shenda-freight-line.md) | 小程序、hkp-mp、深大/必辉结转 | 行为纠正/无新增路径 | 商城支付后深大 `uploadBill` / 退款单据 | 10 元快递费不再并进商品金额；明细单独一行「线上快递费」。本轮不改 hkp-mp | 待发布 `order` |
-| 2026-08-21 | [物流处理允许无单号发货并隐藏退款单](changes/2026-08-21-admin-logistics-optional-tracking-hide-refund.md) | 后端管理平台、hkp-admin | 校验放宽/列表过滤/无新增路径 | `GET /api/admin-config/orders/logistics`、`PATCH /api/admin-config/orders/logistics/{id}` | 物流单号可空，先改发货；退款单不进物流发货列表 | 待发布 `admin-config,hkp-admin` |
-=======
 | 2026-08-24 | [套餐速享/见面会/剧场改为本地快速通独立二维码](changes/2026-08-24-package-local-fast-pass-qr.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 行为纠正/履约方式调整 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}`、票务商品保存 | 速享/见面会/剧场各自出本地快速通码，不再挂门票主码；门票失败不再连带标红。本轮不改 hkp-mp | 待发布 `order,admin-config`；建议只发 UAT |
 | 2026-08-21 | [整单退款后自动完结售后和风险待办](changes/2026-08-21-refunded-order-auto-close-todos.md) | 后端管理平台、hkp-admin | 行为纠正/无新增路径 | 工作台待办、售后列表、风险列表 | 全额退款后不再留待审核售后/风险处理 | 待发布 `order,admin-config` |
 | 2026-08-21 | [商城深大运费单独一行并带快递费名称](changes/2026-08-21-mall-shenda-freight-line.md) | 小程序、hkp-mp、深大/必辉结转 | 行为纠正/无新增路径 | 商城支付后深大 `uploadBill` / 退款单据 | 10 元快递费不再并进商品金额；明细单独一行「线上快递费」。本轮不改 hkp-mp | 待发布 `order` |
@@ -17,7 +12,6 @@
 | 2026-08-20 | [管理端订单详情展示套餐伪子单明细和跟踪](changes/2026-08-20-admin-package-pseudo-suborder-detail.md) | 后端管理平台、hkp-admin | 字段补齐/行为纠正/无新增路径 | `GET /api/admin-config/orders/{id}`、`GET /api/admin-config/orders/{id}/timeline` | 商品表仍只一行主套餐；下面读 `packageItems[]` 展示 7 伪子项、二维码/券号和状态；操作记录与时间线补发券/出票跟踪。不要把伪子项塞进 `items[]`。本轮不改 hkp-mp | 待发布 `admin-config`、`hkp-admin`；只发 UAT |
 | 2026-08-20 | [套餐改为伪子单：明细带二维码、状态和商品详情](changes/2026-08-20-package-pseudo-suborders.md) | 小程序、hkp-mp | 行为纠正/新增路径/字段补齐 | `GET /api/bff/orders**`、`GET /api/bff/orders/{orderNo}/package-items/{itemNo}` | 不再拆真实子单；列表只出套餐主单；订单明细 `packageDetail.items[]` 带伪子单二维码和状态；点商品查伪子单/券/票详情。本轮不改 hkp-mp | UAT 已发 `order,bff`（Jenkins #53 / `b4a858ca`）；未发生产 |
 | 2026-08-20 | ~~[套餐拆单后小程序订单列表返回子单](changes/2026-08-20-package-child-orders-in-list.md)~~ | 小程序、hkp-mp | 已作废，被伪子单方案覆盖 | `GET /api/bff/orders**` | 不再按真实子单出列表 | 已作废 |
->>>>>>> uat
 | 2026-08-19 | [管理端选见面会不再落到快速通](changes/2026-08-19-mascot-not-fastpass.md) | 后端管理平台、hkp-admin、小程序 | 行为修复/无新增路径 | `/api/admin-config/ticket/products**`、`GET /api/bff/tickets/products` | 选「见面会」后分区和分类名不再跳回「快速通」；小程序 Tab 跟分类名 | 待发布 `admin-config,hkp-admin`；美乐蒂见面会商品需再保存一次 |
 | 2026-08-18 | [结算可用折扣券按折扣率打几折](changes/2026-08-18-percent-coupon-quote.md) | 小程序、hkp-mp | 行为修复/响应字段补齐 | `GET /api/bff/promotion/coupons/available`、`POST /api/bff/promotion/quote`、`POST /api/bff/orders/confirm` | 折扣券补 `discountPercent`，结算页可展示 5 折；选中后按折扣率试算，不再当 0 元立减。本轮不改 hkp-mp | 待本地定向测试后提交；待发布 `promotion` |
 | 2026-08-18 | [跨业态门票套餐 productType=package](changes/2026-08-18-ticket-package.md) | 小程序、hkp-mp、后端管理平台、hkp-admin | 新增类型/新增接口/拆单履约 | `GET /api/bff/tickets/packages/{productCode}`、`/api/bff/tickets/products**`、`/api/bff/orders**`、`/api/admin-config/ticket/products**` | 新增独立套餐 Tab 与 7 子项；不要复用 combo；本轮不改 hkp-mp，hkp-admin 可配置套餐 | 待发布 admin-config(含V116),order(含V7),promotion,bff,hkp-admin |
