@@ -2328,67 +2328,103 @@ public class OrderAdminRepository {
         }
         view.putIfAbsent("progress", List.of());
         enrichAftersalePackageRefundView(row, view);
+        ensureAftersaleProgress(row, view);
         normalizeAftersaleOperatorDisplays(view);
         AdminDisplayLabels.addDisplayFields(view, "businessType", "aftersaleType", "aftersaleStatus");
         return "mall".equals(row.businessType()) ? MallRuntimeSanitizer.sanitizeObjectMap(view) : view;
     }
 
     private void enrichAftersalePackageRefundView(AftersaleRow row, Map<String, Object> view) {
+        if (row == null || !StringUtils.hasText(row.orderNo())) {
+            return;
+        }
+        List<PackageFulfillmentRow> packageRows = packageFulfillmentRows(row.orderNo());
+        if (packageRows.isEmpty()) {
+            return;
+        }
         List<Map<String, Object>> selected = aftersaleRefundItemMaps(
                 view.get("packageRefundItems"),
                 view.get("refundItems"),
                 view.get("requestedItems")
         );
-        if (selected.isEmpty() || row == null || !StringUtils.hasText(row.orderNo())) {
-            return;
-        }
+        boolean wholeOrder = selected.isEmpty();
         Map<String, PackageFulfillmentRow> byItemNo = new LinkedHashMap<>();
-        for (PackageFulfillmentRow packageRow : packageFulfillmentRows(row.orderNo())) {
+        for (PackageFulfillmentRow packageRow : packageRows) {
             if (packageRow != null && StringUtils.hasText(packageRow.itemNo())) {
                 byItemNo.putIfAbsent(packageRow.itemNo(), packageRow);
             }
         }
-        if (byItemNo.isEmpty()) {
-            return;
-        }
         List<Map<String, Object>> enriched = new ArrayList<>();
         List<String> titles = new ArrayList<>();
         int requestedQuantity = 0;
-        for (Map<String, Object> item : selected) {
-            String itemNo = firstText(text(item.get("lineNo")), text(item.get("itemNo")));
-            PackageFulfillmentRow packageRow = byItemNo.get(itemNo);
-            if (!StringUtils.hasText(itemNo) || packageRow == null) {
-                continue;
+        if (wholeOrder) {
+            for (PackageFulfillmentRow packageRow : packageRows) {
+                if (packageRow == null || !StringUtils.hasText(packageRow.itemNo())) {
+                    continue;
+                }
+                Map<String, Object> viewItem = packageRefundViewItem(packageRow, packageRow.quantity());
+                enriched.add(viewItem);
+                titles.add(firstText(text(viewItem.get("itemName")), packageRow.itemNo()) + " x" + viewItem.get("quantity"));
+                requestedQuantity += Math.max(packageRow.quantity(), 1);
             }
-            int quantity = Math.max(packageRow.quantity(), 1);
-            long requested = parseDisplayAmountCent(item.get("quantity"));
-            if (requested > 0) {
-                quantity = (int) requested;
+        } else {
+            for (Map<String, Object> item : selected) {
+                String itemNo = firstText(text(item.get("lineNo")), text(item.get("itemNo")));
+                PackageFulfillmentRow packageRow = byItemNo.get(itemNo);
+                if (!StringUtils.hasText(itemNo) || packageRow == null) {
+                    continue;
+                }
+                int quantity = Math.max(packageRow.quantity(), 1);
+                long requested = parseDisplayAmountCent(item.get("quantity"));
+                if (requested > 0) {
+                    quantity = (int) requested;
+                }
+                LinkedHashMap<String, Object> viewItem = new LinkedHashMap<>(item);
+                viewItem.putAll(packageRefundViewItem(packageRow, quantity));
+                enriched.add(viewItem);
+                titles.add(firstText(text(viewItem.get("itemName")), itemNo) + " x" + quantity);
+                requestedQuantity += quantity;
             }
-            LinkedHashMap<String, Object> viewItem = new LinkedHashMap<>(item);
-            viewItem.put("lineNo", itemNo);
-            viewItem.put("itemNo", itemNo);
-            viewItem.put("quantity", quantity);
-            viewItem.put("itemName", firstText(text(item.get("itemName")), packageRow.itemName(), itemNo));
-            viewItem.put("itemType", firstText(text(item.get("itemType")), packageRow.itemType()));
-            viewItem.put("itemTypeText", packageItemTypeText(firstText(text(item.get("itemType")), packageRow.itemType())));
-            enriched.add(viewItem);
-            titles.add(firstText(text(viewItem.get("itemName")), itemNo) + " x" + quantity);
-            requestedQuantity += quantity;
         }
         if (enriched.isEmpty()) {
             return;
         }
         view.put("packageRefundItems", enriched);
-        if (!(view.get("refundItems") instanceof List<?> existing) || existing.isEmpty()) {
+        if (!wholeOrder && (!(view.get("refundItems") instanceof List<?> existing) || existing.isEmpty())) {
             view.put("refundItems", enriched);
         }
+        view.put("refundScope", wholeOrder ? "WHOLE" : "PARTIAL");
         if (!StringUtils.hasText(text(view.get("itemTitle")))) {
-            view.put("itemTitle", String.join(" / ", titles));
+            view.put("itemTitle", (wholeOrder ? "整单退：" : "") + String.join(" / ", titles));
         }
         if (parseDisplayAmountCent(view.get("requestedQuantity")) <= 0) {
             view.put("requestedQuantity", requestedQuantity);
         }
+    }
+
+    private Map<String, Object> packageRefundViewItem(PackageFulfillmentRow packageRow, int quantity) {
+        LinkedHashMap<String, Object> viewItem = new LinkedHashMap<>();
+        viewItem.put("lineNo", packageRow.itemNo());
+        viewItem.put("itemNo", packageRow.itemNo());
+        viewItem.put("quantity", Math.max(quantity, 1));
+        viewItem.put("itemName", firstText(packageRow.itemName(), packageRow.itemNo()));
+        viewItem.put("itemType", packageRow.itemType());
+        viewItem.put("itemTypeText", packageItemTypeText(packageRow.itemType()));
+        return viewItem;
+    }
+
+    private void ensureAftersaleProgress(AftersaleRow row, Map<String, Object> view) {
+        Object progress = view.get("progress");
+        if (progress instanceof List<?> list && !list.isEmpty()) {
+            return;
+        }
+        LinkedHashMap<String, Object> first = new LinkedHashMap<>();
+        first.put("id", "progress_apply");
+        first.put("action", "提交退款申请");
+        first.put("operator", firstText(text(view.get("operator")), row.operator(), "小程序"));
+        first.put("operatedAt", firstText(text(view.get("appliedAt")), formatTime(row.createdAt())));
+        first.put("remark", firstText(text(view.get("reason")), "用户提交退款申请"));
+        view.put("progress", List.of(first));
     }
 
     private List<Map<String, Object>> aftersaleRefundItemMaps(Object... sources) {

@@ -1107,6 +1107,7 @@ public class UnifiedOrderService {
                 items
         );
         appendPackageRefundItems(payload, packageRefundItems);
+        appendPackageRefundDisplay(payload, packageRefundItems, operator, now);
         lifecycleMapper.insertAftersaleApplication(
                 recordId,
                 row.orderNo(),
@@ -10294,6 +10295,63 @@ public class UnifiedOrderService {
             payload.put("refundItems", items);
             payload.put("requestedItems", items);
         }
+    }
+
+    private void appendPackageRefundDisplay(
+            Map<String, Object> payload,
+            Map<String, Integer> packageRefundItems,
+            String operator,
+            OffsetDateTime now
+    ) {
+        if (payload == null) {
+            return;
+        }
+        if (packageRefundItems != null && !packageRefundItems.isEmpty()) {
+            payload.put("refundScope", "PARTIAL");
+            ensureRefundApplyProgress(payload, operator, now);
+            return;
+        }
+        String orderNo = firstNonBlank(stringValue(payload.get("orderNo")));
+        List<OrderLifecycleMapper.PackageFulfillmentRow> rows = StringUtils.hasText(orderNo)
+                ? lifecycleMapper.findPackageFulfillments(orderNo)
+                : List.of();
+        List<String> titles = new ArrayList<>();
+        int requestedQuantity = 0;
+        if (rows != null) {
+            for (OrderLifecycleMapper.PackageFulfillmentRow row : rows) {
+                if (row == null || !StringUtils.hasText(row.itemNo())) {
+                    continue;
+                }
+                int quantity = Math.max(row.quantity(), 1);
+                titles.add(firstNonBlank(row.itemName(), row.itemNo()) + " x" + quantity);
+                requestedQuantity += quantity;
+            }
+        }
+        if (!titles.isEmpty()) {
+            payload.put("refundScope", "WHOLE");
+            if (!StringUtils.hasText(stringValue(payload.get("itemTitle")))) {
+                payload.put("itemTitle", "整单退：" + String.join(" / ", titles));
+            }
+            Object existingQuantity = payload.get("requestedQuantity");
+            if (!(existingQuantity instanceof Number number) || number.intValue() <= 0) {
+                payload.put("requestedQuantity", requestedQuantity);
+            }
+        }
+        ensureRefundApplyProgress(payload, operator, now);
+    }
+
+    private void ensureRefundApplyProgress(Map<String, Object> payload, String operator, OffsetDateTime now) {
+        Object existing = payload.get("progress");
+        if (existing instanceof List<?> list && !list.isEmpty()) {
+            return;
+        }
+        payload.put("progress", List.of(jsonPayload(
+                "id", "progress_apply",
+                "action", "提交退款申请",
+                "operator", firstNonBlank(operator, "mini-program"),
+                "operatedAt", now == null ? "" : now.toString(),
+                "remark", firstNonBlank(stringValue(payload.get("reason")), "用户提交退款申请")
+        )));
     }
 
     private void applyPackageItemRefundApplication(

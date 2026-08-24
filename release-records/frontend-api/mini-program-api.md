@@ -525,7 +525,7 @@ X-Body-Sha256
 - 票务退款先向智游宝退票，再走支付退款和本地库存/履约/订单状态更新；票务退款 payload 不包含 `shenda`，不调用深大退款。非票务退款继续保留现有深大退款上报/补偿逻辑。
 - 商米 APK 核销小程序 CRM 券不调用智游宝，核销成功时后端按实际抵扣金额上报深大券订单。
 - 支付成功后由 pay-service MQ 推动订单服务确认优惠券、确认库存锁并履约；前端不调用优惠核销接口。
-- `OrderRefundRequest` 可传 `refundAmountCent`、`lineNos`、`reason`；不传金额或传 `0` 表示整单退款。
+- `OrderRefundRequest` 可传 `refundAmountCent`、`lineNos`、`reason`；不传金额或传 `0` 表示整单退款。套餐单不传 `refundItems`/`lineNos` 仍是整单退，售后不落 `packageRefundItems`；管理端详情会按套餐子项回填 `itemTitle`。只退部分子项时才传 `refundItems`/`packageRefundItems`。
 
 ### `OrderSubmitRequest`
 

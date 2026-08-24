@@ -912,13 +912,60 @@ class OrderAdminRepositoryTest {
 
         assertThat(aftersale)
                 .containsEntry("itemTitle", "指定日二日门票（2大1小） x1")
-                .containsEntry("requestedQuantity", 1);
+                .containsEntry("requestedQuantity", 1)
+                .containsEntry("refundScope", "PARTIAL");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> packageRefundItems = (List<Map<String, Object>>) aftersale.get("packageRefundItems");
         assertThat(packageRefundItems).singleElement().satisfies(item -> assertThat(item)
                 .containsEntry("itemNo", "PKG_ITEM_TICKET_2")
                 .containsEntry("itemName", "指定日二日门票（2大1小）")
                 .containsEntry("itemTypeText", "门票"));
+    }
+
+    @Test
+    void aftersalesFillsWholePackageItemTitleWhenMiniProgramOmitsItems() {
+        OffsetDateTime updatedAt = OffsetDateTime.parse("2026-08-24T18:25:20+08:00");
+        when(mapper.countAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(1L);
+        when(mapper.findAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(20), eq(0)))
+                .thenReturn(List.of(new AftersaleRow(
+                        "RF20260824182520220S7222J",
+                        "TKT20260824182502653S7222Z",
+                        "ticket",
+                        "refund",
+                        "pendingReview",
+                        "{\"requestedAmount\":1,\"approvedAmount\":0,\"reason\":\"用户小程序申请退款\",\"refundMethod\":\"mini-program\",\"operator\":\"mini-program\"}",
+                        "mini-program",
+                        updatedAt,
+                        updatedAt,
+                        updatedAt.minusSeconds(18),
+                        "张信云",
+                        "15366055126",
+                        "RF20260824182520220S7222J"
+                )));
+        when(mapper.findPackageFulfillments("TKT20260824182502653S7222Z")).thenReturn(List.of(
+                packageFulfillmentRow("TKT20260824182502653S7222Z", "PKG_ITEM_DINING_1", "DINING", "餐饮家庭套餐（城堡餐厅）", updatedAt),
+                packageFulfillmentRow("TKT20260824182502653S7222Z", "PKG_ITEM_TICKET_2", "TICKET", "指定日二日门票（2大1小）", updatedAt)
+        ));
+
+        Map<String, Object> aftersale = repository
+                .aftersales(null, null, null, null, null, null, 1, 20)
+                .list()
+                .get(0);
+
+        assertThat(aftersale)
+                .containsEntry("itemTitle", "整单退：餐饮家庭套餐（城堡餐厅） x1 / 指定日二日门票（2大1小） x1")
+                .containsEntry("requestedQuantity", 2)
+                .containsEntry("refundScope", "WHOLE");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> progress = (List<Map<String, Object>>) aftersale.get("progress");
+        assertThat(progress).singleElement().satisfies(item -> assertThat(item)
+                .containsEntry("action", "提交退款申请")
+                .containsEntry("operator", "小程序"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> packageRefundItems = (List<Map<String, Object>>) aftersale.get("packageRefundItems");
+        assertThat(packageRefundItems).hasSize(2);
+        assertThat(aftersale.get("refundItems")).isNull();
     }
 
     @Test
@@ -2015,6 +2062,30 @@ class OrderAdminRepositoryTest {
                 "resolved".equals(status) ? "已核实无风险" : "",
                 now.minusHours(1),
                 now
+        );
+    }
+
+    private PackageFulfillmentRow packageFulfillmentRow(
+            String orderNo,
+            String itemNo,
+            String itemType,
+            String itemName,
+            OffsetDateTime updatedAt
+    ) {
+        return new PackageFulfillmentRow(
+                orderNo + "#" + itemNo,
+                itemNo,
+                itemType,
+                itemName,
+                1,
+                0,
+                "LOCAL",
+                "LOCAL",
+                "WAIT_USE",
+                null,
+                "{}",
+                updatedAt,
+                updatedAt
         );
     }
 
