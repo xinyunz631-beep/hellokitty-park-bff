@@ -214,4 +214,10 @@ public interface PromotionDataRepository {
     default Map<String, Object> voidPackageGrantCoupons(String userId, String orderNo, List<String> couponNos) {
         return voidPackageGrantCoupons(userId, orderNo);
     }
+
+    Map<String, Object> restorePackageGrantCoupons(String userId, String orderNo);
+
+    default Map<String, Object> restorePackageGrantCoupons(String userId, String orderNo, List<String> couponNos) {
+        return restorePackageGrantCoupons(userId, orderNo);
+    }
 }

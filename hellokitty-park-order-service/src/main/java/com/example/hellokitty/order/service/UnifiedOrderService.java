@@ -1403,21 +1403,38 @@ public class UnifiedOrderService {
         }
         String refundNo = StringUtils.hasText(refundNoOverride) ? refundNoOverride : nextBusinessNo("RF");
         OrderRefundSource refundSource = OrderRefundSource.fromOperatorType(operatorType);
-        Map<String, Object> thirdpartyPayload = preprocessedThirdpartyPayload == null
-                ? refundZhiyoubaoIgnoringFailure(
-                        row,
-                        items,
-                        refundNo,
-                        refundSource,
-                        zhiyoubaoRefundQty(row.orderNo(), refundLineQty, pendingPackageRefundItems)
-                )
-                : new LinkedHashMap<>(preprocessedThirdpartyPayload);
+        Map<String, Integer> zhiyoubaoQty = zhiyoubaoRefundQty(row.orderNo(), refundLineQty, pendingPackageRefundItems);
+        boolean packageNeedsZhiyoubao = packageOrderFulfillmentService != null
+                && !pendingPackageRefundItems.isEmpty()
+                && packageOrderFulfillmentService.includesZhiyoubaoTicketItem(
+                        row.orderNo(), pendingPackageRefundItems.keySet());
+        Map<String, Object> thirdpartyPayload;
+        if (preprocessedThirdpartyPayload != null) {
+            thirdpartyPayload = new LinkedHashMap<>(preprocessedThirdpartyPayload);
+        } else if (packageNeedsZhiyoubao) {
+            // 套餐含智游宝门票：退票失败则整笔退款失败，避免只退钱不退票。
+            thirdpartyPayload = refundZhiyoubaoBeforePay(row, items, refundNo, zhiyoubaoQty);
+        } else {
+            thirdpartyPayload = refundZhiyoubaoIgnoringFailure(
+                    row,
+                    items,
+                    refundNo,
+                    refundSource,
+                    zhiyoubaoQty
+            );
+        }
         thirdpartyPayload.put("refundSource", refundSource.code());
         thirdpartyPayload.put("refundSourceDisplay", refundSource.displayName());
         if (!refundLineQty.isEmpty()) {
             thirdpartyPayload.put("refundItems", refundLineQty.entrySet().stream()
                     .map(entry -> jsonPayload("lineNo", entry.getKey(), "quantity", entry.getValue()))
                     .toList());
+        }
+        if (!pendingPackageRefundItems.isEmpty()) {
+            thirdpartyPayload.put("packageRefundItems", pendingPackageRefundItems.entrySet().stream()
+                    .map(entry -> jsonPayload("itemNo", entry.getKey(), "lineNo", entry.getKey(), "quantity", entry.getValue()))
+                    .toList());
+            thirdpartyPayload.put("packageRefundItemNos", List.copyOf(pendingPackageRefundItems.keySet()));
         }
         if ("HOTEL".equals(row.sceneType()) && linkedTicketOrder != null) {
             Map<String, Object> childRefundPayload = refundHotelPackageChildOrder(linkedTicketOrder, reason(request.reason()));
@@ -1808,6 +1825,8 @@ public class UnifiedOrderService {
                 reason(refund.reason()),
                 "REFUNDED".equals(refundStatus)
         );
+        // 微信异步退款成功收口时，补齐套餐子项 REFUNDED + 作废券（含赠品）。
+        finalizePackageItemsAfterRefundSuccess(row, refund.refundNo(), payload, "REFUNDED".equals(refundStatus));
         lifecycleMapper.insertStatusEvent(
                 row.orderNo(),
                 "PAY_REFUND_STATUS_SYNCED",
@@ -1957,6 +1976,10 @@ public class UnifiedOrderService {
                     remainingByLine.put(lineNo, remaining - 1);
                 }
             } else if (!fullRefund && !remainingByLine.isEmpty()) {
+                continue;
+            }
+            // 智游宝退票被忽略/失败时，不能把本地履约标成 REFUNDED，否则会出现“已退款但闸机仍可验”。
+            if ("ZHIYOUBAO".equalsIgnoreCase(fulfillment.vendor()) && isZhiyoubaoRefundIgnoredOrFailed(thirdpartyPayload)) {
                 continue;
             }
             String fulfillmentStatus = "REFUNDED";
@@ -10433,8 +10456,13 @@ public class UnifiedOrderService {
         if (packageOrderFulfillmentService == null || packageRefundItems == null || packageRefundItems.isEmpty()) {
             return;
         }
-        packageOrderFulfillmentService.markItemsStatus(row.orderNo(), packageRefundItems.keySet(), "REFUNDING");
-        voidSelectedPackageCouponsQuietly(row.userId(), row.orderNo(), recordId, packageRefundItems.keySet());
+        Set<String> itemNos = new LinkedHashSet<>(packageRefundItems.keySet());
+        // 付费项申请退款且覆盖剩余全部付费子项时，同步冻结赠品并作废赠品券。
+        if (packageOrderFulfillmentService.coversRemainingPaidItems(row.orderNo(), itemNos)) {
+            itemNos.addAll(packageOrderFulfillmentService.giftItemNos(row.orderNo()));
+        }
+        packageOrderFulfillmentService.markItemsStatus(row.orderNo(), itemNos, "REFUNDING");
+        voidSelectedPackageCouponsQuietly(row.userId(), row.orderNo(), recordId, itemNos);
     }
 
     private void voidSelectedPackageCouponsQuietly(
@@ -10456,11 +10484,160 @@ public class UnifiedOrderService {
             request.put("orderNo", orderNo);
             request.put("couponNos", couponNos);
             request.put("reason", firstNonBlank(refundNo, "PACKAGE_ITEM_REFUND"));
-            promotionClient.voidPackageGrantCoupons(request);
+            ApiResponse<Map<String, Object>> response = promotionClient.voidPackageGrantCoupons(request);
+            log.info("order.promotion.package-item.voided orderNo={} refundNo={} couponNos={} response={}",
+                    orderNo, refundNo, couponNos, response == null ? null : response.data());
         } catch (RuntimeException exception) {
             log.error("order.promotion.package-item.void.failed orderNo={} refundNo={} error={}",
                     orderNo, refundNo, exception.getMessage(), exception);
         }
+    }
+
+    private void restoreSelectedPackageCouponsQuietly(
+            String userId,
+            String orderNo,
+            String refundNo,
+            Collection<String> itemNos
+    ) {
+        if (packageOrderFulfillmentService == null || itemNos == null || itemNos.isEmpty()) {
+            return;
+        }
+        List<String> couponNos = packageOrderFulfillmentService.selectedCouponNos(orderNo, itemNos);
+        if (couponNos.isEmpty()) {
+            return;
+        }
+        try {
+            Map<String, Object> request = new LinkedHashMap<>();
+            request.put("userId", userId);
+            request.put("orderNo", orderNo);
+            request.put("couponNos", couponNos);
+            request.put("reason", firstNonBlank(refundNo, "PACKAGE_ITEM_REFUND_REJECTED"));
+            ApiResponse<Map<String, Object>> response = promotionClient.restorePackageGrantCoupons(request);
+            log.info("order.promotion.package-item.restored orderNo={} refundNo={} couponNos={} response={}",
+                    orderNo, refundNo, couponNos, response == null ? null : response.data());
+        } catch (RuntimeException exception) {
+            log.error("order.promotion.package-item.restore.failed orderNo={} refundNo={} error={}",
+                    orderNo, refundNo, exception.getMessage(), exception);
+        }
+    }
+
+    /**
+     * 微信异步退款成功后：把申请中的套餐子项落到 REFUNDED，并确保券已作废（含赠品）。
+     */
+    private void finalizePackageItemsAfterRefundSuccess(
+            OrderLifecycleMapper.OrderRow row,
+            String refundNo,
+            Map<String, Object> payload,
+            boolean fullOrderRefunded
+    ) {
+        if (packageOrderFulfillmentService == null || row == null || !StringUtils.hasText(row.orderNo())) {
+            return;
+        }
+        Set<String> itemNos = packageRefundItemNosFromPayload(payload);
+        if (itemNos.isEmpty()) {
+            itemNos = packageOrderFulfillmentService.refundingItemNos(row.orderNo());
+        }
+        if (fullOrderRefunded || packageOrderFulfillmentService.coversRemainingPaidItems(row.orderNo(), itemNos)) {
+            itemNos = new LinkedHashSet<>(itemNos);
+            itemNos.addAll(packageOrderFulfillmentService.giftItemNos(row.orderNo()));
+        }
+        if (itemNos.isEmpty()) {
+            if (fullOrderRefunded) {
+                voidPackageGrantCouponsQuietly(row.userId(), row.orderNo(), refundNo, "PACKAGE_FULL_REFUND");
+            }
+            return;
+        }
+        packageOrderFulfillmentService.markItemsStatus(row.orderNo(), itemNos, "REFUNDED");
+        voidSelectedPackageCouponsQuietly(row.userId(), row.orderNo(), refundNo, itemNos);
+    }
+
+    private Set<String> packageRefundItemNosFromPayload(Map<String, Object> payload) {
+        Set<String> itemNos = new LinkedHashSet<>();
+        if (payload == null || payload.isEmpty()) {
+            return itemNos;
+        }
+        Object rawNos = payload.get("packageRefundItemNos");
+        if (rawNos instanceof Collection<?> collection) {
+            for (Object item : collection) {
+                String itemNo = firstNonBlank(stringValue(item));
+                if (StringUtils.hasText(itemNo)) {
+                    itemNos.add(itemNo);
+                }
+            }
+        }
+        Object rawItems = payload.get("packageRefundItems");
+        if (rawItems instanceof Collection<?> collection) {
+            for (Object entry : collection) {
+                if (!(entry instanceof Map<?, ?> map)) {
+                    continue;
+                }
+                String itemNo = firstNonBlank(stringValue(map.get("itemNo")), stringValue(map.get("lineNo")));
+                if (StringUtils.hasText(itemNo)) {
+                    itemNos.add(itemNo);
+                }
+            }
+        }
+        return itemNos;
+    }
+
+    private boolean isZhiyoubaoRefundIgnoredOrFailed(Map<String, Object> thirdpartyPayload) {
+        if (thirdpartyPayload == null || thirdpartyPayload.isEmpty()) {
+            return false;
+        }
+        if (Boolean.TRUE.equals(thirdpartyPayload.get("ignored"))) {
+            return true;
+        }
+        String status = firstNonBlank(stringValue(thirdpartyPayload.get("status"))).toUpperCase(Locale.ROOT);
+        if (List.of("IGNORED", "FAILED", "ERROR").contains(status)) {
+            return true;
+        }
+        return Boolean.FALSE.equals(thirdpartyPayload.get("success"))
+                && !"SKIPPED".equalsIgnoreCase(status);
+    }
+
+    /**
+     * 驳回套餐退款申请：子项从 REFUNDING 回到 UNUSED，并恢复申请时作废的券。
+     */
+    public OrderOperationResponse rejectRefundApplication(
+            String userId,
+            String orderNo,
+            String recordId,
+            String remark
+    ) {
+        OrderLifecycleMapper.OrderRow row = requireOrder(userId, orderNo);
+        OrderLifecycleMapper.AftersaleApplicationRow application = lifecycleMapper.findAftersaleApplication(recordId);
+        if (application == null || !orderNo.equals(application.orderNo())) {
+            throw new BizException("ORDER_AFTERSALE_NOT_FOUND", "退款申请不存在");
+        }
+        String status = firstNonBlank(application.aftersaleStatus()).toLowerCase(Locale.ROOT);
+        if (!List.of("pendingreview", "pending_review", "processing").contains(status.replace("-", ""))) {
+            // 兼容 pendingReview / pending_review
+            if (!"pendingreview".equals(status.replace("_", "").replace("-", ""))) {
+                throw new BizException("ORDER_AFTERSALE_STATUS_INVALID", "当前退款申请不可驳回");
+            }
+        }
+        Map<String, Object> payload = payloadMapOf(application.payload());
+        Set<String> itemNos = packageRefundItemNosFromPayload(payload);
+        if (itemNos.isEmpty() && packageOrderFulfillmentService != null) {
+            itemNos = packageOrderFulfillmentService.refundingItemNos(orderNo);
+        }
+        if (packageOrderFulfillmentService != null && !itemNos.isEmpty()) {
+            packageOrderFulfillmentService.markItemsStatus(orderNo, itemNos, "UNUSED");
+            restoreSelectedPackageCouponsQuietly(row.userId(), orderNo, recordId, itemNos);
+        }
+        payload.put("aftersaleStatus", "rejected");
+        payload.put("rejectRemark", firstNonBlank(remark, "驳回退款申请"));
+        payload.put("updatedAt", OffsetDateTime.now().toString());
+        OffsetDateTime now = OffsetDateTime.now();
+        lifecycleMapper.updateAftersaleApplication(recordId, "rejected", toJson(payload), "admin-reject", now);
+        return new OrderOperationResponse(
+                orderNo,
+                "REFUND_REJECT",
+                "REJECTED",
+                "退款申请已驳回，券已恢复",
+                jsonPayload("recordId", recordId, "itemNos", List.copyOf(itemNos)),
+                now
+        );
     }
 
     private Map<String, Integer> validateAndNormalizeRefundItems(

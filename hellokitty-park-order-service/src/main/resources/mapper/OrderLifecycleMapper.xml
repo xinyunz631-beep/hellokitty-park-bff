@@ -651,6 +651,18 @@
          LIMIT 1
     </select>
 
+    <select id="findAftersaleApplication" resultMap="AftersaleApplicationRowMap">
+        SELECT record_id,
+               aftersale_status,
+               payload::text AS payload,
+               created_at,
+               updated_at
+          FROM admin_order_aftersale
+         WHERE record_id = #{recordId}
+           AND deleted = FALSE
+         LIMIT 1
+    </select>
+
     <select id="findLatestLogisticsStatus" resultMap="AuxiliaryStatusRowMap">
         SELECT logistics_status AS status,
                updated_at

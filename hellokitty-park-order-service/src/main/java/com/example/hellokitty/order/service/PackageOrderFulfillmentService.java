@@ -321,6 +321,74 @@ public class PackageOrderFulfillmentService {
                         && usesParentTicket(row.fulfillmentType(), row.itemType()));
     }
 
+    public Set<String> giftItemNos(String orderNo) {
+        List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (rows == null || rows.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> giftNos = new LinkedHashSet<>();
+        for (PackageFulfillmentRow row : rows) {
+            if (row == null || !StringUtils.hasText(row.itemNo())) {
+                continue;
+            }
+            Map<String, Object> stored = readObjectMap(row.payload());
+            if (isGiftPackageItem(null, stored) || Boolean.TRUE.equals(stored.get("gift"))) {
+                giftNos.add(row.itemNo());
+            }
+        }
+        return giftNos;
+    }
+
+    public Set<String> refundingItemNos(String orderNo) {
+        List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (rows == null || rows.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> itemNos = new LinkedHashSet<>();
+        for (PackageFulfillmentRow row : rows) {
+            if (row != null
+                    && StringUtils.hasText(row.itemNo())
+                    && "REFUNDING".equalsIgnoreCase(firstText(row.status()))) {
+                itemNos.add(row.itemNo());
+            }
+        }
+        return itemNos;
+    }
+
+    /**
+     * 所选子项是否已覆盖订单中全部仍可退的付费项（USED/已退除外）。
+     * 用于决定是否同步冻结/作废赠品。
+     */
+    public boolean coversRemainingPaidItems(String orderNo, Collection<String> selectedItemNos) {
+        if (selectedItemNos == null || selectedItemNos.isEmpty()) {
+            return false;
+        }
+        List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        Set<String> selected = selectedItemNos.stream().filter(StringUtils::hasText).collect(java.util.stream.Collectors.toSet());
+        boolean hasRemainingPaid = false;
+        for (PackageFulfillmentRow row : rows) {
+            if (row == null || !StringUtils.hasText(row.itemNo())) {
+                continue;
+            }
+            Map<String, Object> stored = readObjectMap(row.payload());
+            if (isGiftPackageItem(null, stored) || Boolean.TRUE.equals(stored.get("gift"))) {
+                continue;
+            }
+            String status = firstText(row.status(), "UNUSED");
+            if (List.of("USED", "REFUNDED", "FAILED").contains(status.toUpperCase(Locale.ROOT))) {
+                continue;
+            }
+            hasRemainingPaid = true;
+            if (!selected.contains(row.itemNo())) {
+                return false;
+            }
+        }
+        return hasRemainingPaid;
+    }
+
     public List<String> selectedCouponNos(String orderNo, Collection<String> itemNos) {
         if (itemNos == null || itemNos.isEmpty()) {
             return List.of();

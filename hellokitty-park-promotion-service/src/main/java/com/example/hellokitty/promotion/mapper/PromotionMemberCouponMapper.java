@@ -315,6 +315,24 @@ public interface PromotionMemberCouponMapper {
     );
 
     /**
+     * 恢复驳回退款时被作废的套餐发放券（promotion 侧）。
+     */
+    int restorePackageGrantCoupons(
+            @Param("orderNo") String orderNo,
+            @Param("userId") String userId,
+            @Param("couponNos") List<String> couponNos
+    );
+
+    /**
+     * 恢复驳回退款时被作废的套餐发放券（CRM 侧）。
+     */
+    int restorePackageGrantCrmCoupons(
+            @Param("orderNo") String orderNo,
+            @Param("userId") String userId,
+            @Param("couponNos") List<String> couponNos
+    );
+
+    /**
      * 查询订单关联的套餐发放券号，便于日志与回写。
      */
     List<String> selectPackageGrantCouponNos(

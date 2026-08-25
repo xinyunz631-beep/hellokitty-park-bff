@@ -181,6 +181,8 @@ public interface OrderLifecycleMapper {
 
     AftersaleApplicationRow findLatestRefundApplication(@Param("orderNo") String orderNo);
 
+    AftersaleApplicationRow findAftersaleApplication(@Param("recordId") String recordId);
+
     AuxiliaryStatusRow findLatestLogisticsStatus(@Param("orderNo") String orderNo);
 
     LogisticsDetailRow findLatestLogisticsDetail(@Param("orderNo") String orderNo);

@@ -823,6 +823,31 @@ public class PromotionService {
         return result;
     }
 
+    /**
+     * 驳回套餐退款申请后，恢复此前作废的 PACKAGE_GRANT 券。
+     */
+    @Transactional
+    public Map<String, Object> restorePackageGrantCoupons(Map<String, Object> request) {
+        String userId = textValue(request == null ? null : request.get("userId"));
+        String orderNo = textValue(request == null ? null : request.get("orderNo"));
+        if (!StringUtils.hasText(orderNo)) {
+            throw new BizException("PROMOTION_PACKAGE_RESTORE_ORDER_REQUIRED", "恢复套餐券缺少订单号");
+        }
+        List<String> couponNos = new ArrayList<>();
+        Object rawCouponNos = request == null ? null : request.get("couponNos");
+        if (rawCouponNos instanceof List<?> list) {
+            for (Object item : list) {
+                String couponNo = textValue(item);
+                if (StringUtils.hasText(couponNo)) {
+                    couponNos.add(couponNo);
+                }
+            }
+        }
+        Map<String, Object> result = dataRepository.restorePackageGrantCoupons(userId, orderNo, couponNos);
+        log.info("promotion.package-grant.restored userId={} orderNo={} result={}", userId, orderNo, result);
+        return result;
+    }
+
     public PromotionOrderCouponFactsView orderCouponFacts(String userId, String orderNo, String promotionSnapshotNo) {
         if (!StringUtils.hasText(userId) || !StringUtils.hasText(orderNo)) {
             return emptyOrderCouponFacts();

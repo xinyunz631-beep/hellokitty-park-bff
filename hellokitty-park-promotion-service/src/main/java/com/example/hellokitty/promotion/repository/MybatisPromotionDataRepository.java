@@ -394,6 +394,24 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
         return result;
     }
 
+    @Override
+    public Map<String, Object> restorePackageGrantCoupons(String userId, String orderNo) {
+        return restorePackageGrantCoupons(userId, orderNo, List.of());
+    }
+
+    @Override
+    public Map<String, Object> restorePackageGrantCoupons(String userId, String orderNo, List<String> couponNos) {
+        List<String> selected = couponNos == null ? List.of() : couponNos.stream().filter(org.springframework.util.StringUtils::hasText).toList();
+        int crmAffected = memberCouponMapper.restorePackageGrantCrmCoupons(orderNo, userId, selected.isEmpty() ? null : selected);
+        int promotionAffected = memberCouponMapper.restorePackageGrantCoupons(orderNo, userId, selected.isEmpty() ? null : selected);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("orderNo", orderNo);
+        result.put("couponNos", selected);
+        result.put("crmRestoredCount", crmAffected);
+        result.put("promotionRestoredCount", promotionAffected);
+        return result;
+    }
+
     private PromotionActivity toActivity(PromotionActivityRecord record) {
         return new PromotionActivity(
                 record.getActivityNo(),
