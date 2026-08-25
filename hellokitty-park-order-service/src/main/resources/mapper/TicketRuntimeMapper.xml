@@ -1204,4 +1204,15 @@
            AND deleted = FALSE
            AND order_status IN ('WAIT_USE', 'PART_USED', 'USED')
     </update>
+
+    <!-- 商米核销本地快速通后，同步套餐明细 used_quantity/status，避免详情仍显示待使用。 -->
+    <update id="updatePackageFulfillmentAfterLocalVerify">
+        UPDATE park_package_fulfillment
+           SET used_quantity = #{usedQuantity},
+               status = #{status},
+               updated_at = CURRENT_TIMESTAMP
+         WHERE parent_order_no = #{parentOrderNo}
+           AND item_no = #{itemNo}
+           AND fulfillment_type = 'LOCAL_FAST_PASS'
+    </update>
 </mapper>

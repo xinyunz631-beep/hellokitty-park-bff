@@ -992,6 +992,52 @@ public class TicketRuntimeRepository {
                 orderTransition.fulfillmentStatus(),
                 now
         );
+        syncPackageFulfillmentAfterLocalVerify(row.orderNo(), row.orderItemId(), orderRows);
+    }
+
+    /**
+     * 本地快速通票码核销后，按 PKG-{itemNo}-{seq} 回写套餐明细已用数量与状态。
+     * 小程序套餐明细读 park_package_fulfillment，不回写会一直显示待使用。
+     */
+    private void syncPackageFulfillmentAfterLocalVerify(
+            String orderNo,
+            String orderItemId,
+            List<TicketInstanceRow> orderRows
+    ) {
+        String packageItemNo = packageItemNoFromOrderItemId(orderItemId);
+        if (!StringUtils.hasText(packageItemNo) || orderRows == null || orderRows.isEmpty()) {
+            return;
+        }
+        String prefix = "PKG-" + packageItemNo + "-";
+        int quantity = 0;
+        int usedQuantity = 0;
+        for (TicketInstanceRow ticket : orderRows) {
+            String itemId = ticket == null ? null : ticket.orderItemId();
+            if (!StringUtils.hasText(itemId) || !itemId.startsWith(prefix)) {
+                continue;
+            }
+            quantity++;
+            if (ticket.remainingUseTimes() <= 0 || "used".equalsIgnoreCase(ticket.status())) {
+                usedQuantity++;
+            }
+        }
+        if (quantity <= 0) {
+            return;
+        }
+        String status = usedQuantity >= quantity ? "USED" : (usedQuantity > 0 ? "PARTIAL" : "UNUSED");
+        ticketAdminMapper.updatePackageFulfillmentAfterLocalVerify(orderNo, packageItemNo, usedQuantity, status);
+    }
+
+    private String packageItemNoFromOrderItemId(String orderItemId) {
+        if (!StringUtils.hasText(orderItemId) || !orderItemId.startsWith("PKG-")) {
+            return null;
+        }
+        int lastDash = orderItemId.lastIndexOf('-');
+        if (lastDash <= 4) {
+            return null;
+        }
+        String itemNo = orderItemId.substring(4, lastDash);
+        return StringUtils.hasText(itemNo) ? itemNo : null;
     }
 
     private boolean updateInventoryBatchItem(TicketInventoryBatchUpdateRequest.Item item, String defaultOperator) {

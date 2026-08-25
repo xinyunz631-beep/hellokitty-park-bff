@@ -302,6 +302,13 @@ public interface TicketRuntimeMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updatePackageFulfillmentAfterLocalVerify(
+            @Param("parentOrderNo") String parentOrderNo,
+            @Param("itemNo") String itemNo,
+            @Param("usedQuantity") int usedQuantity,
+            @Param("status") String status
+    );
+
     record TicketProductRow(
             String id,
             String productCode,

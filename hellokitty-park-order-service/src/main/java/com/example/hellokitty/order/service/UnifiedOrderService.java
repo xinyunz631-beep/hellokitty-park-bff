@@ -3167,16 +3167,57 @@ public class UnifiedOrderService {
                 partlyUsed = true;
             }
         }
-        if (activeCount == 0) {
+        LocalTicketUsage localUsage = summarizeLocalTicketUsage(orderNo);
+        int totalActive = activeCount + localUsage.activeCount();
+        int totalUsed = usedCount + localUsage.usedCount();
+        boolean anyPartial = partlyUsed || localUsage.partlyUsed();
+        if (totalActive == 0) {
             return incoming;
         }
-        if (usedCount == activeCount) {
+        if (totalUsed == totalActive) {
             return new StatusTransition("USED", "FULFILLED", "FULFILLED", null, null);
         }
-        if (usedCount > 0 || partlyUsed) {
+        if (totalUsed > 0 || anyPartial) {
             return new StatusTransition("PART_USED", "PART_USED", "PART_USED", null, null);
         }
         return new StatusTransition("WAIT_USE", "WAIT_USE", "WAIT_USE", null, null);
+    }
+
+    /**
+     * 套餐单含 LOCAL 快速通时，智游宝主动查询必须合并本地履约，否则会把已核销快速通订单打回 WAIT_USE。
+     */
+    private LocalTicketUsage summarizeLocalTicketUsage(String orderNo) {
+        List<OrderLifecycleMapper.FulfillmentRow> localFulfillments = lifecycleMapper.findFulfillments(
+                orderNo,
+                "TICKET",
+                "LOCAL"
+        );
+        if (localFulfillments == null || localFulfillments.isEmpty()) {
+            return LocalTicketUsage.EMPTY;
+        }
+        int activeCount = 0;
+        int usedCount = 0;
+        boolean partlyUsed = false;
+        for (OrderLifecycleMapper.FulfillmentRow fulfillment : localFulfillments) {
+            if (fulfillment == null) {
+                continue;
+            }
+            String status = fulfillment.fulfillmentStatus();
+            if (List.of("REFUNDED", "CANCELED").contains(status)) {
+                continue;
+            }
+            activeCount++;
+            if (List.of("FULFILLED", "USED").contains(status)) {
+                usedCount++;
+            } else if ("PART_USED".equals(status)) {
+                partlyUsed = true;
+            }
+        }
+        return new LocalTicketUsage(activeCount, usedCount, partlyUsed);
+    }
+
+    private record LocalTicketUsage(int activeCount, int usedCount, boolean partlyUsed) {
+        private static final LocalTicketUsage EMPTY = new LocalTicketUsage(0, 0, false);
     }
 
     private String zhiyoubaoActiveQueryStatus(
@@ -3330,8 +3371,8 @@ public class UnifiedOrderService {
                 "TICKET",
                 "ZHIYOUBAO"
         );
-        if (fulfillments == null || fulfillments.isEmpty()) {
-            return incoming;
+        if (fulfillments == null) {
+            fulfillments = List.of();
         }
         int activeCount = 0;
         int usedCount = 0;
@@ -3350,13 +3391,17 @@ public class UnifiedOrderService {
                 partlyUsed = true;
             }
         }
-        if (activeCount == 0) {
+        LocalTicketUsage localUsage = summarizeLocalTicketUsage(orderNo);
+        int totalActive = activeCount + localUsage.activeCount();
+        int totalUsed = usedCount + localUsage.usedCount();
+        boolean anyPartial = partlyUsed || localUsage.partlyUsed();
+        if (totalActive == 0) {
             return incoming;
         }
-        if (usedCount == activeCount) {
+        if (totalUsed == totalActive) {
             return new StatusTransition("USED", incoming.fulfillmentStatus(), "FULFILLED", null, null);
         }
-        if (usedCount > 0 || partlyUsed) {
+        if (totalUsed > 0 || anyPartial) {
             return new StatusTransition("PART_USED", incoming.fulfillmentStatus(), "PART_USED", null, null);
         }
         return new StatusTransition("WAIT_USE", incoming.fulfillmentStatus(), "WAIT_USE", null, null);
