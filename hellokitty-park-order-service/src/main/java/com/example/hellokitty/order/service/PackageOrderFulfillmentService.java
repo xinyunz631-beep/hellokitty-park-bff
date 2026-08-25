@@ -866,6 +866,9 @@ public class PackageOrderFulfillmentService {
             if (!StringUtils.hasText(stringValue(qr.get("qrCodePayload")))) {
                 qr.put("qrCodePayload", primary.get("qrCodePayload"));
             }
+            if (primary.get("ticketStatus") != null) {
+                qr.put("ticketStatus", primary.get("ticketStatus"));
+            }
             if (!StringUtils.hasText(stringValue(item.get("ticketNo")))) {
                 item.put("ticketNo", primary.get("ticketCode"));
             }
@@ -967,6 +970,11 @@ public class PackageOrderFulfillmentService {
             }
             if (StringUtils.hasText(stringValue(qr.get("codeImage")))
                     || StringUtils.hasText(stringValue(qr.get("qrCodePayload")))) {
+                String fallbackStatus = normalizeLocalTicketStatus(firstText(
+                        stringValue(stored.get("ticketStatus")),
+                        stringValue(qr.get("ticketStatus")),
+                        "WAIT_USE"
+                ));
                 Map<String, Object> single = new LinkedHashMap<>();
                 single.put("source", "LOCAL");
                 single.put("ticketCode", firstText(stringValue(stored.get("ticketNo")), stringValue(qr.get("qrCodePayload"))));
@@ -974,8 +982,8 @@ public class PackageOrderFulfillmentService {
                 single.put("qrCodePayload", qr.get("qrCodePayload"));
                 single.put("codeImage", normalizeCodeImage(stringValue(qr.get("codeImage"))));
                 single.put("qrImage", normalizeCodeImage(firstText(stringValue(qr.get("qrImage")), stringValue(qr.get("codeImage")))));
-                single.put("ticketStatus", "WAIT_USE");
-                single.put("usedNum", 0);
+                single.put("ticketStatus", fallbackStatus);
+                single.put("usedNum", "USED".equals(fallbackStatus) || "PART_USED".equals(fallbackStatus) ? 1 : 0);
                 single.put("totalNum", 1);
                 single.put("productName", stringValue(stored.get("itemName")));
                 return List.of(single);
@@ -1109,6 +1117,19 @@ public class PackageOrderFulfillmentService {
                     stringValue(payload.get("codeImage")),
                     stringValue(fields.get("qrImage"))
             ));
+            String ticketStatus = normalizeLocalTicketStatus(
+                    firstText(
+                            stringValue(fields.get("ticketStatus")),
+                            stringValue(payload.get("ticketStatus")),
+                            row.fulfillmentStatus(),
+                            "WAIT_USE"
+                    )
+            );
+            int totalNum = parseNonNegativeInt(stringValue(fields.get("totalNum")), 1);
+            int usedNum = parseNonNegativeInt(
+                    stringValue(fields.get("usedNum")),
+                    "USED".equals(ticketStatus) || "PART_USED".equals(ticketStatus) ? Math.max(totalNum, 1) : 0
+            );
             Map<String, Object> ticket = new LinkedHashMap<>();
             ticket.put("source", "LOCAL");
             ticket.put("ticketCode", ticketCode);
@@ -1117,9 +1138,9 @@ public class PackageOrderFulfillmentService {
             ticket.put("subOrderCode", row.lineNo());
             ticket.put("codeImage", codeImage);
             ticket.put("qrImage", codeImage);
-            ticket.put("ticketStatus", "WAIT_USE");
-            ticket.put("usedNum", parseNonNegativeInt(stringValue(fields.get("usedNum")), 0));
-            ticket.put("totalNum", parseNonNegativeInt(stringValue(fields.get("totalNum")), 1));
+            ticket.put("ticketStatus", ticketStatus);
+            ticket.put("usedNum", usedNum);
+            ticket.put("totalNum", Math.max(totalNum, 1));
             ticket.put("productName", firstText(stringValue(stored.get("itemName")), "快速通"));
             ticket.put("itemName", ticket.get("productName"));
             tickets.add(ticket);
@@ -1201,6 +1222,21 @@ public class PackageOrderFulfillmentService {
         } catch (NumberFormatException exception) {
             return defaultValue;
         }
+    }
+
+    /**
+     * 本地快速通核销后履约状态多为 FULFILLED，小程序按 USED/FULFILLED 展示“已核销”。
+     */
+    private String normalizeLocalTicketStatus(String rawStatus) {
+        String status = defaultText(rawStatus, "WAIT_USE").trim().toUpperCase(Locale.ROOT);
+        return switch (status) {
+            case "FULFILLED", "USED", "SUCCESS", "COMPLETED" -> "USED";
+            case "PART_USED", "PARTIALLY_USED", "PARTIALLYUSED" -> "PART_USED";
+            case "REFUNDED", "CANCELED", "CANCELLED", "VOIDED", "EXPIRED" -> status;
+            default -> "WAIT_USE".equals(status) || "UNUSED".equals(status) || "WAITUSE".equals(status)
+                    ? "WAIT_USE"
+                    : status;
+        };
     }
 
     private Map<String, Object> qrView(Map<String, Object> stored, String couponNo, boolean listView) {
