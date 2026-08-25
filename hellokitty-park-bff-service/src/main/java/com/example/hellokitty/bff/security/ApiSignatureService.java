@@ -83,7 +83,10 @@ public class ApiSignatureService {
         String signature = requireHeader(request, HEADER_SIGNATURE);
 
         assertTimestamp(timestamp);
-        String actualBodySha256 = sha256Hex(request.cachedBody());
+        // 部分微信运行时在 DELETE + Content-Type: application/json 且无业务体时会实际发送 "{}"，
+        // 而小程序端按空串计算 X-Body-Sha256，导致 AUTH_BODY_DIGEST_INVALID。
+        byte[] signedBody = normalizeSignedBody(request.getMethod(), request.cachedBody());
+        String actualBodySha256 = sha256Hex(signedBody);
         if (!constantTimeEquals(actualBodySha256, bodySha256.toLowerCase(Locale.ROOT))) {
             throw new BizException("AUTH_BODY_DIGEST_INVALID", "请求体摘要不正确");
         }
@@ -131,6 +134,23 @@ public class ApiSignatureService {
             throw new BizException("AUTH_SIGNATURE_HEADER_MISSING", "缺少请求签名头: " + name);
         }
         return value.trim();
+    }
+
+    /**
+     * 规范化用于签名校验的请求体。
+     * DELETE 无业务体时，部分客户端会发出 "{}"，与空串摘要对齐。
+     */
+    private byte[] normalizeSignedBody(String method, byte[] body) {
+        if (body == null || body.length == 0) {
+            return new byte[0];
+        }
+        if ("DELETE".equalsIgnoreCase(method)
+                && body.length == 2
+                && body[0] == '{'
+                && body[1] == '}') {
+            return new byte[0];
+        }
+        return body;
     }
 
     private String sha256Hex(byte[] bytes) {
