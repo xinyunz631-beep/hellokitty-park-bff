@@ -393,12 +393,46 @@ public class OrderAdminRepository {
         payload.put("reviewedBy", operator);
         payload.put("updatedAt", formatTime(now));
         appendLog(payload, "progress", statusAction(requestedStatus), operator, remark, now);
-        applyAftersaleRefund(row, payload, status, remark);
+        if ("rejected".equals(status)) {
+            applyAftersaleReject(row, payload, remark);
+        } else {
+            applyAftersaleRefund(row, payload, status, remark);
+        }
         int affected = orderAdminMapper.updateAftersale(row.recordId(), status, writeJson(payload), operator, now);
         if (affected <= 0) {
             throw new BizException("ADMIN_ORDER_AFTERSALE_NOT_FOUND", "售后记录不存在");
         }
         return toAftersale(resolveAftersale(row.recordId()));
+    }
+
+    private void applyAftersaleReject(
+            AftersaleRow row,
+            Map<String, Object> payload,
+            String remark
+    ) {
+        if (!"refund".equals(row.aftersaleType())) {
+            return;
+        }
+        OrderRow order = resolveOrder(row.orderNo());
+        ApiResponse<Map<String, Object>> response;
+        try {
+            response = orderClient.rejectRefundApplication(
+                    order.orderNo(),
+                    row.recordId(),
+                    order.userId(),
+                    firstText(remark, text(payload.get("remark")), "ADMIN_AFTERSALE_REJECTED")
+            );
+        } catch (FeignException exception) {
+            throw new BizException("ADMIN_ORDER_REFUND_REJECT_FAILED", orderRefundFailureMessage(exception));
+        } catch (NoFallbackAvailableException exception) {
+            throw new BizException(
+                    "ADMIN_ORDER_REFUND_REJECT_FAILED",
+                    orderRefundFailureMessage(unwrapFeign(exception))
+            );
+        }
+        requireOk(response, "ADMIN_ORDER_REFUND_REJECT_FAILED");
+        payload.put("orderRejectResult", response.data());
+        payload.put("packageRestoreApplied", true);
     }
 
     private void applyAftersaleRefund(

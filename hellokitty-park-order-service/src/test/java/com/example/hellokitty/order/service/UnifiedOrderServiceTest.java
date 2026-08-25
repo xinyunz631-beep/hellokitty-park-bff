@@ -5386,7 +5386,7 @@ class UnifiedOrderServiceTest {
                 eq("TKT20260824175222624S7222A"),
                 eq(List.of("WAIT_USE")),
                 eq("PART_REFUNDED"),
-                eq("REFUNDED"),
+                eq(null),
                 eq("PART_REFUNDED"),
                 eq(null)
         );
@@ -6030,14 +6030,13 @@ class UnifiedOrderServiceTest {
                 eq("REFUNDED"),
                 eq(null)
         );
-        verify(lifecycleMapper).updateFulfillmentFromCallback(
+        // 智游宝退票被忽略/失败时，不把履约行误标为 REFUNDED
+        verify(lifecycleMapper, never()).updateFulfillmentFromCallback(
                 eq("FF-HKP-NIGHT-001"),
                 eq("REFUNDED"),
                 any(String.class),
-                argThat(value -> value != null
-                        && value.contains("\"refundStatus\":\"SUCCESS\"")
-                        && value.contains("\"ticketStatus\":\"REFUNDED\"")),
-                eq(null)
+                any(),
+                any()
         );
         verify(lifecycleMapper, never()).updateTicketInstanceRefunded(any(String.class), any(String.class), any());
     }
@@ -7545,7 +7544,7 @@ class UnifiedOrderServiceTest {
                 eq("TKT202607301017408729J222Q"),
                 any(),
                 eq("PART_REFUNDED"),
-                eq("REFUNDED"),
+                eq(null),
                 eq("PART_REFUNDED"),
                 eq(null)
         );

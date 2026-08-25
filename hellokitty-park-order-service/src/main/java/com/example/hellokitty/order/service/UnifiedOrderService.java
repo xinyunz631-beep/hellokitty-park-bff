@@ -1549,7 +1549,7 @@ public class UnifiedOrderService {
                 row.orderNo(),
                 List.of(row.orderStatus()),
                 refundStatus,
-                "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
+                "TICKET".equals(row.sceneType()) && "REFUNDED".equals(refundStatus) ? "REFUNDED" : null,
                 refundStatus,
                 null
         );
@@ -1566,8 +1566,8 @@ public class UnifiedOrderService {
                 "REFUNDED".equals(refundStatus)
         );
         if (!pendingPackageRefundItems.isEmpty()) {
-            packageOrderFulfillmentService.markItemsStatus(row.orderNo(), pendingPackageRefundItems.keySet(), "REFUNDED");
-            voidSelectedPackageCouponsQuietly(row.userId(), row.orderNo(), refundNo, pendingPackageRefundItems.keySet());
+            // 与异步收口一致：仅标记本次退款项；覆盖剩余付费项时才同步赠品
+            finalizePackageItemsAfterRefundSuccess(row, refundNo, thirdpartyPayload, "REFUNDED".equals(refundStatus));
         }
         lifecycleMapper.insertStatusEvent(
                 row.orderNo(),
@@ -1799,7 +1799,7 @@ public class UnifiedOrderService {
                 row.orderNo(),
                 processingRefundCompletionFromStatuses(row.orderStatus()),
                 refundStatus,
-                "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
+                "TICKET".equals(row.sceneType()) && "REFUNDED".equals(refundStatus) ? "REFUNDED" : null,
                 refundStatus,
                 null
         );
@@ -1808,7 +1808,7 @@ public class UnifiedOrderService {
                     row.orderNo(),
                     List.of(),
                     refundStatus,
-                    "TICKET".equals(row.sceneType()) ? "REFUNDED" : null,
+                    "TICKET".equals(row.sceneType()) && "REFUNDED".equals(refundStatus) ? "REFUNDED" : null,
                     refundStatus,
                     null
             );
@@ -10625,6 +10625,14 @@ public class UnifiedOrderService {
         Set<String> itemNos = packageRefundItemNosFromPayload(payload);
         if (itemNos.isEmpty() && packageOrderFulfillmentService != null) {
             itemNos = packageOrderFulfillmentService.refundingItemNos(orderNo);
+        } else if (packageOrderFulfillmentService != null && !itemNos.isEmpty()) {
+            // 申请时若覆盖剩余付费项会一并冻结赠品，驳回时需同步恢复仍处于 REFUNDING 的赠品
+            Set<String> refunding = packageOrderFulfillmentService.refundingItemNos(orderNo);
+            for (String giftItemNo : packageOrderFulfillmentService.giftItemNos(orderNo)) {
+                if (refunding.contains(giftItemNo)) {
+                    itemNos.add(giftItemNo);
+                }
+            }
         }
         if (packageOrderFulfillmentService != null && !itemNos.isEmpty()) {
             packageOrderFulfillmentService.markItemsStatus(orderNo, itemNos, "UNUSED");
