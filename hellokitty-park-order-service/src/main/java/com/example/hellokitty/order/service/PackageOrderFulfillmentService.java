@@ -1639,8 +1639,9 @@ public class PackageOrderFulfillmentService {
             fields.put("orderCode", parent.orderNo());
             fields.put("subOrderCode", lineNo);
             fields.put("visitDate", visitDate.toString());
-            fields.put("productType", "fastPass");
-            fields.put("categorySection", "fastPass");
+            String localProductType = resolveLocalFastPassProductType(item.itemType());
+            fields.put("productType", localProductType);
+            fields.put("categorySection", localProductType);
             fields.put("packageItemNo", defaultText(item.itemNo(), ""));
             fields.put("packageItemType", defaultText(item.itemType(), ""));
             fields.put("packageTicketIndex", String.valueOf(index));
@@ -1914,6 +1915,14 @@ public class PackageOrderFulfillmentService {
 
     private String defaultText(String value, String fallback) {
         return StringUtils.hasText(value) ? value.trim() : fallback;
+    }
+
+    private String resolveLocalFastPassProductType(String itemType) {
+        return switch (defaultText(itemType, "").toUpperCase(Locale.ROOT)) {
+            case "MASCOT" -> "mascot";
+            case "THEATER" -> "theater";
+            default -> "fastPass";
+        };
     }
 
     private String trim(String value) {
