@@ -62,6 +62,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -87,6 +89,11 @@ public class BffOrderController {
     private static final DateTimeFormatter ORDER_LIST_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private static final List<String> ORDER_TAB_KEYS = List.of("all", "pendingPay", "pendingReceive", "pendingReview", "aftersale");
+
+    /** 智游宝状态同步最小间隔，避免详情/轮询每次都卡在外部网关。 */
+    private static final long ZHIYOUBAO_SYNC_MIN_INTERVAL_MS = 15_000L;
+
+    private final ConcurrentHashMap<String, Long> zhiyoubaoSyncAttemptAt = new ConcurrentHashMap<>();
 
     private static final Map<String, String> ORDER_TAB_TEXTS = Map.of(
             "all", "全部",
@@ -779,7 +786,9 @@ public class BffOrderController {
         )) {
             return response;
         }
-        return syncZhiyoubaoStatusAndReload(orderNo, response, reload);
+        // 详情首屏不阻塞智游宝：先返回库内数据，后台异步同步，由 status-snapshot 轮询带出最新态。
+        triggerZhiyoubaoStatusSyncAsync(orderNo);
+        return response;
     }
 
     private ApiResponse<OrderStatusSnapshotView> refreshZhiyoubaoTicketSnapshot(
@@ -798,11 +807,34 @@ public class BffOrderController {
         return syncZhiyoubaoStatusAndReload(orderNo, response, reload);
     }
 
+    private void triggerZhiyoubaoStatusSyncAsync(String orderNo) {
+        if (!acquireZhiyoubaoSyncSlot(orderNo)) {
+            return;
+        }
+        CompletableFuture.runAsync(() -> {
+            try {
+                ApiResponse<Map<String, Object>> syncResponse = orderClient.syncZhiyoubaoStatus(orderNo);
+                if (syncResponse == null || !syncResponse.success()) {
+                    log.warn("bff.order.zhiyoubao.status-sync.async-failed orderNo={} code={} message={}",
+                            orderNo,
+                            syncResponse == null ? null : syncResponse.code(),
+                            syncResponse == null ? null : syncResponse.message());
+                }
+            } catch (RuntimeException exception) {
+                log.warn("bff.order.zhiyoubao.status-sync.async-unavailable orderNo={} type={} message={}",
+                        orderNo, exception.getClass().getSimpleName(), exception.getMessage());
+            }
+        });
+    }
+
     private <T> ApiResponse<T> syncZhiyoubaoStatusAndReload(
             String orderNo,
             ApiResponse<T> original,
             Supplier<ApiResponse<T>> reload
     ) {
+        if (!acquireZhiyoubaoSyncSlot(orderNo)) {
+            return original;
+        }
         try {
             ApiResponse<Map<String, Object>> syncResponse = orderClient.syncZhiyoubaoStatus(orderNo);
             if (syncResponse == null || !syncResponse.success()) {
@@ -819,6 +851,15 @@ public class BffOrderController {
                     orderNo, exception.status());
             return original;
         }
+    }
+
+    private boolean acquireZhiyoubaoSyncSlot(String orderNo) {
+        if (!StringUtils.hasText(orderNo)) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        Long previous = zhiyoubaoSyncAttemptAt.put(orderNo, now);
+        return previous == null || now - previous >= ZHIYOUBAO_SYNC_MIN_INTERVAL_MS;
     }
 
     private boolean shouldSyncZhiyoubaoStatus(String sceneType, String orderStatus, String refundStatus) {
