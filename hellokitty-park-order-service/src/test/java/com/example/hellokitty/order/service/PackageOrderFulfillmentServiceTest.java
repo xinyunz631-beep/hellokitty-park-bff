@@ -244,6 +244,8 @@ class PackageOrderFulfillmentServiceTest {
         assertThat(service.hasRefundableUnusedItems(row.orderNo())).isTrue();
         assertThat(service.coversAllUnusedItems(row.orderNo(), List.of("DINING"))).isTrue();
         assertThat(service.suggestedRefundAmountCent(row.orderNo(), Map.of("FAST_PASS", 1), 108800L)).isZero();
+        assertThat(service.allRefundablePackageItems(row.orderNo(), false))
+                .containsOnlyKeys("DINING");
     }
 
     @Test

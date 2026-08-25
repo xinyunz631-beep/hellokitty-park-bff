@@ -266,9 +266,13 @@ public class PackageOrderFulfillmentService {
         if (rows == null || rows.isEmpty()) {
             return Map.of();
         }
+        TicketProductView product = loadPackageProduct(orderNo);
         Map<String, Integer> requested = new LinkedHashMap<>();
         for (PackageFulfillmentRow row : rows) {
             if (row == null || !StringUtils.hasText(row.itemNo())) {
+                continue;
+            }
+            if (isGiftPackageItem(catalogItem(product, row.itemNo()), readObjectMap(row.payload()))) {
                 continue;
             }
             String status = firstText(row.status(), "UNUSED");
