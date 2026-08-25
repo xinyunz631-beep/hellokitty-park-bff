@@ -1,7 +1,6 @@
 -- 家庭套餐餐饮明细按最终套餐结构落库，两个 POS 兑换券同步券明细。
 -- 产品套餐子项用 includes + itemDetails，小程序和管理端都能读到分类明细。
--- flyway:placeholderReplacement=false
--- JSON 美元引用后必须换行，避免 Flyway 把 ${ 当成占位符。
+-- 美元引用与 JSON 花括号分行，避免被当成占位符。
 
 UPDATE admin_ticket_product
 SET package_items = (
