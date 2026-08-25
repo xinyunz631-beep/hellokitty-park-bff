@@ -1026,6 +1026,15 @@ public class PackageOrderFulfillmentService {
                     if (unique.containsKey(key)) {
                         continue;
                     }
+                    String checkStatus = firstText(
+                            stringValue(shortLinkItem.get("checkStatus")),
+                            stringValue(shortLinkItem.get("status"))
+                    );
+                    String ticketStatus = normalizeZhiyoubaoShortLinkTicketStatus(
+                            checkStatus,
+                            row.fulfillmentStatus()
+                    );
+                    int usedNum = "USED".equals(ticketStatus) || "FULFILLED".equals(ticketStatus) ? 1 : 0;
                     Map<String, Object> ticket = new LinkedHashMap<>();
                     ticket.put("source", "ZHIYOUBAO");
                     ticket.put("ticketCode", "");
@@ -1034,8 +1043,8 @@ public class PackageOrderFulfillmentService {
                     ticket.put("subOrderCode", assistCheckNo);
                     ticket.put("codeImage", codeImage);
                     ticket.put("qrImage", codeImage);
-                    ticket.put("ticketStatus", "WAIT_USE");
-                    ticket.put("usedNum", 0);
+                    ticket.put("ticketStatus", ticketStatus);
+                    ticket.put("usedNum", usedNum);
                     ticket.put("totalNum", 1);
                     ticket.put("productName", firstText(
                             stringValue(shortLinkItem.get("title")),
@@ -1237,6 +1246,20 @@ public class PackageOrderFulfillmentService {
                     ? "WAIT_USE"
                     : status;
         };
+    }
+
+    /**
+     * 智游宝短链核销态：优先用 shortLinkCodes.items[].checkStatus，避免写死 WAIT_USE。
+     */
+    private String normalizeZhiyoubaoShortLinkTicketStatus(String checkStatus, String fulfillmentStatus) {
+        String normalized = defaultText(checkStatus, "").trim().toLowerCase(Locale.ROOT);
+        if ("checked".equals(normalized) || "check".equals(normalized) || "used".equals(normalized)) {
+            return "USED";
+        }
+        if ("un_check".equals(normalized) || "uncheck".equals(normalized) || "unchecked".equals(normalized)) {
+            return "WAIT_USE";
+        }
+        return normalizeLocalTicketStatus(fulfillmentStatus);
     }
 
     private Map<String, Object> qrView(Map<String, Object> stored, String couponNo, boolean listView) {
@@ -1486,7 +1509,9 @@ public class PackageOrderFulfillmentService {
     ) {
         return switch (defaultText(status, "UNUSED").toUpperCase(Locale.ROOT)) {
             case "USED" -> "TICKET".equalsIgnoreCase(itemType) ? "已入园" : "已使用";
-            case "PARTIAL" -> "已用 " + usedQuantity + "/" + quantity;
+            case "PARTIAL" -> "TICKET".equalsIgnoreCase(itemType)
+                    ? "部分入园"
+                    : "已用 " + usedQuantity + "/" + quantity;
             case "FAILED" -> firstText(
                     ticketFulfillment == null ? null : ticketFulfillment.errorMessage(),
                     "出票失败"
