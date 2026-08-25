@@ -10604,9 +10604,15 @@ public class UnifiedOrderService {
             String recordId,
             String remark
     ) {
-        OrderLifecycleMapper.OrderRow row = requireOrder(userId, orderNo);
+        OrderLifecycleMapper.OrderRow row = lifecycleMapper.findOrder(required(userId, "userId"), required(orderNo, "orderNo"));
+        ensureOwned(row, userId);
         OrderLifecycleMapper.AftersaleApplicationRow application = lifecycleMapper.findAftersaleApplication(recordId);
-        if (application == null || !orderNo.equals(application.orderNo())) {
+        if (application == null) {
+            throw new BizException("ORDER_AFTERSALE_NOT_FOUND", "退款申请不存在");
+        }
+        Map<String, Object> payload = payloadMapOf(application.payload());
+        String applicationOrderNo = firstNonBlank(stringValue(payload.get("orderNo")), stringValue(payload.get("orderId")));
+        if (StringUtils.hasText(applicationOrderNo) && !orderNo.equals(applicationOrderNo)) {
             throw new BizException("ORDER_AFTERSALE_NOT_FOUND", "退款申请不存在");
         }
         String status = firstNonBlank(application.aftersaleStatus()).toLowerCase(Locale.ROOT);
@@ -10616,7 +10622,6 @@ public class UnifiedOrderService {
                 throw new BizException("ORDER_AFTERSALE_STATUS_INVALID", "当前退款申请不可驳回");
             }
         }
-        Map<String, Object> payload = payloadMapOf(application.payload());
         Set<String> itemNos = packageRefundItemNosFromPayload(payload);
         if (itemNos.isEmpty() && packageOrderFulfillmentService != null) {
             itemNos = packageOrderFulfillmentService.refundingItemNos(orderNo);
