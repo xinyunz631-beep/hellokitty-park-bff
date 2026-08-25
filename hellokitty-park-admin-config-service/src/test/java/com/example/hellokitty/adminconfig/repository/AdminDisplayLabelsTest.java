@@ -51,6 +51,9 @@ class AdminDisplayLabelsTest {
                 .isEqualTo("智游宝回调");
         assertThat(AdminDisplayLabels.orderStatusEventName("fulfillment", "订单状态变更")).isEqualTo("票务出票");
         assertThat(AdminDisplayLabels.fulfillmentStatus("WAIT_USE")).isEqualTo("待履约");
+        assertThat(AdminDisplayLabels.packageItemStatus("REFUNDING")).isEqualTo("退款中");
+        assertThat(AdminDisplayLabels.packageItemStatus("REFUNDED")).isEqualTo("已退款");
+        assertThat(AdminDisplayLabels.packageItemStatus("UNUSED")).isEqualTo("待核销");
     }
 
     @Test
