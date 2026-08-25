@@ -626,6 +626,8 @@ final class AdminDisplayLabels {
             case "failed", "fail" -> "失败";
             case "issued" -> "已发券";
             case "unused", "waituse", "ticketready" -> "待核销";
+            case "refunding", "refundpending", "refundprocessing" -> "退款中";
+            case "refunded", "refundsuccess" -> "已退款";
             default -> fallback(value);
         };
     }
