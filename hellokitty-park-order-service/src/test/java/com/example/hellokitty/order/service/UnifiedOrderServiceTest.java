@@ -5039,6 +5039,128 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void createRefundApplicationShouldReturnZhiyoubaoForPackageWholeOrderMiniProgramApply() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        PackageOrderFulfillmentService packageOrderFulfillmentService = mock(PackageOrderFulfillmentService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        service.setPackageOrderFulfillmentService(packageOrderFulfillmentService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 8, 26, 1, 11, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT202608260110221459J2228",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                108800L,
+                0L,
+                0L,
+                0L,
+                108800L,
+                "quote-1",
+                "",
+                "[]",
+                "PAY20260826011022",
+                "WAIT_USE",
+                "NONE",
+                "张信云",
+                "13451896732",
+                "",
+                "{\"productType\":\"package\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐",
+                "package",
+                "brand",
+                108800L,
+                1,
+                108800L,
+                "{\"productType\":\"package\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow ticket = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-PKG-1",
+                "TKT202608260110221459J2228",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202608260110221459J2228-1-1",
+                "TKT202608260110221459J2228-1-1",
+                "{\"fields\":{\"orderCode\":\"TKT202608260110221459J2228\",\"subOrderCode\":\"TKT202608260110221459J2228-1-1\"}}",
+                null
+        );
+        Map<String, Integer> wholePackageItems = Map.of(
+                "PKG_ITEM_TICKET_2", 1,
+                "PKG_ITEM_DINING_1", 1,
+                "PKG_ITEM_PHOTO_3", 1
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202608260110221459J2228")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202608260110221459J2228")).thenReturn(List.of(item));
+        when(lifecycleMapper.findLatestRefundApplication("TKT202608260110221459J2228")).thenReturn(null);
+        when(lifecycleMapper.sumSuccessfulRefundAmountCent("TKT202608260110221459J2228")).thenReturn(0L);
+        when(packageOrderFulfillmentService.packageItemNos("TKT202608260110221459J2228"))
+                .thenReturn(wholePackageItems.keySet());
+        when(packageOrderFulfillmentService.allRefundablePackageItems("TKT202608260110221459J2228", false))
+                .thenReturn(wholePackageItems);
+        when(packageOrderFulfillmentService.coversRemainingPaidItems(eq("TKT202608260110221459J2228"), any()))
+                .thenReturn(true);
+        when(packageOrderFulfillmentService.giftItemNos("TKT202608260110221459J2228"))
+                .thenReturn(Set.of("PKG_ITEM_MASCOT_5"));
+        when(packageOrderFulfillmentService.includesZhiyoubaoTicketItem(eq("TKT202608260110221459J2228"), any()))
+                .thenReturn(true);
+        when(lifecycleMapper.findFulfillments("TKT202608260110221459J2228", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(ticket));
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202608260110221459J2228")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "queryOrder",
+                "0",
+                "成功",
+                "<PWBResponse><returnNum>0</returnNum></PWBResponse>",
+                Map.of("returnNum", "0")
+        ));
+        when(thirdPartyService.returnZhiyoubaoTicket(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
+                "0",
+                "成功",
+                "",
+                Map.of("retreatBatchNo", "RETREAT-PKG-WHOLE-001")
+        ));
+
+        OrderOperationResponse response = service.createRefundApplication(
+                "external-user-1",
+                "TKT202608260110221459J2228",
+                new OrderRefundRequest(null, List.of(), "用户小程序申请退款"),
+                "mini-program-order-refund"
+        );
+
+        assertThat(response.operation()).isEqualTo("REFUND_APPLY");
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(packageOrderFulfillmentService).allRefundablePackageItems("TKT202608260110221459J2228", false);
+        verify(packageOrderFulfillmentService).markItemsStatus(
+                eq("TKT202608260110221459J2228"),
+                argThat(itemNos -> itemNos.contains("PKG_ITEM_TICKET_2") && itemNos.contains("PKG_ITEM_DINING_1")),
+                eq("REFUNDING")
+        );
+        verify(thirdPartyService).returnZhiyoubaoTicket(argThat(request ->
+                "TKT202608260110221459J2228-1-1".equals(request.orderCode()) && request.returnNum() == 1
+        ));
+        verify(payClient, never()).refund(any());
+    }
+
+    @Test
     void createRefundApplicationShouldReturnOnlySelectedQuantityToZhiyoubao() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);

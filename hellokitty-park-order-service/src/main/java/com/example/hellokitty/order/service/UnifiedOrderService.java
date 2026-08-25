@@ -1048,16 +1048,18 @@ public class UnifiedOrderService {
         List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
         if (isActiveRefundApplication(existing)) {
             // 已有待审申请时仍补调智游宝退票（已退则幂等跳过），修复历史误传凭证号失败的场景。
-            Map<String, Integer> existingLineQty = refundLineQuantities(
-                    null,
-                    payloadMapOf(existing.payload())
-            );
+            Map<String, Object> existingPayload = payloadMapOf(existing.payload());
+            Map<String, Integer> existingLineQty = refundLineQuantities(null, existingPayload);
+            Map<String, Integer> existingPackageItems = packageRefundItemsFromPayload(existingPayload);
+            if (existingPackageItems.isEmpty() && isWholePackageRefundPayload(existingPayload)) {
+                existingPackageItems = packageOrderFulfillmentService.allRefundablePackageItems(row.orderNo(), false);
+            }
             returnZhiyoubaoAfterRefundApplicationCommit(
                     row,
                     items,
                     existing.recordId(),
                     refundSource,
-                    existingLineQty
+                    zhiyoubaoRefundQty(row.orderNo(), existingLineQty, existingPackageItems)
             );
             return refundApplicationResponse(
                     row,
@@ -10278,7 +10280,7 @@ public class UnifiedOrderService {
         }
         Map<String, Integer> requested = refundLineQuantities(request, null);
         if (requested.isEmpty()) {
-            return Map.of();
+            return packageOrderFulfillmentService.allRefundablePackageItems(orderNo, allowPendingRefund);
         }
         Map<String, Integer> selected = new LinkedHashMap<>();
         for (Map.Entry<String, Integer> entry : requested.entrySet()) {
@@ -10337,6 +10339,10 @@ public class UnifiedOrderService {
             Map<String, Integer> packageRefundItems
     ) {
         if (packageRefundItems == null || packageRefundItems.isEmpty()) {
+            if (packageOrderFulfillmentService != null
+                    && !packageOrderFulfillmentService.packageItemNos(orderNo).isEmpty()) {
+                return parentTicketRefundLineQty(orderNo);
+            }
             return refundLineQty == null ? Map.of() : refundLineQty;
         }
         if (packageOrderFulfillmentService.includesZhiyoubaoTicketItem(orderNo, packageRefundItems.keySet())) {
@@ -10549,6 +10555,27 @@ public class UnifiedOrderService {
         }
         packageOrderFulfillmentService.markItemsStatus(row.orderNo(), itemNos, "REFUNDED");
         voidSelectedPackageCouponsQuietly(row.userId(), row.orderNo(), refundNo, itemNos);
+    }
+
+    private Map<String, Integer> packageRefundItemsFromPayload(Map<String, Object> payload) {
+        Set<String> itemNos = packageRefundItemNosFromPayload(payload);
+        if (itemNos.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Integer> items = new LinkedHashMap<>();
+        for (String itemNo : itemNos) {
+            if (StringUtils.hasText(itemNo)) {
+                items.put(itemNo, 1);
+            }
+        }
+        return items;
+    }
+
+    private boolean isWholePackageRefundPayload(Map<String, Object> payload) {
+        if (payload == null || payload.isEmpty()) {
+            return false;
+        }
+        return "WHOLE".equalsIgnoreCase(firstNonBlank(stringValue(payload.get("refundScope"))));
     }
 
     private Set<String> packageRefundItemNosFromPayload(Map<String, Object> payload) {
