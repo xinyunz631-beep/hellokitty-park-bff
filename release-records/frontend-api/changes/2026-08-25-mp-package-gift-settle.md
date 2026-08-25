@@ -99,8 +99,8 @@
 
 ```json
 {
-  "itemNo": "PKG_ITEM_FAST_PASS_4",
-  "itemName": "80元速享卡（设备）",
+  "itemNo": "PKG_ITEM_MASCOT_5",
+  "itemName": "80元明星见面会（派对秀场）",
   "unitOriginalPriceCent": 8000,
   "unitSettlePriceCent": 0,
   "gift": true,
