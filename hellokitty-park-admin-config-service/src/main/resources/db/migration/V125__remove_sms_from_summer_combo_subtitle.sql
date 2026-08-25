@@ -30,3 +30,11 @@ WHERE product_code IN ('HKP-PKG-SUMMER-FAM-2D', 'HKP-PKG-SUMMER-PC-2D')
   AND (
       usage_instruction_html LIKE '%短信凭证%'
   );
+
+UPDATE admin_ticket_product
+SET notice = REPLACE(notice, '按短信凭证入园，小程序不展示二维码', '按小程序入园凭证入园'),
+    updated_at = CURRENT_TIMESTAMP,
+    version = version + 1
+WHERE product_code IN ('HKP-PKG-SUMMER-FAM-2D', 'HKP-PKG-SUMMER-PC-2D')
+  AND deleted = FALSE
+  AND notice LIKE '%短信凭证%';
