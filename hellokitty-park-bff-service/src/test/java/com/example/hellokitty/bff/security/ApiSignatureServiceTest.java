@@ -3,6 +3,8 @@ package com.example.hellokitty.bff.security;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,5 +54,17 @@ class ApiSignatureServiceTest {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/bff/crm/profile");
 
         assertThat(service.shouldVerify(request)).isTrue();
+    }
+
+    @Test
+    void shouldNormalizeDeleteEmptyJsonObjectBodyAsEmpty() throws Exception {
+        Method method = ApiSignatureService.class.getDeclaredMethod("normalizeSignedBody", String.class, byte[].class);
+        method.setAccessible(true);
+
+        byte[] normalized = (byte[]) method.invoke(service, "DELETE", "{}".getBytes(StandardCharsets.UTF_8));
+        assertThat(normalized).isEmpty();
+
+        byte[] kept = (byte[]) method.invoke(service, "POST", "{\"a\":1}".getBytes(StandardCharsets.UTF_8));
+        assertThat(new String(kept, StandardCharsets.UTF_8)).isEqualTo("{\"a\":1}");
     }
 }
