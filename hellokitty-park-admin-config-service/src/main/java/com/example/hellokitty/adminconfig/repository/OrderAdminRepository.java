@@ -3421,6 +3421,15 @@ public class OrderAdminRepository {
         item.put("totalAmount", amountCent);
         item.put("amountCent", amountCent);
         item.put("gift", gift);
+        item.put("includes", catalog != null && catalog.includes() != null && !catalog.includes().isEmpty()
+                ? catalog.includes()
+                : stored.get("includes"));
+        item.put("itemDetails", catalog != null && catalog.itemDetails() != null && !catalog.itemDetails().isEmpty()
+                ? catalog.itemDetails()
+                : stored.get("itemDetails"));
+        item.put("description", catalog != null && StringUtils.hasText(catalog.description())
+                ? catalog.description()
+                : stored.get("description"));
         item.put("fulfillmentType", fulfillmentType);
         item.put("fulfillmentTypeText", packageFulfillmentTypeText(fulfillmentType));
         item.put("verifySource", row.verifySource());

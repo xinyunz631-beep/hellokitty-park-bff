@@ -793,6 +793,9 @@ public class PackageOrderFulfillmentService {
         item.put("location", catalog == null ? stored.get("location") : catalog.location());
         item.put("description", catalog == null ? stored.get("description") : catalog.description());
         item.put("includes", catalog == null ? stored.get("includes") : catalog.includes());
+        item.put("itemDetails", catalog == null || catalog.itemDetails() == null || catalog.itemDetails().isEmpty()
+                ? stored.get("itemDetails")
+                : catalog.itemDetails());
         item.put("bookingRule", catalog == null ? stored.get("bookingRule") : catalog.bookingRule());
         item.put("usageRule", catalog == null ? stored.get("usageRule") : catalog.usageRule());
         item.put("usageRuleNote", catalog == null ? stored.get("usageRuleNote") : catalog.usageRuleNote());
@@ -889,6 +892,7 @@ public class PackageOrderFulfillmentService {
         payload.put("audienceText", defaultText(item.audienceText(), ""));
         payload.put("description", defaultText(item.description(), ""));
         payload.put("includes", item.includes() == null ? List.of() : item.includes());
+        payload.put("itemDetails", item.itemDetails() == null ? List.of() : item.itemDetails());
         payload.put("bookingRule", defaultText(item.bookingRule(), ""));
         payload.put("usageRule", defaultText(item.usageRule(), ""));
         payload.put("usageRuleNote", defaultText(item.usageRuleNote(), ""));

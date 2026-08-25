@@ -3,6 +3,8 @@ package com.example.hellokitty.adminconfig.dto.ticket;
 import java.util.List;
 import java.util.Map;
 
+import com.example.hellokitty.common.purchase.PackageItemDetailGroup;
+
 /**
  * 管理后台票务商品完整视图。
  */
@@ -182,8 +184,58 @@ public record TicketProductView(
             String fulfillmentTypeText,
             String refProductCode,
             String couponTemplateId,
-            Boolean gift
+            Boolean gift,
+            List<PackageItemDetailGroup> itemDetails
     ) {
+        public PackageItem(
+                String itemNo,
+                String itemType,
+                String itemTypeText,
+                String itemName,
+                int quantity,
+                Long unitOriginalPriceCent,
+                Long unitSettlePriceCent,
+                String audienceText,
+                String location,
+                String description,
+                List<String> includes,
+                String bookingRule,
+                String usageRule,
+                String usageRuleNote,
+                String fulfillmentType,
+                String fulfillmentTypeText,
+                String refProductCode,
+                String couponTemplateId,
+                Boolean gift
+        ) {
+            this(
+                    itemNo,
+                    itemType,
+                    itemTypeText,
+                    itemName,
+                    quantity,
+                    unitOriginalPriceCent,
+                    unitSettlePriceCent,
+                    audienceText,
+                    location,
+                    description,
+                    includes,
+                    bookingRule,
+                    usageRule,
+                    usageRuleNote,
+                    fulfillmentType,
+                    fulfillmentTypeText,
+                    refProductCode,
+                    couponTemplateId,
+                    gift,
+                    List.of()
+            );
+        }
+
+        public PackageItem {
+            includes = includes == null ? List.of() : List.copyOf(includes);
+            itemDetails = itemDetails == null ? List.of() : List.copyOf(itemDetails);
+        }
     }
 
     public record TicketAddon(

@@ -2149,7 +2149,8 @@ public class TicketAdminRepository {
                     defaultText(item.fulfillmentTypeText(), packageFulfillmentTypeText(fulfillmentType)),
                     trimToNull(item.refProductCode()),
                     trimToNull(item.couponTemplateId()),
-                    gift
+                    gift,
+                    defaultList(item.itemDetails(), List.of())
             ));
             index++;
         }

@@ -3,6 +3,8 @@ package com.example.hellokitty.order.runtime.ticket;
 import java.util.List;
 import java.util.Map;
 
+import com.example.hellokitty.common.purchase.PackageItemDetailGroup;
+
 /**
  * 管理后台票务商品完整视图。
  */
@@ -100,7 +102,8 @@ public record TicketProductView(
             String refProductCode,
             String couponTemplateId,
             Boolean gift,
-            String giftText
+            String giftText,
+            List<PackageItemDetailGroup> itemDetails
     ) {
         public PackageItem(
                 String itemNo,
@@ -143,7 +146,8 @@ public record TicketProductView(
                     refProductCode,
                     couponTemplateId,
                     gift,
-                    Boolean.TRUE.equals(gift) ? "赠品" : ""
+                    Boolean.TRUE.equals(gift) ? "赠品" : "",
+                    List.of()
             );
         }
 
@@ -153,6 +157,8 @@ public record TicketProductView(
             giftText = markedGift
                     ? (giftText == null || giftText.isBlank() ? "赠品" : giftText.trim())
                     : "";
+            includes = includes == null ? List.of() : List.copyOf(includes);
+            itemDetails = itemDetails == null ? List.of() : List.copyOf(itemDetails);
         }
     }
 

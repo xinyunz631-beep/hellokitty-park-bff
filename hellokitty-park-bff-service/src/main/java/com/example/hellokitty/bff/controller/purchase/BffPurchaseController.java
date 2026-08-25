@@ -147,7 +147,9 @@ public class BffPurchaseController {
                 item.unitOriginalPriceCent(),
                 settle,
                 gift,
-                gift ? firstText(item.giftText(), "赠品") : ""
+                gift ? firstText(item.giftText(), "赠品") : "",
+                item.includes() == null ? List.of() : item.includes(),
+                item.itemDetails() == null ? List.of() : item.itemDetails()
         );
     }
 

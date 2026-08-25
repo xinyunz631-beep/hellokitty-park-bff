@@ -92,7 +92,8 @@ public final class BffTicketRecords {
             String refProductCode,
             String couponTemplateId,
             Boolean gift,
-            String giftText
+            String giftText,
+            List<com.example.hellokitty.common.purchase.PackageItemDetailGroup> itemDetails
     ) {
     }
 
