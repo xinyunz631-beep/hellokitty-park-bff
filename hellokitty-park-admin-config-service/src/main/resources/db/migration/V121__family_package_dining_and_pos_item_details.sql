@@ -1,5 +1,7 @@
 -- 家庭套餐餐饮明细按最终套餐结构落库，两个 POS 兑换券同步券明细。
 -- 产品套餐子项用 includes + itemDetails，小程序和管理端都能读到分类明细。
+-- flyway:placeholderReplacement=false
+-- JSON 美元引用后必须换行，避免 Flyway 把 ${ 当成占位符。
 
 UPDATE admin_ticket_product
 SET package_items = (
@@ -7,7 +9,8 @@ SET package_items = (
                    CASE
                        WHEN item.elem ->> 'itemNo' = 'PKG_ITEM_DINING_1'
                            THEN item.elem
-                                || $dining${
+                                || $dining$
+{
                                     "includes": [
                                         "KT 矿泉水 1 瓶",
                                         "可乐 2 罐",
@@ -59,7 +62,8 @@ SET package_items = (
                                 }$dining$::jsonb
                        WHEN item.elem ->> 'itemNo' = 'PKG_ITEM_PHOTO_3'
                            THEN item.elem
-                                || $photo${
+                                || $photo$
+{
                                     "includes": [
                                         "VIP免排队 3人（身高>90cm）",
                                         "儿童驾照 1份",
@@ -91,7 +95,8 @@ WHERE product_code = 'HKP-PKG-FAMILY-1088';
 UPDATE admin_mall_product
    SET subtitle = '城堡餐厅家庭套餐，含饮品、主食、小食、甜品和赠品',
        linked_biz_rule_text = '饮品：KT 矿泉水 1 瓶、可乐 2 罐；主食：KITTY 主题套餐、山笋扣肉套餐、彩虹乐园儿童套餐各 1 份；小食：脆皮炸鸡拼曲薯 1 份；甜品：主题蛋糕 1 份；赠品：定制凯蒂猫双层饮料杯、定制主题徽章各 1 个',
-       param_groups = $pg1${
+       param_groups = $pg1$
+{
            "饮品": "KT 矿泉水 1 瓶、可乐 2 罐",
            "主食": "KITTY 主题套餐 1 份、山笋扣肉套餐 1 份、彩虹乐园儿童套餐 1 份",
            "小食": "脆皮炸鸡拼曲薯 1 份",
@@ -107,7 +112,8 @@ UPDATE admin_mall_product
 UPDATE admin_mall_product
    SET subtitle = '环球之旅亲子旅拍兑换商品，含驾照、照片和相框',
        linked_biz_rule_text = 'VIP免排队 3人（身高>90cm）、儿童驾照 1份、7寸照片 3张、水晶框 3个/封面 1个',
-       param_groups = $pg2${
+       param_groups = $pg2$
+{
            "券明细": "VIP免排队 3人（身高>90cm）、儿童驾照 1份、7寸照片 3张、水晶框 3个/封面 1个"
        }$pg2$::jsonb,
        detail_html = '<h3>券明细</h3><p>VIP免排队 3人（身高>90cm）</p><p>儿童驾照 1份</p><p>7寸照片 3张</p><p>水晶框 3个/封面 1个</p>',
