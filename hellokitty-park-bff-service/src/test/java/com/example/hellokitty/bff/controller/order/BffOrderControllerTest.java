@@ -55,6 +55,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -1134,7 +1135,7 @@ class BffOrderControllerTest {
     }
 
     @Test
-    void ticketDetailShouldSyncZhiyoubaoAndReturnLatestStatus() {
+    void ticketDetailShouldReturnCachedStatusWithoutBlockingZhiyoubaoSync() {
         OrderClient orderClient = mock(OrderClient.class);
         BffOrderController controller = new BffOrderController(
                 orderClient,
@@ -1160,13 +1161,6 @@ class BffOrderControllerTest {
                 createdAt,
                 createdAt.plusMinutes(1)
         );
-        OrderView used = buildOrder(
-                "TKT2026071116131648385222B",
-                "TICKET",
-                "USED",
-                createdAt,
-                createdAt.plusMinutes(5)
-        );
         when(orderClient.detailForScope(
                 "TKT2026071116131648385222B",
                 "external-user-1",
@@ -1174,16 +1168,16 @@ class BffOrderControllerTest {
                 "",
                 "",
                 true
-        )).thenReturn(ApiResponse.ok(waiting), ApiResponse.ok(used));
+        )).thenReturn(ApiResponse.ok(waiting));
         when(orderClient.syncZhiyoubaoStatus("TKT2026071116131648385222B"))
                 .thenReturn(ApiResponse.ok(Map.of("code", "0", "alreadyCheckNum", "1")));
 
         ApiResponse<BffOrderView> response = controller.detail(user, "TKT2026071116131648385222B");
 
         assertThat(response.success()).isTrue();
-        assertThat(response.data().orderStatus()).isEqualTo("USED");
-        verify(orderClient).syncZhiyoubaoStatus("TKT2026071116131648385222B");
-        verify(orderClient, times(2)).detailForScope(
+        assertThat(response.data().orderStatus()).isEqualTo("WAIT_USE");
+        verify(orderClient, timeout(2000)).syncZhiyoubaoStatus("TKT2026071116131648385222B");
+        verify(orderClient, times(1)).detailForScope(
                 "TKT2026071116131648385222B",
                 "external-user-1",
                 "",
