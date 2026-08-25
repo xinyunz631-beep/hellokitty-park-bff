@@ -258,6 +258,34 @@ public class PackageOrderFulfillmentService {
         return normalized;
     }
 
+    /**
+     * 套餐整单退（小程序/后台未传子项行号）时，解析当前仍可退的全部套餐子项。
+     */
+    public Map<String, Integer> allRefundablePackageItems(String orderNo, boolean allowPendingRefund) {
+        List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Integer> requested = new LinkedHashMap<>();
+        for (PackageFulfillmentRow row : rows) {
+            if (row == null || !StringUtils.hasText(row.itemNo())) {
+                continue;
+            }
+            String status = firstText(row.status(), "UNUSED");
+            if (List.of("USED", "REFUNDED", "FAILED").contains(status.toUpperCase(Locale.ROOT))) {
+                continue;
+            }
+            if ("REFUNDING".equalsIgnoreCase(status) && !allowPendingRefund) {
+                continue;
+            }
+            requested.put(row.itemNo(), 1);
+        }
+        if (requested.isEmpty()) {
+            return Map.of();
+        }
+        return validatePackageRefundItems(orderNo, requested, allowPendingRefund);
+    }
+
     public boolean coversAllUnusedItems(String orderNo, Collection<String> selectedItemNos) {
         List<PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
         if (rows == null || rows.isEmpty()) {
