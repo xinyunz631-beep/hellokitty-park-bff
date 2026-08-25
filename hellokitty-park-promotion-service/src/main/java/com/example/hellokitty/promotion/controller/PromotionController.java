@@ -211,6 +211,13 @@ public class PromotionController {
         return ApiResponse.ok(promotionService.voidPackageGrantCoupons(request == null ? Map.of() : request));
     }
 
+    @PostMapping("/internal/coupons/restore-package-grant")
+    @Operation(summary = "恢复套餐发放券", description = "驳回套餐退款申请后，把申请时作废且未核销的 PACKAGE_GRANT 券恢复为可用。")
+    public ApiResponse<Map<String, Object>> restorePackageGrantCoupons(@RequestBody Map<String, Object> request) {
+        log.info("promotion.internal.coupons.restore-package-grant orderNo={}", request == null ? null : request.get("orderNo"));
+        return ApiResponse.ok(promotionService.restorePackageGrantCoupons(request == null ? Map.of() : request));
+    }
+
     /**
      * 查询订单级优惠券事实。
      */

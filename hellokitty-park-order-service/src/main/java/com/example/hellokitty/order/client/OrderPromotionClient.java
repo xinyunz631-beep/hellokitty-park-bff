@@ -33,4 +33,7 @@ public interface OrderPromotionClient {
 
     @PostMapping("/internal/coupons/void-package-grant")
     ApiResponse<Map<String, Object>> voidPackageGrantCoupons(@RequestBody Map<String, Object> request);
+
+    @PostMapping("/internal/coupons/restore-package-grant")
+    ApiResponse<Map<String, Object>> restorePackageGrantCoupons(@RequestBody Map<String, Object> request);
 }

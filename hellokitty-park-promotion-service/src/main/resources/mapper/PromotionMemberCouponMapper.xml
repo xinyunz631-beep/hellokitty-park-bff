@@ -1149,6 +1149,71 @@
            </if>
     </update>
 
+    <update id="restorePackageGrantCoupons">
+        UPDATE promotion_member_coupon
+           SET coupon_status = 'AVAILABLE',
+               refund_return_status = NULL,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1
+         WHERE coupon_status = 'VOIDED'
+           AND COALESCE(refund_return_status, '') = 'voided'
+           AND COALESCE(source, '') = 'PACKAGE_GRANT'
+           AND (
+                package_no = #{orderNo}
+                OR coupon_no IN (
+                    SELECT c.coupon_code
+                      FROM crm_member_coupon_instance c
+                     WHERE c.deleted = FALSE
+                       AND COALESCE(c.extra_payload ->> 'source', '') = 'PACKAGE_GRANT'
+                       AND (
+                            c.extra_payload ->> 'giftId' = #{orderNo}
+                            OR c.extra_payload ->> 'batchId' = #{orderNo}
+                            OR c.extra_payload ->> 'issueBatchId' = #{orderNo}
+                       )
+                )
+           )
+           <if test="userId != null and userId != ''">
+           AND user_id = #{userId}
+           </if>
+           <if test="couponNos != null and couponNos.size() &gt; 0">
+           AND coupon_no IN
+           <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+                #{couponNo}
+           </foreach>
+           </if>
+    </update>
+
+    <update id="restorePackageGrantCrmCoupons">
+        UPDATE crm_member_coupon_instance
+           SET coupon_status = 'AVAILABLE',
+               voided_at = NULL,
+               updated_at = CURRENT_TIMESTAMP,
+               version = version + 1,
+               extra_payload = COALESCE(extra_payload, '{}'::jsonb) - 'voidReason'
+         WHERE deleted = FALSE
+           AND coupon_status = 'VOIDED'
+           AND COALESCE(extra_payload ->> 'source', '') = 'PACKAGE_GRANT'
+           AND (
+                extra_payload ->> 'giftId' = #{orderNo}
+                OR extra_payload ->> 'batchId' = #{orderNo}
+                OR extra_payload ->> 'issueBatchId' = #{orderNo}
+           )
+           <if test="userId != null and userId != ''">
+           AND member_no IN (
+                SELECT p.member_no
+                  FROM crm_member_profile p
+                 WHERE p.deleted = FALSE
+                   AND p.external_user_id = #{userId}
+           )
+           </if>
+           <if test="couponNos != null and couponNos.size() &gt; 0">
+           AND coupon_code IN
+           <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+                #{couponNo}
+           </foreach>
+           </if>
+    </update>
+
     <insert id="insertRefundReturnOperation">
         INSERT INTO promotion_refund_return_operation (
             user_id,
