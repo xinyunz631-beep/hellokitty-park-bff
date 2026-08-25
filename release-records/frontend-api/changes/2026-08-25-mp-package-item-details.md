@@ -68,5 +68,5 @@
 
 ## 发布
 
-- 待发 UAT `admin-config,order,bff,common`
+- UAT 已发 `admin-config,order,bff,hkp-admin`（`beb370ff` / `8adc95f`）
 - 本轮不发 PROD
