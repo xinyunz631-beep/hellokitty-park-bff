@@ -1739,7 +1739,9 @@ public class TicketRuntimeRepository {
         return "fastPass".equals(productType)
                 || "fastPass".equals(categorySection)
                 || "mascot".equals(productType)
-                || "mascot".equals(categorySection);
+                || "mascot".equals(categorySection)
+                || "theater".equals(productType)
+                || "theater".equals(categorySection);
     }
 
     private List<TicketProductView.SkuRule> normalizeSkuRules(

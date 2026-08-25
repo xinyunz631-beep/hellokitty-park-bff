@@ -83,6 +83,7 @@ public class TicketAdminRepository {
             "multiUseCard",
             "fastPass",
             "mascot",
+            "theater",
             "package"
     );
 
@@ -111,7 +112,7 @@ public class TicketAdminRepository {
 
     private static final Set<String> TICKET_INSTANCE_VOIDABLE_STATUSES = Set.of("unused", "partiallyUsed");
 
-    private static final Set<String> SEEDED_CLASSIFY_NAMES = Set.of("套票", "年卡", "快速通", "见面会", "套餐", "标准门票");
+    private static final Set<String> SEEDED_CLASSIFY_NAMES = Set.of("套票", "年卡", "快速通", "见面会", "剧场", "套餐", "标准门票");
 
     private static final int MAX_CALENDAR_BATCH_PRODUCTS = 20;
 
@@ -1826,7 +1827,9 @@ public class TicketAdminRepository {
         return "fastPass".equals(productType)
                 || "fastPass".equals(categorySection)
                 || "mascot".equals(productType)
-                || "mascot".equals(categorySection);
+                || "mascot".equals(categorySection)
+                || "theater".equals(productType)
+                || "theater".equals(categorySection);
     }
 
     private List<TicketProductView.SkuRule> normalizeSkuRules(
@@ -2543,7 +2546,7 @@ public class TicketAdminRepository {
 
 
     /**
-     * 见面会、快速通、套餐保存时强制分区与商品类型一致，避免旧表单残留 fastPass 把见面会仍分到快速通。
+     * 见面会、剧场、快速通、套餐保存时强制分区与商品类型一致，避免旧表单残留 fastPass 把见面会仍分到快速通。
      */
     private String alignCategorySection(String productType, String categorySection) {
         if ("package".equals(productType)) {
@@ -2551,6 +2554,9 @@ public class TicketAdminRepository {
         }
         if ("mascot".equals(productType)) {
             return "mascot";
+        }
+        if ("theater".equals(productType)) {
+            return "theater";
         }
         if ("fastPass".equals(productType)) {
             return "fastPass";
@@ -2586,6 +2592,9 @@ public class TicketAdminRepository {
         }
         if ("mascot".equalsIgnoreCase(type) || "mascot".equalsIgnoreCase(section)) {
             return "见面会";
+        }
+        if ("theater".equalsIgnoreCase(type) || "theater".equalsIgnoreCase(section)) {
+            return "剧场";
         }
         if ("fastPass".equalsIgnoreCase(type) || "fastPass".equalsIgnoreCase(section)) {
             return "快速通";

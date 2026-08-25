@@ -59,31 +59,32 @@
                         'classifyName', p.classify_name,
                         'fulfillmentType', COALESCE(p.fulfillment_type, CASE
                             WHEN p.product_type = 'annualPass' THEN 'ANNUAL_CARD_ASSET'
-                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN 'LOCAL_FAST_PASS_VOUCHER'
+                            WHEN p.product_type IN ('fastPass', 'mascot', 'theater')
+                              OR p.category_section IN ('fastPass', 'mascot', 'theater') THEN 'LOCAL_FAST_PASS_VOUCHER'
                             ELSE 'TICKET_VOUCHER'
                         END),
                         'realNameRequired', COALESCE(p.real_name_required, CASE
-                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN FALSE
+                            WHEN p.product_type IN ('fastPass', 'mascot', 'theater') OR p.category_section IN ('fastPass', 'mascot', 'theater') THEN FALSE
                             ELSE TRUE
                         END),
                         'requiredFields', COALESCE(p.required_fields, CASE
                             WHEN p.product_type = 'annualPass' THEN '["holderName","holderIdCard","holderPhone"]'::jsonb
-                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '[]'::jsonb
+                            WHEN p.product_type IN ('fastPass', 'mascot', 'theater') OR p.category_section IN ('fastPass', 'mascot', 'theater') THEN '[]'::jsonb
                             ELSE '["travelerName","travelerIdCard","travelerPhone"]'::jsonb
                         END),
                         'travelerSlotMode', COALESCE(p.traveler_slot_mode, CASE
                             WHEN p.product_type = 'annualPass' THEN 'annualAdultHolder'
-                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN 'noRealName'
+                            WHEN p.product_type IN ('fastPass', 'mascot', 'theater') OR p.category_section IN ('fastPass', 'mascot', 'theater') THEN 'noRealName'
                             ELSE 'singleTraveler'
                         END),
                         'verificationMethods', COALESCE(p.verification_methods, CASE
                             WHEN p.product_type = 'annualPass' THEN '["ID_CARD","PHYSICAL_CARD"]'::jsonb
-                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '["QR_CODE"]'::jsonb
+                            WHEN p.product_type IN ('fastPass', 'mascot', 'theater') OR p.category_section IN ('fastPass', 'mascot', 'theater') THEN '["QR_CODE"]'::jsonb
                             ELSE '["ID_CARD","QR_CODE"]'::jsonb
                         END),
                         'entryMethods', COALESCE(p.entry_methods, CASE
                             WHEN p.product_type = 'annualPass' THEN '["ID_CARD","PHYSICAL_CARD"]'::jsonb
-                            WHEN p.product_type = 'fastPass' OR p.category_section = 'fastPass' THEN '["QR_CODE"]'::jsonb
+                            WHEN p.product_type IN ('fastPass', 'mascot', 'theater') OR p.category_section IN ('fastPass', 'mascot', 'theater') THEN '["QR_CODE"]'::jsonb
                             ELSE '["ID_CARD","QR_CODE"]'::jsonb
                         END),
                         'usageInstructionHtml', COALESCE(p.usage_instruction_html, p.notice, ''),
