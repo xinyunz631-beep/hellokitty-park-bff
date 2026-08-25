@@ -174,6 +174,18 @@ public class OrderController {
         ));
     }
 
+    @PostMapping("/orders/{orderNo}/refund-applications/{recordId}/reject")
+    @Operation(summary = "驳回退款申请", description = "驳回待审退款申请，恢复套餐子项与申请时作废的券。")
+    public ApiResponse<OrderOperationResponse> rejectRefundApplication(
+            @PathVariable String orderNo,
+            @PathVariable String recordId,
+            @RequestParam String userId,
+            @RequestParam(required = false) String remark
+    ) {
+        log.info("order.refund.application.reject orderNo={} recordId={}", orderNo, recordId);
+        return ApiResponse.ok(unifiedOrderService.rejectRefundApplication(userId, orderNo, recordId, remark));
+    }
+
     /**
      * 自动退款指定游玩日未核销的门票和快速通订单。
      */
