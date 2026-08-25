@@ -85,36 +85,48 @@
             <arg column="discount_amount_cent" javaType="_long"/>
             <arg column="code_status" javaType="java.lang.String"/>
             <arg column="payload" javaType="java.lang.String"/>
+            <arg column="goods_code" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
     <select id="findCrmCouponCodeForVerify" resultMap="crmCouponCodeRowMap">
         SELECT
-            record_id,
-            COALESCE(payload ->> 'couponNo', record_id) AS coupon_no,
-            COALESCE(payload ->> 'couponTemplateName', title, 'CRM优惠券') AS coupon_name,
-            COALESCE(payload ->> 'couponType', 'amount') AS coupon_type,
+            code.record_id,
+            COALESCE(code.payload ->> 'couponNo', code.record_id) AS coupon_no,
+            COALESCE(code.payload ->> 'couponTemplateName', code.title, 'CRM优惠券') AS coupon_name,
+            COALESCE(code.payload ->> 'couponType', 'amount') AS coupon_type,
             CASE
-                WHEN COALESCE(payload ->> 'discountAmountCent', '') ~ '^[0-9]+$'
-                    THEN (payload ->> 'discountAmountCent')::BIGINT
-                WHEN COALESCE(payload ->> 'faceValueCent', '') ~ '^[0-9]+$'
-                    THEN (payload ->> 'faceValueCent')::BIGINT
-                WHEN COALESCE(payload ->> 'amountCent', '') ~ '^[0-9]+$'
-                    THEN (payload ->> 'amountCent')::BIGINT
-                WHEN COALESCE(payload ->> 'amount', '') ~ '^[0-9]+(\.[0-9]+)?$'
-                    THEN ROUND((payload ->> 'amount')::NUMERIC * 100)::BIGINT
+                WHEN COALESCE(code.payload ->> 'discountAmountCent', '') ~ '^[0-9]+$'
+                    THEN (code.payload ->> 'discountAmountCent')::BIGINT
+                WHEN COALESCE(code.payload ->> 'faceValueCent', '') ~ '^[0-9]+$'
+                    THEN (code.payload ->> 'faceValueCent')::BIGINT
+                WHEN COALESCE(code.payload ->> 'amountCent', '') ~ '^[0-9]+$'
+                    THEN (code.payload ->> 'amountCent')::BIGINT
+                WHEN COALESCE(code.payload ->> 'amount', '') ~ '^[0-9]+(\.[0-9]+)?$'
+                    THEN ROUND((code.payload ->> 'amount')::NUMERIC * 100)::BIGINT
                 ELSE 0
             END AS discount_amount_cent,
-            COALESCE(payload ->> 'codeStatus', status, '') AS code_status,
-            payload::text AS payload
-        FROM admin_marketing_coupon_code
-        WHERE deleted = FALSE
+            COALESCE(code.payload ->> 'codeStatus', code.status, '') AS code_status,
+            code.payload::text AS payload,
+            COALESCE(
+                NULLIF(template.payload ->> 'shendaGoodsCode', ''),
+                NULLIF(template.payload -> 'applicableObjectIds' ->> 0, ''),
+                COALESCE(code.payload ->> 'couponNo', code.record_id)
+            ) AS goods_code
+        FROM admin_marketing_coupon_code code
+        LEFT JOIN admin_marketing_coupon_template template
+          ON template.deleted = FALSE
+         AND template.record_id = COALESCE(
+                code.payload ->> 'couponTemplateId',
+                code.payload ->> 'couponCode'
+             )
+        WHERE code.deleted = FALSE
           AND (
-              payload ->> 'couponNo' = #{couponCode}
-              OR payload ->> 'externalCouponNo' = #{couponCode}
-              OR record_id = #{couponCode}
+              code.payload ->> 'couponNo' = #{couponCode}
+              OR code.payload ->> 'externalCouponNo' = #{couponCode}
+              OR code.record_id = #{couponCode}
           )
-        ORDER BY updated_at DESC, id DESC
+        ORDER BY code.updated_at DESC, code.id DESC
         LIMIT 1
     </select>
 

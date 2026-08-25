@@ -230,6 +230,7 @@ public class PackageOrderFulfillmentService {
             }
         }
         Map<String, Integer> normalized = new LinkedHashMap<>();
+        TicketProductView product = loadPackageProduct(orderNo);
         for (Map.Entry<String, Integer> entry : requested.entrySet()) {
             String itemNo = firstText(entry.getKey());
             int quantity = entry.getValue() == null ? 0 : entry.getValue();
@@ -239,6 +240,9 @@ public class PackageOrderFulfillmentService {
             }
             if (quantity <= 0) {
                 throw new BizException("ORDER_REFUND_ITEM_INVALID", "套餐子项退款数量不合法：" + itemNo);
+            }
+            if (isGiftPackageItem(catalogItem(product, itemNo), readObjectMap(row.payload()))) {
+                throw new BizException("ORDER_REFUND_ITEM_INVALID", "赠送项目不退款：" + firstText(row.itemName(), itemNo));
             }
             boolean pendingRefund = "REFUNDING".equalsIgnoreCase(row.status());
             if (row.usedQuantity() > 0
@@ -262,12 +266,16 @@ public class PackageOrderFulfillmentService {
         Set<String> selected = selectedItemNos == null
                 ? Set.of()
                 : selectedItemNos.stream().filter(StringUtils::hasText).collect(java.util.stream.Collectors.toSet());
+        TicketProductView product = loadPackageProduct(orderNo);
         for (PackageFulfillmentRow row : rows) {
             if (row == null || !StringUtils.hasText(row.itemNo())) {
                 continue;
             }
             String status = firstText(row.status());
             if ("USED".equalsIgnoreCase(status) || "REFUNDED".equalsIgnoreCase(status)) {
+                continue;
+            }
+            if (isGiftPackageItem(catalogItem(product, row.itemNo()), readObjectMap(row.payload()))) {
                 continue;
             }
             if (!selected.contains(row.itemNo())) {
@@ -282,8 +290,12 @@ public class PackageOrderFulfillmentService {
         if (rows == null || rows.isEmpty()) {
             return false;
         }
+        TicketProductView product = loadPackageProduct(orderNo);
         for (PackageFulfillmentRow row : rows) {
             if (row == null || !StringUtils.hasText(row.itemNo()) || row.usedQuantity() > 0) {
+                continue;
+            }
+            if (isGiftPackageItem(catalogItem(product, row.itemNo()), readObjectMap(row.payload()))) {
                 continue;
             }
             String status = firstText(row.status());
@@ -343,12 +355,13 @@ public class PackageOrderFulfillmentService {
             return Math.max(remainingPayableCent, 0L);
         }
         long suggested = 0L;
+        TicketProductView product = loadPackageProduct(orderNo);
         for (PackageFulfillmentRow row : rows) {
             if (row == null || !itemQty.containsKey(row.itemNo())) {
                 continue;
             }
             Map<String, Object> stored = readObjectMap(row.payload());
-            long unitSettle = parseLongAmount(stored.get("unitSettlePriceCent"));
+            long unitSettle = resolveUnitSettlePriceCent(catalogItem(product, row.itemNo()), stored);
             suggested += Math.max(unitSettle, 0L) * Math.max(row.quantity(), 1);
         }
         return Math.min(Math.max(suggested, 0L), Math.max(remainingPayableCent, 0L));
@@ -770,7 +783,12 @@ public class PackageOrderFulfillmentService {
         item.put("quantity", quantity);
         item.put("usedQuantity", usedQuantity);
         item.put("unitOriginalPriceCent", catalog == null ? stored.get("unitOriginalPriceCent") : catalog.unitOriginalPriceCent());
-        item.put("unitSettlePriceCent", catalog == null ? stored.get("unitSettlePriceCent") : catalog.unitSettlePriceCent());
+        long unitSettle = resolveUnitSettlePriceCent(catalog, stored);
+        boolean gift = isGiftPackageItem(catalog, stored);
+        item.put("unitSettlePriceCent", unitSettle);
+        item.put("gift", gift);
+        item.put("giftText", gift ? "赠品" : "");
+        item.put("giftLabel", gift ? "赠品" : "");
         item.put("audienceText", catalog == null ? stored.get("audienceText") : catalog.audienceText());
         item.put("location", catalog == null ? stored.get("location") : catalog.location());
         item.put("description", catalog == null ? stored.get("description") : catalog.description());
@@ -790,15 +808,12 @@ public class PackageOrderFulfillmentService {
         item.put("qrDisplayStatus", inactive ? "GRAY" : "ACTIVE");
         item.put("canUse", !inactive);
         item.put("lineNo", itemNo);
-        long unitSettle = catalog != null && catalog.unitSettlePriceCent() != null
-                ? Math.max(catalog.unitSettlePriceCent(), 0L)
-                : parseLongAmount(stored.get("unitSettlePriceCent"));
         item.put("refundAmountCent", unitSettle * Math.max(quantity, 1));
-        boolean canRefund = "UNUSED".equalsIgnoreCase(status);
+        boolean canRefund = "UNUSED".equalsIgnoreCase(status) && !gift;
         item.put("canRefund", canRefund);
         item.put("canAfterSale", canRefund);
-        item.put("canRefundText", packageItemRefundText(status));
-        item.put("canAfterSaleText", packageItemRefundText(status));
+        item.put("canRefundText", packageItemRefundText(status, gift));
+        item.put("canAfterSaleText", packageItemRefundText(status, gift));
         item.put("refundableQuantity", canRefund ? 1 : 0);
         item.put("trackText", packageItemTrackText(item, status, fulfillmentType, couponNo, ticketFulfillment));
         item.put("productCode", firstText(
@@ -877,8 +892,11 @@ public class PackageOrderFulfillmentService {
         payload.put("bookingRule", defaultText(item.bookingRule(), ""));
         payload.put("usageRule", defaultText(item.usageRule(), ""));
         payload.put("usageRuleNote", defaultText(item.usageRuleNote(), ""));
+        boolean gift = Boolean.TRUE.equals(item.gift());
         payload.put("unitOriginalPriceCent", item.unitOriginalPriceCent());
-        payload.put("unitSettlePriceCent", item.unitSettlePriceCent());
+        payload.put("unitSettlePriceCent", gift ? 0L : item.unitSettlePriceCent());
+        payload.put("gift", gift);
+        payload.put("giftText", gift ? "赠品" : "");
         payload.put("itemTypeText", defaultText(item.itemTypeText(), itemTypeText(item.itemType())));
         payload.put("fulfillmentTypeText", defaultText(item.fulfillmentTypeText(), fulfillmentTypeText(item.fulfillmentType())));
         return payload;
@@ -1261,6 +1279,35 @@ public class PackageOrderFulfillmentService {
         return List.of("ADULT", "ADULT", "CHILD");
     }
 
+    private TicketProductView.PackageItem catalogItem(TicketProductView product, String itemNo) {
+        if (product == null || product.packageItems() == null || !StringUtils.hasText(itemNo)) {
+            return null;
+        }
+        for (TicketProductView.PackageItem item : product.packageItems()) {
+            if (item != null && itemNo.equals(item.itemNo())) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    private boolean isGiftPackageItem(TicketProductView.PackageItem catalog, Map<String, Object> stored) {
+        if (catalog != null && Boolean.TRUE.equals(catalog.gift())) {
+            return true;
+        }
+        return stored != null && Boolean.TRUE.equals(stored.get("gift"));
+    }
+
+    private long resolveUnitSettlePriceCent(TicketProductView.PackageItem catalog, Map<String, Object> stored) {
+        if (isGiftPackageItem(catalog, stored)) {
+            return 0L;
+        }
+        if (catalog != null && catalog.unitSettlePriceCent() != null) {
+            return Math.max(catalog.unitSettlePriceCent(), 0L);
+        }
+        return parseLongAmount(stored == null ? null : stored.get("unitSettlePriceCent"));
+    }
+
     private TicketProductView loadPackageProduct(String orderNo) {
         List<OrderItemRow> items = lifecycleMapper.findOrderItems(orderNo);
         if (items == null) {
@@ -1415,14 +1462,14 @@ public class PackageOrderFulfillmentService {
         return "TICKET".equalsIgnoreCase(firstText(itemType)) ? "待入园" : "待使用";
     }
 
-    private String packageItemRefundText(String status) {
+    private String packageItemRefundText(String status, boolean gift) {
         return switch (defaultText(status, "UNUSED").toUpperCase(Locale.ROOT)) {
             case "REFUNDED" -> "已退款";
             case "REFUNDING" -> "退款中";
             case "REFUND_APPLYING" -> "退款申请中";
             case "USED", "PARTIAL" -> "已使用不可退";
             case "FAILED" -> "出票失败不可退";
-            default -> "可退款";
+            default -> gift ? "赠送项目不退款" : "可退款";
         };
     }
 

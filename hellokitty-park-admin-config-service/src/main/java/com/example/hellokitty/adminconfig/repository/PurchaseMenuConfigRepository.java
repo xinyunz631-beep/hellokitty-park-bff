@@ -288,7 +288,8 @@ public class PurchaseMenuConfigRepository {
                 record.getDescription(),
                 null,
                 null,
-                null
+                null,
+                java.util.List.of()
         );
     }
 

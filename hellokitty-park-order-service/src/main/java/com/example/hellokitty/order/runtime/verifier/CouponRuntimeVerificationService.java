@@ -202,7 +202,7 @@ public class CouponRuntimeVerificationService {
     ) {
         Map<String, Object> goods = new LinkedHashMap<>();
         goods.put("lineNo", "1");
-        goods.put("goodsCode", coupon.couponNo());
+        goods.put("goodsCode", firstNonBlank(coupon.goodsCode(), coupon.couponNo()));
         goods.put("goodsName", coupon.couponName());
         goods.put("goodsType", "CRM_COUPON");
         goods.put("quantity", 1);

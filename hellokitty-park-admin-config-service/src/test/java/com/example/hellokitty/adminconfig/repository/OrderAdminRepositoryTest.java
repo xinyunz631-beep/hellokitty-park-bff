@@ -66,11 +66,14 @@ class OrderAdminRepositoryTest {
 
     private final AdminExportFileStorage exportFileStorage = mock(AdminExportFileStorage.class);
 
+    private final TicketAdminRepository ticketAdminRepository = mock(TicketAdminRepository.class);
+
     private final OrderAdminRepository repository = new OrderAdminRepository(
             mapper,
             orderClient,
             exportTaskDispatcher,
             exportFileStorage,
+            ticketAdminRepository,
             new ObjectMapper()
     );
 
@@ -1846,6 +1849,124 @@ class OrderAdminRepositoryTest {
                 .contains("套餐发券", "套餐出票失败");
         assertThat(events.stream().map(item -> String.valueOf(item.get("eventType"))).toList())
                 .contains("packageItem");
+    }
+
+    @Test
+    void packageOrderDetailShouldOverlayCatalogSettleAndDisableGiftRefund() {
+        when(mapper.findOrderByIdentity("PKG-1")).thenReturn(orderRow(
+                "WAIT_USE",
+                "fulfilling",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of(new OrderItemRow(
+                "LINE-1",
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "ticket",
+                "家庭套餐1088元",
+                "PACKAGE",
+                "HKP",
+                108800L,
+                1,
+                108800L,
+                "{\"productType\":\"package\"}"
+        )));
+        OffsetDateTime now = OffsetDateTime.now();
+        when(mapper.findPackageFulfillments("ORD-1")).thenReturn(List.of(
+                new PackageFulfillmentRow(
+                        "ORD-1#PKG_ITEM_DINING_1",
+                        "PKG_ITEM_DINING_1",
+                        "DINING",
+                        "餐饮家庭套餐",
+                        1,
+                        0,
+                        "MEMBER_COUPON",
+                        "POS",
+                        "UNUSED",
+                        "CPN-DINING-1",
+                        "{\"unitOriginalPriceCent\":19800,\"unitSettlePriceCent\":18000}",
+                        now,
+                        now
+                ),
+                new PackageFulfillmentRow(
+                        "ORD-1#PKG_ITEM_FAST_PASS_4",
+                        "PKG_ITEM_FAST_PASS_4",
+                        "FAST_PASS",
+                        "80元速享卡（设备）",
+                        3,
+                        0,
+                        "APK",
+                        "APK",
+                        "UNUSED",
+                        null,
+                        "{\"unitOriginalPriceCent\":8000,\"unitSettlePriceCent\":4000}",
+                        now,
+                        now
+                )
+        ));
+        when(mapper.findTicketFulfillmentHint("ORD-1")).thenReturn(null);
+        when(mapper.findOrderTimelineEvents("ORD-1")).thenReturn(List.of());
+        when(ticketAdminRepository.findPackageItems("HKP-PKG-FAMILY-1088")).thenReturn(List.of(
+                new com.example.hellokitty.adminconfig.dto.ticket.TicketProductView.PackageItem(
+                        "PKG_ITEM_DINING_1",
+                        "DINING",
+                        "餐饮",
+                        "餐饮家庭套餐（城堡餐厅）",
+                        1,
+                        46400L,
+                        39000L,
+                        null,
+                        "城堡餐厅",
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        "MEMBER_COUPON",
+                        "支付成功发会员券，POS核销",
+                        null,
+                        "HKP-PKG-1088-DINING-CASTLE",
+                        false
+                ),
+                new com.example.hellokitty.adminconfig.dto.ticket.TicketProductView.PackageItem(
+                        "PKG_ITEM_FAST_PASS_4",
+                        "FAST_PASS",
+                        "设备速享",
+                        "80元速享卡（设备）",
+                        3,
+                        8000L,
+                        0L,
+                        null,
+                        "园内设备处",
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        null,
+                        "APK",
+                        "无需发券，扫主二维码核销",
+                        "TICKET_WORLD_TOUR_ANGEL_FAST_PASS",
+                        null,
+                        true
+                )
+        ));
+
+        Map<String, Object> detail = repository.order("PKG-1");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> packageItems = (List<Map<String, Object>>) detail.get("packageItems");
+        assertThat(packageItems).hasSize(2);
+        assertThat(packageItems.get(0).get("unitSettlePriceCent")).isEqualTo(39000L);
+        assertThat(packageItems.get(0).get("unitOriginalPriceCent")).isEqualTo(46400L);
+        assertThat(packageItems.get(0).get("canRefund")).isEqualTo(true);
+        assertThat(packageItems.get(1).get("gift")).isEqualTo(true);
+        assertThat(packageItems.get(1).get("unitSettlePriceCent")).isEqualTo(0L);
+        assertThat(packageItems.get(1).get("canRefund")).isEqualTo(false);
+        assertThat(packageItems.get(1).get("canRefundText")).isEqualTo("赠送项目不退款");
+        assertThat(packageItems.get(1).get("refundableQuantity")).isEqualTo(0);
     }
 
     private OrderRow orderRow(

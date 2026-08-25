@@ -204,6 +204,49 @@ class PackageOrderFulfillmentServiceTest {
     }
 
     @Test
+    void giftPackageItemShouldStayVisibleButNotRefundable() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProductWithFastPass());
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of(
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "UNUSED", "CPN-DINING-1",
+                        "{\"unitSettlePriceCent\":18000}"),
+                fulfillment("FAST_PASS", "FAST_PASS", "80元设备速享", "APK", "APK", "UNUSED", null,
+                        "{\"unitSettlePriceCent\":4000}")
+        ));
+
+        Map<String, Object> detail = service.packageDetail(row, false);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("packageItems");
+        Map<String, Object> gift = items.stream()
+                .filter(item -> "FAST_PASS".equals(item.get("itemNo")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(gift.get("gift")).isEqualTo(true);
+        assertThat(gift.get("giftText")).isEqualTo("赠品");
+        assertThat(gift.get("giftLabel")).isEqualTo("赠品");
+        assertThat(gift.get("unitSettlePriceCent")).isEqualTo(0L);
+        assertThat(gift.get("canRefund")).isEqualTo(false);
+        assertThat(gift.get("canRefundText")).isEqualTo("赠送项目不退款");
+        assertThat(gift.get("refundableQuantity")).isEqualTo(0);
+
+        assertThatThrownBy(() -> service.validatePackageRefundItems(row.orderNo(), Map.of("FAST_PASS", 1)))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("赠送项目不退款");
+        assertThat(service.hasRefundableUnusedItems(row.orderNo())).isTrue();
+        assertThat(service.coversAllUnusedItems(row.orderNo(), List.of("DINING"))).isTrue();
+        assertThat(service.suggestedRefundAmountCent(row.orderNo(), Map.of("FAST_PASS", 1), 108800L)).isZero();
+    }
+
+    @Test
     void refundedPackageShouldMarkSubItemsRefundedAndGray() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
@@ -716,7 +759,8 @@ class PackageOrderFulfillmentServiceTest {
                         "MEMBER_COUPON",
                         "会员券 POS 核销",
                         "DINING-FAMILY",
-                        "TPL-DINING"
+                        "TPL-DINING",
+                        null
                 ),
                 new TicketProductView.PackageItem(
                         "TICKET",
@@ -736,6 +780,7 @@ class PackageOrderFulfillmentServiceTest {
                         "ZHIYOUBAO",
                         "智游宝出票",
                         "TICKET-2D",
+                        null,
                         null
                 )
         );
@@ -818,7 +863,8 @@ class PackageOrderFulfillmentServiceTest {
                         "MEMBER_COUPON",
                         "会员券 POS 核销",
                         "DINING-FAMILY",
-                        "TPL-DINING"
+                        "TPL-DINING",
+                        null
                 ),
                 new TicketProductView.PackageItem(
                         "TICKET",
@@ -838,6 +884,7 @@ class PackageOrderFulfillmentServiceTest {
                         "ZHIYOUBAO",
                         "智游宝出票",
                         "TICKET-2D",
+                        null,
                         null
                 ),
                 new TicketProductView.PackageItem(
@@ -858,7 +905,8 @@ class PackageOrderFulfillmentServiceTest {
                         "APK",
                         "扫主二维码核销",
                         "FAST-PASS-80",
-                        null
+                        null,
+                        true
                 )
         );
         return new TicketProductView(

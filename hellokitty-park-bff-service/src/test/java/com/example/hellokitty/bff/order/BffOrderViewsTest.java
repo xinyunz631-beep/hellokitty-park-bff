@@ -48,6 +48,10 @@ class BffOrderViewsTest {
         dining.put("itemType", "DINING");
         dining.put("itemName", "餐饮家庭套餐");
         dining.put("status", "UNUSED");
+        dining.put("unitSettlePriceCent", 39000L);
+        dining.put("unitOriginalPriceCent", 46400L);
+        dining.put("gift", false);
+        dining.put("giftText", "");
         dining.put("trackText", "餐饮家庭套餐，券号 CPN-DINING-1");
         List<Map<String, Object>> packageItems = List.of(dining);
         Map<String, Object> packageDetail = new java.util.LinkedHashMap<>();
@@ -105,6 +109,9 @@ class BffOrderViewsTest {
         ticket.put("itemName", "指定日二日票");
         ticket.put("status", "UNUSED");
         ticket.put("statusText", "待入园");
+        ticket.put("unitSettlePriceCent", 40000L);
+        ticket.put("gift", false);
+        ticket.put("giftText", "");
         ticket.put("codeImage", "data:image/png;base64,AAA");
         ticket.put("qrImage", "data:image/png;base64,BBB");
         ticket.put("ticketVouchers", List.of(Map.of("qrImage", "data:image/png;base64,CCC")));
@@ -172,6 +179,9 @@ class BffOrderViewsTest {
         assertThat(view.packageItems()).hasSize(1);
         assertThat(view.packageItems().get(0)).doesNotContainKeys("codeImage", "qrImage", "ticketVouchers");
         assertThat(view.packageItems().get(0).get("statusText")).isEqualTo("待入园");
+        assertThat(view.packageItems().get(0).get("unitSettlePriceCent")).isEqualTo(40000L);
+        assertThat(view.packageItems().get(0).get("gift")).isEqualTo(false);
+        assertThat(view.packageItems().get(0).get("giftText")).isEqualTo("");
         @SuppressWarnings("unchecked")
         Map<String, Object> qr = (Map<String, Object>) view.packageItems().get(0).get("qr");
         assertThat(qr.get("qrCodePayload")).isEqualTo("ZYB-MAIN");

@@ -252,6 +252,17 @@ public class TicketAdminRepository {
         return toProductView(row);
     }
 
+    public List<TicketProductView.PackageItem> findPackageItems(String productCode) {
+        if (!StringUtils.hasText(productCode)) {
+            return List.of();
+        }
+        TicketProductRow row = ticketAdminMapper.findProductRowByIdentity(productCode.trim());
+        if (row == null) {
+            return List.of();
+        }
+        return readList(row.packageItems(), PACKAGE_ITEM_LIST_TYPE, List.of());
+    }
+
     public TicketProductView upsertProduct(TicketProductUpsertRequest request) {
         return upsertProduct(null, request);
     }
@@ -2118,6 +2129,7 @@ public class TicketAdminRepository {
             if ("MEMBER_COUPON".equals(fulfillmentType) && !StringUtils.hasText(item.couponTemplateId())) {
                 throw new BizException("ADMIN_TICKET_PACKAGE_COUPON_REQUIRED", "发券子项必须填写券模板编号");
             }
+            boolean gift = Boolean.TRUE.equals(item.gift());
             normalized.add(new TicketProductView.PackageItem(
                     itemNo,
                     itemType,
@@ -2125,7 +2137,7 @@ public class TicketAdminRepository {
                     requireText(item.itemName(), "packageItems.itemName"),
                     quantity,
                     item.unitOriginalPriceCent(),
-                    item.unitSettlePriceCent(),
+                    gift ? 0L : item.unitSettlePriceCent(),
                     trimToNull(item.audienceText()),
                     trimToNull(item.location()),
                     trimToNull(item.description()),
@@ -2136,7 +2148,8 @@ public class TicketAdminRepository {
                     fulfillmentType,
                     defaultText(item.fulfillmentTypeText(), packageFulfillmentTypeText(fulfillmentType)),
                     trimToNull(item.refProductCode()),
-                    trimToNull(item.couponTemplateId())
+                    trimToNull(item.couponTemplateId()),
+                    gift
             ));
             index++;
         }

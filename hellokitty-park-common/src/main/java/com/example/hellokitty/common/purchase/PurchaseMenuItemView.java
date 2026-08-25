@@ -1,6 +1,7 @@
 package com.example.hellokitty.common.purchase;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 
 /**
  * 购票列表项对外展示模型。
@@ -24,6 +25,7 @@ public record PurchaseMenuItemView(
         String description,
         String productType,
         String categorySection,
-        String publishStatus
+        String publishStatus,
+        List<PurchasePackageItemView> packageItems
 ) {
 }

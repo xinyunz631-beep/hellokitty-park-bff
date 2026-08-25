@@ -98,8 +98,62 @@ public record TicketProductView(
             String fulfillmentType,
             String fulfillmentTypeText,
             String refProductCode,
-            String couponTemplateId
+            String couponTemplateId,
+            Boolean gift,
+            String giftText
     ) {
+        public PackageItem(
+                String itemNo,
+                String itemType,
+                String itemTypeText,
+                String itemName,
+                int quantity,
+                Long unitOriginalPriceCent,
+                Long unitSettlePriceCent,
+                String audienceText,
+                String location,
+                String description,
+                List<String> includes,
+                String bookingRule,
+                String usageRule,
+                String usageRuleNote,
+                String fulfillmentType,
+                String fulfillmentTypeText,
+                String refProductCode,
+                String couponTemplateId,
+                Boolean gift
+        ) {
+            this(
+                    itemNo,
+                    itemType,
+                    itemTypeText,
+                    itemName,
+                    quantity,
+                    unitOriginalPriceCent,
+                    unitSettlePriceCent,
+                    audienceText,
+                    location,
+                    description,
+                    includes,
+                    bookingRule,
+                    usageRule,
+                    usageRuleNote,
+                    fulfillmentType,
+                    fulfillmentTypeText,
+                    refProductCode,
+                    couponTemplateId,
+                    gift,
+                    Boolean.TRUE.equals(gift) ? "赠品" : ""
+            );
+        }
+
+        public PackageItem {
+            boolean markedGift = Boolean.TRUE.equals(gift);
+            gift = markedGift;
+            giftText = markedGift
+                    ? (giftText == null || giftText.isBlank() ? "赠品" : giftText.trim())
+                    : "";
+        }
     }
 
     public record PackageInfo(

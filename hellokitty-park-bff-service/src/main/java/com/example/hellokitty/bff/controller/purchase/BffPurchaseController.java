@@ -7,6 +7,7 @@ import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.purchase.CmsResourceSlotView;
 import com.example.hellokitty.common.purchase.PurchaseMenuItemView;
+import com.example.hellokitty.common.purchase.PurchasePackageItemView;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -122,7 +123,31 @@ public class BffPurchaseController {
                 firstText(product.notice(), product.refundRule(), product.publishStatus()),
                 product.productType(),
                 product.categorySection(),
-                product.publishStatus()
+                product.publishStatus(),
+                toPurchasePackageItems(product)
+        );
+    }
+
+    private List<PurchasePackageItemView> toPurchasePackageItems(BffTicketRecords.ProductView product) {
+        if (product == null || product.packageItems() == null || product.packageItems().isEmpty()) {
+            return List.of();
+        }
+        return product.packageItems().stream().map(this::toPurchasePackageItem).toList();
+    }
+
+    private PurchasePackageItemView toPurchasePackageItem(BffTicketRecords.PackageItem item) {
+        boolean gift = Boolean.TRUE.equals(item.gift());
+        Long settle = gift ? 0L : item.unitSettlePriceCent();
+        return new PurchasePackageItemView(
+                item.itemNo(),
+                item.itemType(),
+                item.itemTypeText(),
+                item.itemName(),
+                item.quantity(),
+                item.unitOriginalPriceCent(),
+                settle,
+                gift,
+                gift ? firstText(item.giftText(), "赠品") : ""
         );
     }
 

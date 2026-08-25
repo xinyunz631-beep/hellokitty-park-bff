@@ -2,6 +2,7 @@ package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.client.AdminOrderClient;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderListSummary;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketProductView;
 import com.example.hellokitty.adminconfig.dto.order.AdminOrderPageResult;
 import com.example.hellokitty.adminconfig.dto.order.AdminReconciliationListSummary;
 import com.example.hellokitty.adminconfig.dto.order.AdminReconciliationPageResult;
@@ -183,6 +184,8 @@ public class OrderAdminRepository {
 
     private final AdminExportFileStorage exportFileStorage;
 
+    private final TicketAdminRepository ticketAdminRepository;
+
     private final ObjectMapper objectMapper;
 
     public OrderAdminRepository(
@@ -190,12 +193,14 @@ public class OrderAdminRepository {
             AdminOrderClient orderClient,
             AdminExportTaskDispatcher exportTaskDispatcher,
             AdminExportFileStorage exportFileStorage,
+            TicketAdminRepository ticketAdminRepository,
             ObjectMapper objectMapper
     ) {
         this.orderAdminMapper = orderAdminMapper;
         this.orderClient = orderClient;
         this.exportTaskDispatcher = exportTaskDispatcher;
         this.exportFileStorage = exportFileStorage;
+        this.ticketAdminRepository = ticketAdminRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -2157,8 +2162,9 @@ public class OrderAdminRepository {
         TicketFulfillmentHint ticketHint = packageRows.isEmpty()
                 ? null
                 : orderAdminMapper.findTicketFulfillmentHint(row.orderNo());
+        Map<String, TicketProductView.PackageItem> catalogByItemNo = packageCatalogByItemNo(itemRows);
         List<Map<String, Object>> packageItems = packageRows.stream()
-                .map(item -> toPackageItem(row, item, ticketHint))
+                .map(item -> toPackageItem(row, item, ticketHint, catalogByItemNo.get(item.itemNo())))
                 .toList();
         if (!packageItems.isEmpty()) {
             LinkedHashMap<String, Object> packageDetail = new LinkedHashMap<>();
@@ -3349,10 +3355,36 @@ public class OrderAdminRepository {
         }
     }
 
+    private Map<String, TicketProductView.PackageItem> packageCatalogByItemNo(List<OrderItemRow> itemRows) {
+        if (itemRows == null || itemRows.isEmpty() || ticketAdminRepository == null) {
+            return Map.of();
+        }
+        for (OrderItemRow itemRow : itemRows) {
+            if (itemRow == null || !StringUtils.hasText(itemRow.itemId())) {
+                continue;
+            }
+            List<TicketProductView.PackageItem> catalogItems = ticketAdminRepository.findPackageItems(itemRow.itemId());
+            if (catalogItems == null || catalogItems.isEmpty()) {
+                continue;
+            }
+            Map<String, TicketProductView.PackageItem> catalog = new LinkedHashMap<>();
+            for (TicketProductView.PackageItem catalogItem : catalogItems) {
+                if (catalogItem != null && StringUtils.hasText(catalogItem.itemNo())) {
+                    catalog.put(catalogItem.itemNo(), catalogItem);
+                }
+            }
+            if (!catalog.isEmpty()) {
+                return catalog;
+            }
+        }
+        return Map.of();
+    }
+
     private Map<String, Object> toPackageItem(
             OrderRow order,
             PackageFulfillmentRow row,
-            TicketFulfillmentHint ticketHint
+            TicketFulfillmentHint ticketHint,
+            TicketProductView.PackageItem catalog
     ) {
         Map<String, Object> stored = payload(row.payload());
         String itemType = firstText(row.itemType(), "");
@@ -3366,31 +3398,42 @@ public class OrderAdminRepository {
         item.put("itemNo", row.itemNo());
         item.put("itemType", itemType);
         item.put("itemTypeText", packageItemTypeText(itemType));
-        item.put("itemName", firstText(row.itemName(), row.itemNo()));
+        item.put("itemName", catalog != null && StringUtils.hasText(catalog.itemName())
+                ? catalog.itemName()
+                : firstText(row.itemName(), row.itemNo()));
         item.put("quantity", row.quantity());
         item.put("usedQuantity", row.usedQuantity());
-        long unitOriginalPriceCent = parseDisplayAmountCent(stored.get("unitOriginalPriceCent"));
-        long unitSettlePriceCent = parseDisplayAmountCent(stored.get("unitSettlePriceCent"));
+        long unitOriginalPriceCent = catalog != null && catalog.unitOriginalPriceCent() != null
+                ? catalog.unitOriginalPriceCent()
+                : parseDisplayAmountCent(stored.get("unitOriginalPriceCent"));
+        boolean gift = (catalog != null && Boolean.TRUE.equals(catalog.gift())) || boolValue(stored.get("gift"));
+        long unitSettlePriceCent = gift
+                ? 0L
+                : (catalog != null && catalog.unitSettlePriceCent() != null
+                ? Math.max(catalog.unitSettlePriceCent(), 0L)
+                : parseDisplayAmountCent(stored.get("unitSettlePriceCent")));
         long quantity = Math.max(row.quantity(), 0);
         long amountCent = unitSettlePriceCent * quantity;
-        // 管理端商品表金额列：子项展示套餐配置结算价合计；原价一并透出便于核对。
+        // 管理端商品表金额列：优先套餐目录结算价，旧履约单也能跟目录一起改价。
         item.put("unitOriginalPriceCent", unitOriginalPriceCent);
         item.put("unitSettlePriceCent", unitSettlePriceCent);
         item.put("unitPrice", unitSettlePriceCent);
         item.put("totalAmount", amountCent);
         item.put("amountCent", amountCent);
+        item.put("gift", gift);
         item.put("fulfillmentType", fulfillmentType);
         item.put("fulfillmentTypeText", packageFulfillmentTypeText(fulfillmentType));
         item.put("verifySource", row.verifySource());
         item.put("status", status);
         item.put("statusText", packageItemStatusText(status, itemType, row.usedQuantity(), row.quantity(), ticketHint));
         boolean canRefund = "UNUSED".equalsIgnoreCase(status)
-                && !"REFUNDED".equalsIgnoreCase(firstText(order.orderStatus(), ""));
+                && !"REFUNDED".equalsIgnoreCase(firstText(order.orderStatus(), ""))
+                && !gift;
         item.put("lineNo", row.itemNo());
         item.put("canRefund", canRefund);
         item.put("canAfterSale", canRefund);
-        item.put("canRefundText", packageItemRefundText(status, canRefund));
-        item.put("canAfterSaleText", packageItemRefundText(status, canRefund));
+        item.put("canRefundText", packageItemRefundText(status, canRefund, gift));
+        item.put("canAfterSaleText", packageItemRefundText(status, canRefund, gift));
         item.put("refundableQuantity", canRefund ? 1 : 0);
         item.put("refundAmountCent", amountCent);
         item.put("couponNo", couponNo);
@@ -3534,13 +3577,13 @@ public class OrderAdminRepository {
         return "TICKET".equalsIgnoreCase(firstText(itemType)) ? "待入园" : "待使用";
     }
 
-    private String packageItemRefundText(String status, boolean canRefund) {
+    private String packageItemRefundText(String status, boolean canRefund, boolean gift) {
         return switch (firstText(status, "UNUSED").toUpperCase(Locale.ROOT)) {
             case "REFUNDED" -> "已退款";
             case "REFUNDING" -> "退款中";
             case "USED", "PARTIAL" -> "已使用不可退";
             case "FAILED" -> "出票失败不可退";
-            default -> canRefund ? "可退款" : "不可单独退款";
+            default -> gift ? "赠送项目不退款" : (canRefund ? "可退款" : "不可单独退款");
         };
     }
 

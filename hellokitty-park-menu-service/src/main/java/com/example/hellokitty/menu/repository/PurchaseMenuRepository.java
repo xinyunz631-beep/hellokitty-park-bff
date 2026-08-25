@@ -179,7 +179,8 @@ public class PurchaseMenuRepository {
                 record.getDescription(),
                 null,
                 null,
-                null
+                null,
+                List.of()
         );
     }
 

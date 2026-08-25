@@ -8497,6 +8497,7 @@ class UnifiedOrderServiceTest {
                         "ZHIYOUBAO",
                         null,
                         "HKP-PKG-SUMMER-FAM-2D",
+                        null,
                         null
                 )
         );

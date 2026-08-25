@@ -90,7 +90,9 @@ public final class BffTicketRecords {
             String fulfillmentType,
             String fulfillmentTypeText,
             String refProductCode,
-            String couponTemplateId
+            String couponTemplateId,
+            Boolean gift,
+            String giftText
     ) {
     }
 

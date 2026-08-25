@@ -181,7 +181,8 @@ public record TicketProductView(
             String fulfillmentType,
             String fulfillmentTypeText,
             String refProductCode,
-            String couponTemplateId
+            String couponTemplateId,
+            Boolean gift
     ) {
     }
 

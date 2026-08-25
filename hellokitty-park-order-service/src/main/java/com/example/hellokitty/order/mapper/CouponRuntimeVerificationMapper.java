@@ -83,7 +83,8 @@ public interface CouponRuntimeVerificationMapper {
             String couponType,
             long discountAmountCent,
             String codeStatus,
-            String payload
+            String payload,
+            String goodsCode
     ) {
     }
 }
