@@ -396,8 +396,8 @@ public class PromotionService {
                 status,
                 couponReason(status),
                 record.getIssuedAt(),
-                record.getValidStartAt(),
-                record.getValidEndAt(),
+                toShanghaiWallStart(record.getValidStartAt()),
+                toShanghaiWallEnd(record.getValidEndAt()),
                 record.getLockedAt(),
                 record.getUsedAt(),
                 record.getSource(),
@@ -1666,8 +1666,8 @@ public class PromotionService {
                 status,
                 couponReason(status),
                 record.getIssuedAt(),
-                record.getValidStartAt(),
-                record.getValidEndAt(),
+                toShanghaiWallStart(record.getValidStartAt()),
+                toShanghaiWallEnd(record.getValidEndAt()),
                 record.getLockedAt(),
                 record.getUsedAt(),
                 record.getSource(),
@@ -1677,6 +1677,24 @@ public class PromotionService {
                 record.getUsedOrderNo(),
                 firstNonBlank(record.getRefundReturnStatus(), refundReturnStatus(status))
         );
+    }
+
+    /** 对外展示有效期起：东八区自然日 00:00（避免 UTC 序列化后前端截成前一天）。 */
+    private OffsetDateTime toShanghaiWallStart(OffsetDateTime value) {
+        if (value == null) {
+            return null;
+        }
+        LocalDate date = value.atZoneSameInstant(DEFAULT_ZONE).toLocalDate();
+        return date.atTime(LocalTime.MIN).atZone(DEFAULT_ZONE).toOffsetDateTime();
+    }
+
+    /** 对外展示有效期止：东八区自然日 23:59:59。 */
+    private OffsetDateTime toShanghaiWallEnd(OffsetDateTime value) {
+        if (value == null) {
+            return null;
+        }
+        LocalDate date = value.atZoneSameInstant(DEFAULT_ZONE).toLocalDate();
+        return date.atTime(23, 59, 59).atZone(DEFAULT_ZONE).toOffsetDateTime();
     }
 
     private Map<CouponStatus, Long> statusCounts(List<PromotionCouponAssetRecord> records) {
