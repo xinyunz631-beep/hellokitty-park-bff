@@ -72,7 +72,7 @@ public class PackageOrderFulfillmentService {
     private static final String DEFAULT_PACKAGE_REFUND_RULE = "入园后不可部分退；全部项目均未使用可整单退款。";
 
     private static final Set<String> INACTIVE_PACKAGE_ITEM_STATUSES = Set.of(
-            "USED", "FAILED", "REFUNDED", "REFUNDING", "REFUND_APPLYING"
+            "USED", "FAILED", "REFUNDED", "REFUNDING", "REFUND_APPLYING", "EXPIRED"
     );
 
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {
@@ -1621,6 +1621,7 @@ public class PackageOrderFulfillmentService {
             case "REFUNDED" -> "已退款";
             case "REFUNDING" -> "退款中";
             case "REFUND_APPLYING" -> "退款申请中";
+            case "EXPIRED" -> "已失效";
             default -> unusedPackageItemStatusText(itemType);
         };
     }

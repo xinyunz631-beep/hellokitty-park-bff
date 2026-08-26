@@ -2,11 +2,14 @@ package com.example.hellokitty.bff.order;
 
 import com.example.hellokitty.bff.support.MallRuntimeSanitizer;
 import com.example.hellokitty.common.order.OrderPageResult;
+import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderView;
 import com.example.hellokitty.common.promotion.OrderCouponFactView;
 import com.example.hellokitty.common.promotion.OrderRejectedCouponView;
 import com.example.hellokitty.common.promotion.PromotionOrderCouponFactsView;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +21,8 @@ import java.util.Set;
  * Maps internal order-service DTOs to front-facing BFF DTOs.
  */
 public final class BffOrderViews {
+
+    private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
 
     private BffOrderViews() {
     }
@@ -100,7 +105,45 @@ public final class BffOrderViews {
         if (!refundStatusText.isBlank()) {
             return refundStatusText;
         }
+        String visitExpiredStatus = ticketVisitExpiredStatusText(view, orderStatus);
+        if (!visitExpiredStatus.isBlank()) {
+            return visitExpiredStatus;
+        }
         return view.orderStatus();
+    }
+
+    private static String ticketVisitExpiredStatusText(OrderView view, String orderStatus) {
+        if (!"TICKET".equalsIgnoreCase(firstText(view.sceneType()))) {
+            return "";
+        }
+        if (!List.of("PAID", "WAIT_USE", "FULFILLING", "PART_USED", "PARTIALLY_USED", "PARTIALLYUSED").contains(orderStatus)) {
+            return "";
+        }
+        String visitDate = resolveTicketVisitDate(view);
+        if (visitDate.length() < 10) {
+            return "";
+        }
+        LocalDate visit = LocalDate.parse(visitDate.substring(0, 10));
+        if (!visit.isBefore(LocalDate.now(SHANGHAI))) {
+            return "";
+        }
+        return "已失效";
+    }
+
+    private static String resolveTicketVisitDate(OrderView view) {
+        if (view.items() != null) {
+            for (OrderItemView item : view.items()) {
+                if (item.attributes() == null) {
+                    continue;
+                }
+                String visitDate = firstText(item.attributes().get("visitDate"), item.attributes().get("playDate"));
+                if (!visitDate.isBlank()) {
+                    return visitDate;
+                }
+            }
+        }
+        Map<String, String> context = view.context();
+        return firstText(context == null ? null : context.get("visitDate"), context == null ? null : context.get("playDate"));
     }
 
     private static String terminalRefundStatusText(String status) {

@@ -191,6 +191,19 @@ class BffOrderViewsTest {
         assertThat(BffOrderViews.order(order).ticketVouchers().get(0).get("qrImage")).isNull();
     }
 
+    @Test
+    void orderShouldExposeVisitExpiredTicketStatusAsChineseText() {
+        OrderView order = order(
+                "TKT20260826131928000S7222P",
+                "PART_USED",
+                Map.of("visitDate", "2026-08-25")
+        );
+
+        BffOrderView view = BffOrderViews.order(order);
+
+        assertThat(view.orderStatus()).isEqualTo("已失效");
+    }
+
     private OrderView order(String orderNo, String orderStatus, Map<String, String> context) {
         OffsetDateTime time = OffsetDateTime.parse("2026-07-15T12:21:02+08:00");
         return new OrderView(
