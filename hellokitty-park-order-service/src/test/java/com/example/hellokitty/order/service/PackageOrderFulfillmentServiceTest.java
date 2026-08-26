@@ -497,11 +497,6 @@ class PackageOrderFulfillmentServiceTest {
         service.fulfillAfterPaid(row.orderNo(), ignored -> ticketCalls.incrementAndGet());
 
         assertThat(ticketCalls.get()).isEqualTo(1);
-
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<Map<String, Object>> couponRequest = ArgumentCaptor.forClass(Map.class);
-        verify(promotionClient).issuePackageCoupons(couponRequest.capture());
-        assertThat(couponRequest.getValue().get("visitDate")).isEqualTo("2026-08-26");
         verify(lifecycleMapper).updateOrderPackageLink(row.orderNo(), null, "package");
         ArgumentCaptor<String> childOrderNo = ArgumentCaptor.forClass(String.class);
         verify(lifecycleMapper).insertPackageFulfillment(

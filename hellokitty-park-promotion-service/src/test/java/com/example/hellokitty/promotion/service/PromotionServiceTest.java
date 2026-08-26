@@ -1543,59 +1543,6 @@ class PromotionServiceTest {
         }
     }
 
-
-    @Test
-    void issuePackageCouponsShouldBindValidityToVisitDate() {
-        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
-        PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
-        template.setTemplateNo("HKP-PKG-1088-DINING-CASTLE");
-        template.setTemplateName("城堡餐厅家庭套餐兑换券");
-        template.setSceneType("DINING");
-        template.setCouponType("AMOUNT");
-        template.setThresholdAmountCent(0L);
-        template.setDiscountAmountCent(0L);
-        template.setValidityType("FIXED");
-        template.setValidStartAt(OffsetDateTime.parse("2026-08-19T00:00:00+08:00"));
-        template.setValidEndAt(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
-        repository.exchangeTemplate = template;
-        PromotionService service = promotionService(repository);
-
-        Map<String, Object> response = service.issuePackageCoupons(Map.of(
-                "userId", "USER-PACKAGE-1",
-                "orderNo", "TKT20260826110000001HKP01",
-                "source", "PACKAGE_GRANT",
-                "sourceName", "套餐发放",
-                "visitDate", "2026-08-27",
-                "items", List.of(Map.of(
-                        "templateNo", "HKP-PKG-1088-DINING-CASTLE",
-                        "quantity", 1,
-                        "itemNo", "PKG_ITEM_DINING_1"
-                ))
-        ));
-
-        assertThat(response.get("couponNos")).asList().isNotEmpty();
-        assertThat(repository.lastIssuedValidStartAt)
-                .isEqualTo(OffsetDateTime.parse("2026-08-27T00:00:00+08:00"));
-        assertThat(repository.lastIssuedValidEndAt)
-                .isEqualTo(OffsetDateTime.parse("2026-08-27T23:59:59+08:00"));
-        String couponNo = String.valueOf(((List<?>) response.get("couponNos")).get(0));
-        PromotionCouponAssetRecord issued = repository.issuedCoupons.get(couponNo);
-        assertThat(issued.getValidStartAt()).isEqualTo(OffsetDateTime.parse("2026-08-27T00:00:00+08:00"));
-        assertThat(issued.getValidEndAt()).isEqualTo(OffsetDateTime.parse("2026-08-27T23:59:59+08:00"));
-    }
-
-    @Test
-    void issuePackageCouponsShouldRejectMissingVisitDate() {
-        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
-        PromotionService service = promotionService(repository);
-        assertThatThrownBy(() -> service.issuePackageCoupons(Map.of(
-                "userId", "USER-PACKAGE-1",
-                "orderNo", "TKT20260826110000001HKP01",
-                "items", List.of(Map.of("templateNo", "HKP-PKG-1088-DINING-CASTLE", "quantity", 1))
-        ))).isInstanceOf(BizException.class)
-                .hasMessageContaining("游玩日期");
-    }
-
     private static class TrackingPromotionDataRepository implements PromotionDataRepository {
 
         private int backfillCount;
@@ -1623,8 +1570,6 @@ class PromotionServiceTest {
         private String lastIssuedSourceName;
         private String lastIssuedActivityId;
         private String lastIssuedActivityName;
-        private OffsetDateTime lastIssuedValidStartAt;
-        private OffsetDateTime lastIssuedValidEndAt;
         private String lastLockedExchangeCode;
         private String lastMarkedExchangeCode;
         private String lastMarkedExchangeUserId;
@@ -1715,9 +1660,7 @@ class PromotionServiceTest {
                 String activityName,
                 String giftId,
                 String giftObjectId,
-                String batchId,
-                OffsetDateTime validStartAt,
-                OffsetDateTime validEndAt
+                String batchId
         ) {
             issueCount++;
             lastIssuedUserId = userId;
@@ -1726,8 +1669,6 @@ class PromotionServiceTest {
             lastIssuedSourceName = sourceName;
             lastIssuedActivityId = activityId;
             lastIssuedActivityName = activityName;
-            lastIssuedValidStartAt = validStartAt;
-            lastIssuedValidEndAt = validEndAt;
             PromotionCouponAssetRecord record = new PromotionCouponAssetRecord();
             record.setCouponNo(couponNo);
             record.setTemplateNo(template == null ? null : template.getTemplateNo());
@@ -1739,8 +1680,8 @@ class PromotionServiceTest {
             record.setDiscountAmountCent(template == null ? 0L : template.getDiscountAmountCent());
             record.setCouponStatus("AVAILABLE");
             record.setIssuedAt(OffsetDateTime.now());
-            record.setValidStartAt(validStartAt != null ? validStartAt : (template == null ? null : template.getValidStartAt()));
-            record.setValidEndAt(validEndAt != null ? validEndAt : (template == null ? null : template.getValidEndAt()));
+            record.setValidStartAt(template == null ? null : template.getValidStartAt());
+            record.setValidEndAt(template == null ? null : template.getValidEndAt());
             record.setSource(source);
             record.setSourceName(sourceName);
             issuedCoupons.put(couponNo, record);
@@ -1917,11 +1858,5 @@ class PromotionServiceTest {
                     "promotionVoidedCount", 0
             );
         }
-
-        @Override
-        public Map<String, Object> restorePackageGrantCoupons(String userId, String orderNo) {
-            return Map.of("restoredCount", 0, "orderNo", orderNo, "userId", userId);
-        }
-
     }
 }
