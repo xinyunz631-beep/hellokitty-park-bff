@@ -129,7 +129,9 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
             String activityName,
             String giftId,
             String giftObjectId,
-            String batchId
+            String batchId,
+            java.time.OffsetDateTime validStartAt,
+            java.time.OffsetDateTime validEndAt
     ) {
         throw new BizException("PROMOTION_COUPON_REAL_SOURCE_REQUIRED", "优惠券领取需要真实 promotion 数据源");
     }
@@ -295,6 +297,12 @@ public class MockPromotionDataRepository implements PromotionDataRepository {
                 "promotionVoidedCount", 0
         );
     }
+
+    @Override
+    public Map<String, Object> restorePackageGrantCoupons(String userId, String orderNo) {
+        throw new BizException("PROMOTION_COUPON_REAL_SOURCE_REQUIRED", "套餐发券恢复需要真实 promotion 数据源");
+    }
+
 
     private String operationKey(String userId, String idempotencyKey) {
         return userId + ":" + idempotencyKey;

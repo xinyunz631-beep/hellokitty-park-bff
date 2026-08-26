@@ -59,6 +59,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
@@ -550,11 +551,17 @@ public class PromotionService {
         if (!StringUtils.hasText(userId)) {
             throw new BizException("PROMOTION_PACKAGE_USER_REQUIRED", "套餐发券缺少用户");
         }
+        LocalDate visitDate = parseVisitDate(request.get("visitDate"));
+        if (visitDate == null) {
+            throw new BizException("PROMOTION_PACKAGE_VISIT_DATE_REQUIRED", "套餐发券缺少游玩日期");
+        }
         List<Map<String, Object>> items = listMapValue(request.get("items"));
         if (items.isEmpty()) {
             throw new BizException("PROMOTION_PACKAGE_ITEM_REQUIRED", "套餐发券至少需要一个子项");
         }
         OffsetDateTime bizTime = OffsetDateTime.now();
+        OffsetDateTime validStartAt = visitDate.atTime(LocalTime.MIN).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        OffsetDateTime validEndAt = visitDate.atTime(23, 59, 59).atZone(DEFAULT_ZONE).toOffsetDateTime();
         List<String> couponNos = new ArrayList<>();
         for (Map<String, Object> item : items) {
             String templateNo = firstNonBlank(textValue(item.get("templateNo")), textValue(item.get("templateId")));
@@ -577,7 +584,9 @@ public class PromotionService {
                         null,
                         orderNo,
                         textValue(item.get("itemNo")),
-                        orderNo
+                        orderNo,
+                        validStartAt,
+                        validEndAt
                 );
                 couponNos.add(coupon.couponNo());
             }
@@ -1474,11 +1483,54 @@ public class PromotionService {
             String giftObjectId,
             String batchId
     ) {
+        return issueCoupon(
+                userId,
+                template,
+                bizTime,
+                source,
+                sourceName,
+                activityId,
+                activityName,
+                giftId,
+                giftObjectId,
+                batchId,
+                null,
+                null
+        );
+    }
+
+    private PromotionCouponAssetView issueCoupon(
+            String userId,
+            PromotionCouponTemplateRecord template,
+            OffsetDateTime bizTime,
+            String source,
+            String sourceName,
+            String activityId,
+            String activityName,
+            String giftId,
+            String giftObjectId,
+            String batchId,
+            OffsetDateTime validStartAt,
+            OffsetDateTime validEndAt
+    ) {
         if (!"PACKAGE_GRANT".equals(source)) {
             requireClaimable(template);
         }
         String couponNo = nextNo("CP");
-        dataRepository.issueCoupon(couponNo, template, userId, source, sourceName, activityId, activityName, giftId, giftObjectId, batchId);
+        dataRepository.issueCoupon(
+                couponNo,
+                template,
+                userId,
+                source,
+                sourceName,
+                activityId,
+                activityName,
+                giftId,
+                giftObjectId,
+                batchId,
+                validStartAt,
+                validEndAt
+        );
         PromotionCouponAssetRecord asset = dataRepository.findMemberCoupon(userId, couponNo, bizTime);
         if (asset != null) {
             return toAssetView(asset);
@@ -1496,8 +1548,8 @@ public class PromotionService {
                 CouponStatus.AVAILABLE,
                 "可用",
                 bizTime,
-                template.getValidStartAt(),
-                template.getValidEndAt(),
+                validStartAt != null ? validStartAt : template.getValidStartAt(),
+                validEndAt != null ? validEndAt : template.getValidEndAt(),
                 null,
                 null,
                 source,
@@ -1507,6 +1559,18 @@ public class PromotionService {
                 null,
                 "none"
         );
+    }
+
+    private LocalDate parseVisitDate(Object raw) {
+        String text = textValue(raw);
+        if (!StringUtils.hasText(text)) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text.trim().substring(0, Math.min(10, text.trim().length())));
+        } catch (DateTimeParseException | StringIndexOutOfBoundsException exception) {
+            throw new BizException("PROMOTION_PACKAGE_VISIT_DATE_INVALID", "套餐发券游玩日期不合法");
+        }
     }
 
     private void requireClaimable(PromotionCouponTemplateRecord template) {

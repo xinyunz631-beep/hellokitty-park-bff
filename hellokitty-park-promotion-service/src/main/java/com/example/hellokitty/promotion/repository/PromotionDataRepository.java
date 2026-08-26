@@ -85,7 +85,7 @@ public interface PromotionDataRepository {
     /**
      * 发放用户券实例。
      */
-    void issueCoupon(
+    default void issueCoupon(
             String couponNo,
             PromotionCouponTemplateRecord template,
             String userId,
@@ -96,6 +96,39 @@ public interface PromotionDataRepository {
             String giftId,
             String giftObjectId,
             String batchId
+    ) {
+        issueCoupon(
+                couponNo,
+                template,
+                userId,
+                source,
+                sourceName,
+                activityId,
+                activityName,
+                giftId,
+                giftObjectId,
+                batchId,
+                null,
+                null
+        );
+    }
+
+    /**
+     * 发放用户券实例，可覆盖有效起止时间（套餐游玩日券使用）。
+     */
+    void issueCoupon(
+            String couponNo,
+            PromotionCouponTemplateRecord template,
+            String userId,
+            String source,
+            String sourceName,
+            String activityId,
+            String activityName,
+            String giftId,
+            String giftObjectId,
+            String batchId,
+            java.time.OffsetDateTime validStartAt,
+            java.time.OffsetDateTime validEndAt
     );
 
     /**
