@@ -541,7 +541,7 @@ public class PromotionService {
 
     /**
      * 套餐支付成功后按模板发放会员券，供 POS 核销。
-     * 生效日=游玩日当天 00:00，截止日=券模板结束日（通常到年底）。
+     * 有效期=游玩日当天 00:00~23:59（与门票/快速通一致，次日即失效）。
      */
     @Transactional
     public Map<String, Object> issuePackageCoupons(Map<String, Object> request) {
@@ -562,6 +562,7 @@ public class PromotionService {
         }
         OffsetDateTime bizTime = OffsetDateTime.now();
         OffsetDateTime validStartAt = visitDate.atTime(LocalTime.MIN).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        OffsetDateTime validEndAt = visitDate.atTime(23, 59, 59).atZone(DEFAULT_ZONE).toOffsetDateTime();
         List<String> couponNos = new ArrayList<>();
         for (Map<String, Object> item : items) {
             String templateNo = firstNonBlank(textValue(item.get("templateNo")), textValue(item.get("templateId")));
@@ -572,10 +573,6 @@ public class PromotionService {
             PromotionCouponTemplateRecord template = dataRepository.lockTemplateForPackageGrant(templateNo);
             if (template == null) {
                 throw new BizException("PROMOTION_PACKAGE_TEMPLATE_NOT_FOUND", "套餐券模板不存在或已停用");
-            }
-            OffsetDateTime validEndAt = template.getValidEndAt();
-            if (validEndAt == null) {
-                throw new BizException("PROMOTION_PACKAGE_TEMPLATE_END_REQUIRED", "套餐券模板缺少截止日期");
             }
             for (int index = 0; index < quantity; index++) {
                 PromotionCouponAssetView coupon = issueCoupon(
