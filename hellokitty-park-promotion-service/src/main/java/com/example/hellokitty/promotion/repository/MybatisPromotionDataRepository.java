@@ -148,17 +148,19 @@ public class MybatisPromotionDataRepository implements PromotionDataRepository {
             String activityName,
             String giftId,
             String giftObjectId,
-            String batchId,
-            OffsetDateTime validStartAt,
-            OffsetDateTime validEndAt
+            String batchId
     ) {
         int stockAffected = memberCouponMapper.increaseIssuedStock(template.getTemplateNo());
         if (stockAffected == 0) {
             throw new BizException("PROMOTION_COUPON_STOCK_EMPTY", "优惠券库存不足");
         }
         OffsetDateTime issuedAt = OffsetDateTime.now();
-        OffsetDateTime resolvedValidStartAt = validStartAt != null ? validStartAt : issuedAt;
-        OffsetDateTime expiredAt = validEndAt != null ? validEndAt : resolveExpiredAt(template, issuedAt);
+        OffsetDateTime expiredAt = resolveExpiredAt(template, issuedAt);
+        // FIXED：生效窗口跟模板；AFTER_CLAIM：领取时刻起算
+        OffsetDateTime resolvedValidStartAt = VALIDITY_TYPE_AFTER_CLAIM.equalsIgnoreCase(template.getValidityType())
+                || template.getValidStartAt() == null
+                ? issuedAt
+                : template.getValidStartAt();
         int inserted = memberCouponMapper.insertMemberCoupon(
                 couponNo,
                 template.getTemplateNo(),
