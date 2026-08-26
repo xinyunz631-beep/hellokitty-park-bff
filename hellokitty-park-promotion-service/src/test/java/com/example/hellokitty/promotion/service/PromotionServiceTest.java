@@ -19,6 +19,7 @@ import com.example.hellokitty.promotion.dto.PromotionCouponRefundReturnRequest;
 import com.example.hellokitty.promotion.dto.PromotionQuoteItem;
 import com.example.hellokitty.promotion.dto.PromotionQuoteRequest;
 import com.example.hellokitty.promotion.dto.PromotionQuoteResponse;
+import com.example.hellokitty.promotion.dto.PromotionMemberCouponsResponse;
 import com.example.hellokitty.promotion.dto.PromotionReleaseRequest;
 import com.example.hellokitty.promotion.dto.PromotionSnapshotResponse;
 import com.example.hellokitty.promotion.mapper.PromotionSnapshotMapper;
@@ -1541,6 +1542,41 @@ class PromotionServiceTest {
         ) {
             return 1;
         }
+    }
+
+    @Test
+    void memberCouponsShouldExposeValidityInShanghaiCalendarDay() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        PromotionCouponAssetRecord record = new PromotionCouponAssetRecord();
+        record.setCouponNo("CP_DISPLAY_001");
+        record.setTemplateNo("HKP-PKG-1088-MALL-60");
+        record.setCouponName("商品抵扣券60元（满300可用）");
+        record.setUserId("USER10001");
+        record.setSceneType("MALL");
+        record.setCouponType("AMOUNT");
+        record.setThresholdAmountCent(30000L);
+        record.setDiscountAmountCent(6000L);
+        record.setCouponStatus("AVAILABLE");
+        record.setIssuedAt(OffsetDateTime.parse("2026-08-26T13:06:40+08:00"));
+        record.setValidStartAt(OffsetDateTime.parse("2026-08-26T16:00:00Z"));
+        record.setValidEndAt(OffsetDateTime.parse("2026-12-31T15:59:59Z"));
+        record.setSource("PACKAGE_GRANT");
+        record.setSourceName("套餐发放");
+        repository.memberCoupons = List.of(record);
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        PromotionMemberCouponsResponse response = service.memberCoupons(PromotionSceneType.MALL, null, "USER10001", 1, 20);
+
+        assertThat(response.coupons()).hasSize(1);
+        assertThat(response.coupons().get(0).validStartAt()).isEqualTo(OffsetDateTime.parse("2026-08-27T00:00:00+08:00"));
+        assertThat(response.coupons().get(0).validEndAt()).isEqualTo(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
     }
 
     @Test
