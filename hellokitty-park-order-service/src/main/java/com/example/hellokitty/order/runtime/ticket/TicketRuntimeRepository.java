@@ -21,6 +21,7 @@ import com.example.hellokitty.order.mapper.TicketRuntimeMapper.TicketProductRow;
 import com.example.hellokitty.order.mapper.TicketRuntimeMapper.TicketVerificationRow;
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
+import com.example.hellokitty.common.ticket.TicketValidityGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
@@ -946,9 +947,7 @@ public class TicketRuntimeRepository {
             throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_TIMES_EMPTY", "票码剩余核销次数不足");
         }
         OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
-        if (row.validEndAt() != null && row.validEndAt().isBefore(now)) {
-            throw new BizException("ADMIN_TICKET_INSTANCE_VERIFY_EXPIRED", "票码已过有效期");
-        }
+        TicketValidityGuard.ensureWithinValidityWindow(row.visitDate(), row.validStartAt(), row.validEndAt(), now);
         String afterStatus = row.remainingUseTimes() <= 1 ? "used" : "partiallyUsed";
         int affected = ticketAdminMapper.updateTicketInstanceVerified(row.ticketNo(), afterStatus, verifyPoint, operator, now);
         if (affected <= 0) {
