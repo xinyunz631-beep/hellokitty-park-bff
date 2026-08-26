@@ -167,7 +167,7 @@
                     AND COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at) >= #{bizTime})
                 OR
                 (COALESCE(ct.validity_type, 'FIXED') &lt;&gt; 'AFTER_CLAIM'
-                    AND #{bizTime} BETWEEN COALESCE(c.valid_start_at, ct.valid_start_at) AND ct.valid_end_at
+                    AND #{bizTime} BETWEEN COALESCE(c.valid_start_at, ct.valid_start_at) AND COALESCE(c.valid_end_at, c.expired_at, ct.valid_end_at)
                     AND COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at) >= #{bizTime})
           )
           AND (#{holidayMode} = FALSE OR ct.holiday_available = TRUE)

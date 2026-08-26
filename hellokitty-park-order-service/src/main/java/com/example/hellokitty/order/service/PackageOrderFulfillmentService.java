@@ -730,6 +730,7 @@ public class PackageOrderFulfillmentService {
                 );
             }
             payload.put("couponNo", couponNo);
+            payload.put("visitDate", resolveVisitDate(parent).toString());
             if (StringUtils.hasText(couponNo)) {
                 payload.put("qrCodePayload", couponNo);
                 payload.put("qrSource", "COUPON");
@@ -1381,11 +1382,13 @@ public class PackageOrderFulfillmentService {
             log.warn("order.package.coupon.skip itemNo={} reason=missing-template", item.itemNo());
             return null;
         }
+        LocalDate visitDate = resolveVisitDate(parent);
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("userId", parent.userId());
         request.put("orderNo", orderNo);
         request.put("source", "PACKAGE_GRANT");
         request.put("sourceName", "套餐发放");
+        request.put("visitDate", visitDate.toString());
         request.put("items", List.of(Map.of(
                 "templateNo", templateId,
                 "quantity", Math.max(item.quantity(), 1),
