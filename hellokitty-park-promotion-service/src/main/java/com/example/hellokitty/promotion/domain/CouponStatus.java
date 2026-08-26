@@ -21,7 +21,7 @@ public enum CouponStatus {
     USED,
 
     /**
-     * 已过期。
+     * 已失效。
      */
     EXPIRED,
 

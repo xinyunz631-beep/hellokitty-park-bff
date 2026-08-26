@@ -83,7 +83,38 @@ public interface PromotionDataRepository {
     PromotionCouponTemplateRecord lockExchangeTemplate(String userId, String exchangeCode, OffsetDateTime bizTime);
 
     /**
-     * 发放用户券实例。
+     * 发放用户券实例（有效期跟随模板或 AFTER_CLAIM 规则）。
+     */
+    default void issueCoupon(
+            String couponNo,
+            PromotionCouponTemplateRecord template,
+            String userId,
+            String source,
+            String sourceName,
+            String activityId,
+            String activityName,
+            String giftId,
+            String giftObjectId,
+            String batchId
+    ) {
+        issueCoupon(
+                couponNo,
+                template,
+                userId,
+                source,
+                sourceName,
+                activityId,
+                activityName,
+                giftId,
+                giftObjectId,
+                batchId,
+                null,
+                null
+        );
+    }
+
+    /**
+     * 发放用户券实例；可覆盖生效起止（套餐发券按游玩日起、模板截止日期止）。
      */
     void issueCoupon(
             String couponNo,
@@ -95,7 +126,9 @@ public interface PromotionDataRepository {
             String activityName,
             String giftId,
             String giftObjectId,
-            String batchId
+            String batchId,
+            OffsetDateTime validStartAt,
+            OffsetDateTime validEndAt
     );
 
     /**
