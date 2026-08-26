@@ -1559,7 +1559,7 @@ class PromotionServiceTest {
         record.setCouponStatus("AVAILABLE");
         record.setIssuedAt(OffsetDateTime.parse("2026-08-26T13:06:40+08:00"));
         record.setValidStartAt(OffsetDateTime.parse("2026-08-26T16:00:00Z"));
-        record.setValidEndAt(OffsetDateTime.parse("2026-12-31T15:59:59Z"));
+        record.setValidEndAt(OffsetDateTime.parse("2026-08-27T15:59:59Z"));
         record.setSource("PACKAGE_GRANT");
         record.setSourceName("套餐发放");
         repository.memberCoupons = List.of(record);
@@ -1576,11 +1576,11 @@ class PromotionServiceTest {
 
         assertThat(response.coupons()).hasSize(1);
         assertThat(response.coupons().get(0).validStartAt()).isEqualTo(OffsetDateTime.parse("2026-08-27T00:00:00+08:00"));
-        assertThat(response.coupons().get(0).validEndAt()).isEqualTo(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
+        assertThat(response.coupons().get(0).validEndAt()).isEqualTo(OffsetDateTime.parse("2026-08-27T23:59:59+08:00"));
     }
 
     @Test
-    void issuePackageCouponsShouldBindStartToVisitDateAndEndToTemplate() {
+    void issuePackageCouponsShouldBindValidityToVisitDayOnly() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
         template.setTemplateNo("HKP-PKG-1088-MALL-60");
@@ -1616,7 +1616,7 @@ class PromotionServiceTest {
         assertThat(((List<?>) response.get("couponNos"))).hasSize(1);
         assertThat(repository.issueCount).isEqualTo(1);
         assertThat(repository.lastIssuedValidStartAt).isEqualTo(OffsetDateTime.parse("2026-08-28T00:00:00+08:00"));
-        assertThat(repository.lastIssuedValidEndAt).isEqualTo(OffsetDateTime.parse("2026-12-31T23:59:59+08:00"));
+        assertThat(repository.lastIssuedValidEndAt).isEqualTo(OffsetDateTime.parse("2026-08-28T23:59:59+08:00"));
     }
 
     private static class TrackingPromotionDataRepository implements PromotionDataRepository {
