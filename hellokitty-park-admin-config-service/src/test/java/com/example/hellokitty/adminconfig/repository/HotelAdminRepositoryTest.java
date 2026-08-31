@@ -10,11 +10,16 @@ import com.example.hellokitty.adminconfig.mapper.HotelAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.HotelAdminMapper.HotelInventoryAuditLogRow;
 import com.example.hellokitty.adminconfig.mapper.HotelAdminMapper.HotelInventoryRow;
 import com.example.hellokitty.adminconfig.mapper.HotelAdminMapper.HotelRoomRow;
+import com.example.hellokitty.common.error.BizException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -171,6 +176,39 @@ class HotelAdminRepositoryTest {
         assertThat(result.minAvailableStock()).isEqualTo(1);
         assertThat(result.nights()).hasSize(1);
         assertThat(result.nights().get(0).price()).isEqualTo(19900L);
+    }
+
+    @Test
+    void parseApiTimeShouldAcceptDateOnlyAsShanghaiStartOfDay() {
+        OffsetDateTime dateOnly = invokeParseApiTime("2026-09-01");
+        assertThat(dateOnly.getOffset()).isEqualTo(ZoneOffset.ofHours(8));
+        assertThat(dateOnly.toLocalDate()).isEqualTo(LocalDate.parse("2026-09-01"));
+        assertThat(dateOnly.toLocalTime()).isEqualTo(LocalTime.MIDNIGHT);
+
+        OffsetDateTime minutePrecision = invokeParseApiTime("2026-09-01 08:30");
+        assertThat(minutePrecision.toLocalTime()).isEqualTo(LocalTime.of(8, 30));
+
+        try {
+            invokeParseApiTime("09/01/2026");
+            throw new AssertionError("expected ADMIN_HOTEL_TIME_INVALID");
+        } catch (BizException exception) {
+            assertThat(exception.code()).isEqualTo("ADMIN_HOTEL_TIME_INVALID");
+        }
+    }
+
+    private OffsetDateTime invokeParseApiTime(String value) {
+        try {
+            Method method = HotelAdminRepository.class.getDeclaredMethod("parseApiTime", String.class);
+            method.setAccessible(true);
+            return (OffsetDateTime) method.invoke(repository, value);
+        } catch (InvocationTargetException exception) {
+            if (exception.getCause() instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw new IllegalStateException(exception.getCause());
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     @Test

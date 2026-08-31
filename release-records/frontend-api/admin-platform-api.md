@@ -767,6 +767,7 @@ UAT 状态（2026-06-09）：`admin_mall_*` 表和商城权限已存在，登录
 
 - `HotelProfileView` 对齐前端 `HotelProfile`：包含 `hotelId/hotelName/label/heroTitle/heroSubtitle/address/areaText/latitude/longitude/locationName/locationAddress/introText/introRichText/phoneNumber/galleryImages/checkInTimeText/checkOutTimeText/bookingWindowDays/maxNights/maxRooms/publishStatus/channels/effectiveAt/expiredAt/operator/updatedAt`。
 - `HotelRoomView` 对齐前端 `HotelRoomType`，并额外返回 `hotelId` 便于房态和后台联动；`ratePlans` 聚合自独立 `admin_hotel_rate_plan` 表。
+- 酒店资料、房型套餐、入住规则写入 `effectiveAt/expiredAt` 时，后端接受 `YYYY-MM-DD`、`YYYY-MM-DD HH:mm`、`YYYY-MM-DD HH:mm:ss` 和 ISO-8601；只传日期时按东八区当天 `00:00` 生效。非法格式仍返回 `400 ADMIN_HOTEL_TIME_INVALID`。
 - `HotelInventoryDayView.inventoryId` 为房态库存编辑 ID，格式为 `hotelId~roomTypeId~ratePlanId~date`，前端 PUT 时原样放入 path。
 - `HotelInventoryBatchUpdateRequest` 对齐 `hkp-admin` 当前批量房态表单：`priceMode=keep/set/increase/decrease`、`marketPriceMode=keep/set/clear`、`stockMode=keep/set/increase/decrease`；后端会把 `remark` 同步写入限制原因和审计备注。
 - `HotelInventoryBatchUpdateResult` 返回 `affectedDays/affectedItems/batchNo/warnings[]`；没有匹配到房态时不会伪造成功数据。

@@ -1373,17 +1373,27 @@ public class HotelAdminRepository {
         try {
             return OffsetDateTime.parse(trimmed);
         } catch (DateTimeParseException ignored) {
-            try {
-                return LocalDateTime.parse(trimmed, API_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
-            } catch (DateTimeParseException exception) {
-                try {
-                    return LocalDateTime.parse(trimmed, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
-                            .atZone(DEFAULT_ZONE)
-                            .toOffsetDateTime();
-                } catch (DateTimeParseException nested) {
-                    throw new BizException("ADMIN_HOTEL_TIME_INVALID", "时间格式必须为 YYYY-MM-DD HH:mm 或 ISO-8601");
-                }
-            }
+            // continue
+        }
+        try {
+            return LocalDateTime.parse(trimmed, API_TIME_FORMATTER).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException ignored) {
+            // continue
+        }
+        try {
+            return LocalDateTime.parse(trimmed, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+                    .atZone(DEFAULT_ZONE)
+                    .toOffsetDateTime();
+        } catch (DateTimeParseException ignored) {
+            // continue
+        }
+        try {
+            return LocalDate.parse(trimmed).atStartOfDay(DEFAULT_ZONE).toOffsetDateTime();
+        } catch (DateTimeParseException exception) {
+            throw new BizException(
+                    "ADMIN_HOTEL_TIME_INVALID",
+                    "时间格式必须为 YYYY-MM-DD、YYYY-MM-DD HH:mm 或 ISO-8601"
+            );
         }
     }
 
