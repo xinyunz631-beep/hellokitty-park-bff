@@ -59,6 +59,8 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("FROM promotion_member_coupon");
             assertThat(xml).contains("<select id=\"findTicketInstanceByTicketNo\"");
             assertThat(xml).contains("<update id=\"updateTicketInstanceState\">");
+            assertThat(xml).contains("<update id=\"updateTicketInstanceVoided\">");
+            assertThat(xml).contains("<update id=\"restoreTicketInstanceAfterRefundReject\">");
             assertThat(xml).contains("last_verified_at = COALESCE(#{lastVerifiedAt}, last_verified_at)");
             assertThat(xml).contains("extra_payload = CAST(#{extraPayload} AS jsonb)");
             assertThat(xml).doesNotContain("status == 'aftersale'\">\n                    AND order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE', 'CANCELED', 'CANCELLED', 'CLOSED')");

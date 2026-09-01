@@ -375,6 +375,18 @@ public interface OrderLifecycleMapper {
             @Param("now") OffsetDateTime now
     );
 
+    int updateTicketInstanceVoided(
+            @Param("ticketNo") String ticketNo,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
+    int restoreTicketInstanceAfterRefundReject(
+            @Param("ticketNo") String ticketNo,
+            @Param("operator") String operator,
+            @Param("now") OffsetDateTime now
+    );
+
     int insertTicketInstanceOperationLog(
             @Param("logId") String logId,
             @Param("ticketNo") String ticketNo,
