@@ -1867,6 +1867,8 @@ class PosMobileApiServiceTest {
             assertThat(item.quantity()).isEqualTo(1);
             assertThat(item.amountCent()).isEqualTo(1440L);
         });
+        // 返券券号随消息下发，order-service 消费后回滚套餐券子项状态。
+        assertThat(message.returnedCouponNos()).containsExactly("675M9FKD");
     }
 
     private PosMobileApiService service(PosMobileApiSessionRepository sessionRepository,

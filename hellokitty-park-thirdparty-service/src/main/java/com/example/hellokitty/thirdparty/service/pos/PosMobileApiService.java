@@ -477,7 +477,8 @@ public class PosMobileApiService {
                     amountCentOrZero(response.get("actCoin")),
                     refundItems,
                     OffsetDateTime.now().toString(),
-                    MDC.get(TraceIdConstants.TRACE_ID_MDC_KEY)
+                    MDC.get(TraceIdConstants.TRACE_ID_MDC_KEY),
+                    stringListValue(response.get("returnedCouponNos"))
             ));
         } catch (RuntimeException exception) {
             log.warn("thirdparty.pos.order.sync.return.failed orderId={} stage=build errorType={} error={}",

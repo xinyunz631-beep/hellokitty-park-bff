@@ -18,7 +18,8 @@ public record PosReturnConfirmedMessage(
         long returnedActCoinCent,
         List<RefundItem> refundList,
         String returnedAt,
-        String traceId
+        String traceId,
+        List<String> returnedCouponNos
 ) {
 
     /**

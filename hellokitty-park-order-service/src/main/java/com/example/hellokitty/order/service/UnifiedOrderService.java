@@ -4331,6 +4331,47 @@ public class UnifiedOrderService {
                         "refundMethod", "OFFLINE_ORIGINAL"
                 ))
         );
+        markPackageMemberCouponsReturned(message.returnedCouponNos());
+    }
+
+    /**
+     * POS 退货返券回卡包后，对称回写 park_package_fulfillment：套餐券子项从已使用回到未使用，
+     * 否则小程序套餐详情仍显示已使用，与卡包可用券自相矛盾。
+     */
+    private void markPackageMemberCouponsReturned(List<String> returnedCouponNos) {
+        if (returnedCouponNos == null || returnedCouponNos.isEmpty()) {
+            return;
+        }
+        List<String> couponNos = returnedCouponNos.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
+        if (couponNos.isEmpty()) {
+            return;
+        }
+        List<OrderLifecycleMapper.PackageFulfillmentRow> rows =
+                lifecycleMapper.findPackageFulfillmentsByCouponNos(couponNos);
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        for (OrderLifecycleMapper.PackageFulfillmentRow row : rows) {
+            if (row == null || !"MEMBER_COUPON".equalsIgnoreCase(firstNonBlank(row.fulfillmentType(), ""))) {
+                continue;
+            }
+            if ("REFUNDED".equalsIgnoreCase(row.status()) || "REFUNDING".equalsIgnoreCase(row.status())) {
+                continue;
+            }
+            int newUsed = Math.max(0, row.usedQuantity() - 1);
+            String newStatus = newUsed == 0 ? "UNUSED" : "PARTIAL";
+            if (newUsed == row.usedQuantity()
+                    && newStatus.equalsIgnoreCase(firstNonBlank(row.status(), ""))) {
+                continue;
+            }
+            lifecycleMapper.markPackageFulfillmentUsed(row.parentOrderNo(), row.itemNo(), newUsed, newStatus);
+            log.info("order.pos.return.package-coupon.returned parentOrderNo={} itemNo={} couponNo={} used={} status={}",
+                    row.parentOrderNo(), row.itemNo(), row.couponNo(), newUsed, newStatus);
+        }
     }
 
     /**
