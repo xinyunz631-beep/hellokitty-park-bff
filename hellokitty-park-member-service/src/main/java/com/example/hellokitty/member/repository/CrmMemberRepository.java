@@ -829,7 +829,14 @@ public class CrmMemberRepository {
                 .orElseThrow(() -> new BizException("CRM_LEGACY_MEMBER_NOT_FOUND", "未查询到会员信息"));
         CrmMemberProfileView current = findOrCreateProfile(request.identity());
         if (current.memberNo().equals(targetProfile.memberNo())) {
-            throw new BizException("CRM_LEGACY_BIND_CURRENT_MEMBER", "手机号一致,无需绑定");
+            return new CrmLegacyMemberBindView(
+                    current.memberNo(),
+                    resolveLegacyMemberNo(current),
+                    phone,
+                    true,
+                    "已绑定当前会员",
+                    OffsetDateTime.now()
+            );
         }
         CrmMemberProfileView profile = autoBindLegacyProfile(
                 request.identity(),

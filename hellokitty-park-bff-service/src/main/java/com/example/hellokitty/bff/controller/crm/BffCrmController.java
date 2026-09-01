@@ -199,9 +199,24 @@ public class BffCrmController {
                 throw new BizException("MINI_PROGRAM_PHONE_MISSING", "小程序手机号授权未返回可绑定手机号");
             }
             return mapLegacyBindResponse(memberClient.bindLegacyMember(new CrmLegacyMemberBindRequest(identity(user), profilePhone)));
-        } catch (FeignException exception) {
-            return upstreamFailure(exception, "CRM_LEGACY_BIND_UNAVAILABLE", "老会员绑定服务暂不可用");
+        } catch (RuntimeException exception) {
+            FeignException feignException = findFeignException(exception);
+            if (feignException == null) {
+                throw exception;
+            }
+            return upstreamFailure(feignException, "CRM_LEGACY_BIND_UNAVAILABLE", "老会员绑定服务暂不可用");
         }
+    }
+
+    private FeignException findFeignException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof FeignException feignException) {
+                return feignException;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     private CrmMemberIdentity identity(AuthenticatedUser user) {
