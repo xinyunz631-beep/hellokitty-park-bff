@@ -774,12 +774,24 @@ public class PosMobileApiService {
 
     private Map<String, Object> quote(MultiValueMap<String, String> form, CrmMemberCodeResolveView member,
                                       boolean normalizeReturnQuantity) {
-        return requireOk(
-                promotionClient.quote(normalizeReturnQuantity
-                        ? requestMapper.toTryCalcQuotePayload(form, member)
-                        : requestMapper.toQuotePayload(form, member)),
-                "POS_PROMOTION_QUOTE_FAILED"
-        );
+        Map<String, Object> payload = normalizeReturnQuantity
+                ? requestMapper.toTryCalcQuotePayload(form, member)
+                : requestMapper.toQuotePayload(form, member);
+        overlayCatalogUnitPrices(payload);
+        return requireOk(promotionClient.quote(payload), "POS_PROMOTION_QUOTE_FAILED");
+    }
+
+    /**
+     * 礼品兑换对齐 10816033345 / 新人礼-小礼物：试算单价以我们维护的目录价为准，不改 POS 入参。
+     */
+    private void overlayCatalogUnitPrices(Map<String, Object> payload) {
+        for (Map<String, Object> item : listValue(payload.get("items"))) {
+            String itemId = text(item.get("itemId"));
+            long catalogCent = goodsCatalogRepository.findSellPriceCent(itemId);
+            if (catalogCent > 0L) {
+                item.put("unitPriceCent", catalogCent);
+            }
+        }
     }
 
     private PosShendaBillUpload uploadPosRedemptionCouponBillIfNecessary(
@@ -795,6 +807,10 @@ public class PosMobileApiService {
         PosMobileProductLine productLine = redemptionProductLine(form, coupon);
         String goodsCode = productLine == null ? "" : normalizeShendaGoodsCode(productLine.productId());
         long amountCent = productLine == null ? 0L : productLine.unitPriceCent();
+        long catalogCent = goodsCatalogRepository.findSellPriceCent(goodsCode);
+        if (catalogCent > 0L) {
+            amountCent = catalogCent;
+        }
         if (!StringUtils.hasText(goodsCode) || amountCent <= 0L) {
             log.warn("thirdparty.pos.mobileapi.shenda.skip orderId={} memberNo={} couponNo={} reason=missing-product-or-original-price",
                     orderId, member.memberNo(), text(coupon.get("couponNo")));
