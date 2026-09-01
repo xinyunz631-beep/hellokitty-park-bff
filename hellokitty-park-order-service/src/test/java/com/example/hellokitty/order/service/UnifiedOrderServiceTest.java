@@ -7899,6 +7899,111 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void zhiyoubaoReturnCallbackShouldRefundPackageOrderWithRefundingItems() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        PackageOrderFulfillmentService packageOrderFulfillmentService = mock(PackageOrderFulfillmentService.class);
+        service.setPackageOrderFulfillmentService(packageOrderFulfillmentService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 9, 1, 14, 29, 51, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-PKG-RETURN-1",
+                "TKT202606220001",
+                "LINE-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001",
+                "ZTB-PKG-RETURN-001",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\",\"subOrderCode\":\"TKT202606220001-1-1\"}}",
+                null
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "PROD-1",
+                "TICKET",
+                "指定日二日门票（2大1小）",
+                "ticket",
+                "brand",
+                108800L,
+                1,
+                108800L,
+                "{\"visitDate\":\"2026-08-31\"}"
+        );
+        OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
+                "RF2026090114295112485222G",
+                "pendingReview",
+                "{\"requestedAmount\":108800,\"aftersaleStatus\":\"pendingReview\",\"refundSource\":\"MINI_PROGRAM\"}",
+                updatedAt,
+                updatedAt
+        );
+        when(lifecycleMapper.findTicketFulfillmentForCallback("TKT202606220001", "TKT202606220001-1-1", null))
+                .thenReturn(fulfillment);
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findLatestRefundApplication("TKT202606220001")).thenReturn(application);
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(fulfillment));
+        when(lifecycleMapper.findTicketInstancesByOrderNo("TKT202606220001")).thenReturn(List.of());
+        when(lifecycleMapper.findTicketInstanceByTicketNo("ZTB-PKG-RETURN-001")).thenReturn(null);
+        when(lifecycleMapper.updateAftersaleApplication(
+                eq("RF2026090114295112485222G"),
+                eq("completed"),
+                any(String.class),
+                eq("zhiyoubao-callback"),
+                any(OffsetDateTime.class)
+        )).thenReturn(1);
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "PFR2026090114295100HKP001",
+                "refundStatus", "SUCCESS"
+        )));
+        when(promotionClient.refundReturnCoupons(any()))
+                .thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+        // 套餐子项在小程序申请退款时已全部 REFUNDING；回调退款请求只带订单门票行号。
+        when(packageOrderFulfillmentService.packageItemNos("TKT202606220001"))
+                .thenReturn(java.util.Set.of("PKG_ITEM_TICKET_2"));
+        when(packageOrderFulfillmentService.allRefundablePackageItems("TKT202606220001", true))
+                .thenReturn(Map.of("PKG_ITEM_TICKET_2", 1));
+        when(packageOrderFulfillmentService.coversAllUnusedItems("TKT202606220001", Set.of("PKG_ITEM_TICKET_2")))
+                .thenReturn(true);
+
+        OrderOperationResponse response = service.handleZhiyoubaoOrderStatusCallback(
+                new ZhiyoubaoOrderStatusCallbackRequest(
+                        "TKT202606220001",
+                        "TKT202606220001-1-1",
+                        null,
+                        null,
+                        "RETREAT_SUCCESS",
+                        "RETREAT_SUCCESS",
+                        "RETREAT_SUCCESS",
+                        0,
+                        1,
+                        1,
+                        ZhiyoubaoCallbackBusinessType.TICKET_RETURN,
+                        Map.of(
+                                "orderCode", "TKT202606220001",
+                                "subOrderCode", "TKT202606220001-1-1",
+                                "auditStatus", "success",
+                                "status", "RETREAT_SUCCESS",
+                                "returnNum", "1",
+                                "total", "1"
+                        )
+                )
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        assertThat(response.message()).isEqualTo("智游宝退票回调已自动审核并退款");
+        // 回调退款请求带订单行号而非套餐子项号，必须回退为全部可退套餐子项，允许 REFUNDING。
+        verify(packageOrderFulfillmentService).allRefundablePackageItems("TKT202606220001", true);
+        verify(packageOrderFulfillmentService).assertRefundable("TKT202606220001", Set.of("PKG_ITEM_TICKET_2"), true);
+        verify(payClient).refund(argThat(request -> Long.valueOf(13600L).equals(request.get("amountCent"))));
+    }
+
+    @Test
     void duplicateZhiyoubaoReturnCallbackShouldNotRefundAgain() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPayClient payClient = mock(OrderPayClient.class);
