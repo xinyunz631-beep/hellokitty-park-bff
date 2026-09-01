@@ -5222,6 +5222,308 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void createRefundApplicationShouldReturnAllPackageZhiyoubaoTicketsAndVoidFastPassQr() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        PackageOrderFulfillmentService packageOrderFulfillmentService = mock(PackageOrderFulfillmentService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        service.setPackageOrderFulfillmentService(packageOrderFulfillmentService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 9, 1, 14, 29, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT202608311931469259J222G",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                108800L,
+                0L,
+                0L,
+                0L,
+                108800L,
+                "quote-1",
+                "",
+                "[]",
+                "PAY20260831193146",
+                "WAIT_USE",
+                "NONE",
+                "崔晓璐",
+                "15618789180",
+                "",
+                "{\"productType\":\"package\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐",
+                "package",
+                "brand",
+                108800L,
+                1,
+                108800L,
+                "{\"productType\":\"package\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow firstTicket = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-1",
+                "TKT202608311931469259J222G",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202608311931469259J222G-1-1",
+                "TKT202608311931469259J222G-1-1",
+                "{\"fields\":{\"subOrderCode\":\"TKT202608311931469259J222G-1-1\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow secondTicket = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-2",
+                "TKT202608311931469259J222G",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202608311931469259J222G-1-2",
+                "TKT202608311931469259J222G-1-2",
+                "{\"fields\":{\"subOrderCode\":\"TKT202608311931469259J222G-1-2\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow thirdTicket = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-3",
+                "TKT202608311931469259J222G",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202608311931469259J222G-1-3",
+                "TKT202608311931469259J222G-1-3",
+                "{\"fields\":{\"subOrderCode\":\"TKT202608311931469259J222G-1-3\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow fastPassFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-FAST-1",
+                "TKT202608311931469259J222G",
+                "PKG-PKG_ITEM_MASCOT_5-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "LOCAL",
+                "TK202608311931590309J222C",
+                "TK202608311931590309J222C",
+                "{}",
+                null
+        );
+        OrderLifecycleMapper.TicketInstanceRow fastPassInstance = new OrderLifecycleMapper.TicketInstanceRow(
+                "TK202608311931590309J222C",
+                "TKT202608311931469259J222G",
+                "80元明星见面会（派对秀场）",
+                "unused",
+                1,
+                1,
+                0,
+                "none"
+        );
+        OrderLifecycleMapper.TicketInstanceRow zhiyoubaoInstance = new OrderLifecycleMapper.TicketInstanceRow(
+                "TKT202608311931469259J222G-1-1",
+                "TKT202608311931469259J222G",
+                "成人票（1日升级2日）",
+                "unused",
+                1,
+                1,
+                0,
+                "none"
+        );
+        Map<String, Integer> selectedItems = Map.of(
+                "PKG_ITEM_TICKET_2", 1,
+                "PKG_ITEM_DINING_1", 1,
+                "PKG_ITEM_PHOTO_3", 1
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202608311931469259J222G")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202608311931469259J222G")).thenReturn(List.of(item));
+        when(lifecycleMapper.findLatestRefundApplication("TKT202608311931469259J222G")).thenReturn(null);
+        when(lifecycleMapper.sumSuccessfulRefundAmountCent("TKT202608311931469259J222G")).thenReturn(0L);
+        when(packageOrderFulfillmentService.packageItemNos("TKT202608311931469259J222G"))
+                .thenReturn(Set.of(
+                        "PKG_ITEM_TICKET_2",
+                        "PKG_ITEM_DINING_1",
+                        "PKG_ITEM_PHOTO_3",
+                        "PKG_ITEM_MASCOT_5"
+                ));
+        when(packageOrderFulfillmentService.allRefundablePackageItems("TKT202608311931469259J222G", false))
+                .thenReturn(selectedItems);
+        when(packageOrderFulfillmentService.suggestedRefundAmountCent(eq("TKT202608311931469259J222G"), any(), anyLong()))
+                .thenReturn(108800L);
+        when(packageOrderFulfillmentService.coversRemainingPaidItems(eq("TKT202608311931469259J222G"), any()))
+                .thenReturn(true);
+        when(packageOrderFulfillmentService.giftItemNos("TKT202608311931469259J222G"))
+                .thenReturn(Set.of("PKG_ITEM_MASCOT_5"));
+        when(packageOrderFulfillmentService.includesZhiyoubaoTicketItem(eq("TKT202608311931469259J222G"), any()))
+                .thenReturn(true);
+        when(lifecycleMapper.findFulfillments("TKT202608311931469259J222G", "TICKET", "ZHIYOUBAO"))
+                .thenReturn(List.of(firstTicket, secondTicket, thirdTicket));
+        when(lifecycleMapper.findFulfillments("TKT202608311931469259J222G", "TICKET", null))
+                .thenReturn(List.of(firstTicket, secondTicket, thirdTicket, fastPassFulfillment));
+        when(lifecycleMapper.findTicketInstancesByOrderNo("TKT202608311931469259J222G"))
+                .thenReturn(List.of(fastPassInstance, zhiyoubaoInstance));
+        when(lifecycleMapper.updateTicketInstanceVoided(any(), any(), any())).thenReturn(1);
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202608311931469259J222G")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "queryOrder",
+                "0",
+                "成功",
+                "<PWBResponse><returnNum>0</returnNum></PWBResponse>",
+                Map.of("returnNum", "0")
+        ));
+        when(thirdPartyService.batchReturnZhiyoubaoTickets(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "returnTicket",
+                "0",
+                "成功",
+                "",
+                Map.of("retreatBatchNo", "RETREAT-PKG-ALL-3")
+        ));
+
+        OrderOperationResponse response = service.createRefundApplication(
+                "external-user-1",
+                "TKT202608311931469259J222G",
+                new OrderRefundRequest(null, List.of(), "用户小程序申请退款"),
+                "mini-program-order-refund"
+        );
+
+        assertThat(response.operation()).isEqualTo("REFUND_APPLY");
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(thirdPartyService).batchReturnZhiyoubaoTickets(argThat(items ->
+                items != null
+                        && items.size() == 3
+                        && items.stream().mapToInt(itemRow -> itemRow.returnNum()).sum() == 3
+        ));
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(lifecycleMapper).updateTicketInstanceVoided(eq("TK202608311931590309J222C"), eq("order-service"), any());
+        verify(lifecycleMapper).updateTicketInstanceVoided(eq("TKT202608311931469259J222G-1-1"), eq("order-service"), any());
+        verify(payClient, never()).refund(any());
+    }
+
+    @Test
+    void rejectRefundApplicationShouldRestoreLocalFastPassQrOnly() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        PackageOrderFulfillmentService packageOrderFulfillmentService = mock(PackageOrderFulfillmentService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), mock(OrderPayClient.class), mock(OrderThirdPartyService.class));
+        service.setPackageOrderFulfillmentService(packageOrderFulfillmentService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 9, 1, 15, 0, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = new OrderLifecycleMapper.OrderRow(
+                "TKT202608311931469259J222G",
+                "external-user-1",
+                "WECHAT",
+                "wx-test",
+                "openid-test",
+                "TICKET",
+                "WAIT_USE",
+                "WECHAT",
+                "WECHAT",
+                "L3",
+                108800L,
+                0L,
+                0L,
+                0L,
+                108800L,
+                "quote-1",
+                "",
+                "[]",
+                "PAY20260831193146",
+                "WAIT_USE",
+                "NONE",
+                "崔晓璐",
+                "15618789180",
+                "",
+                "{\"productType\":\"package\"}",
+                updatedAt.minusMinutes(10),
+                updatedAt.minusHours(1),
+                updatedAt
+        );
+        OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
+                "RF2026090114295112485222G",
+                "pendingReview",
+                "{\"orderNo\":\"TKT202608311931469259J222G\",\"packageRefundItems\":[{\"itemNo\":\"PKG_ITEM_TICKET_2\"}]}",
+                updatedAt,
+                updatedAt
+        );
+        OrderLifecycleMapper.FulfillmentRow fastPassFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-FAST-1",
+                "TKT202608311931469259J222G",
+                "PKG-PKG_ITEM_MASCOT_5-1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "LOCAL",
+                "TK202608311931590309J222C",
+                "TK202608311931590309J222C",
+                "{}",
+                null
+        );
+        OrderLifecycleMapper.TicketInstanceRow fastPassInstance = new OrderLifecycleMapper.TicketInstanceRow(
+                "TK202608311931590309J222C",
+                "TKT202608311931469259J222G",
+                "80元明星见面会（派对秀场）",
+                "voided",
+                1,
+                0,
+                0,
+                "processing"
+        );
+        OrderLifecycleMapper.TicketInstanceRow zhiyoubaoInstance = new OrderLifecycleMapper.TicketInstanceRow(
+                "TKT202608311931469259J222G-1-1",
+                "TKT202608311931469259J222G",
+                "成人票（1日升级2日）",
+                "voided",
+                1,
+                0,
+                0,
+                "processing"
+        );
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202608311931469259J222G")).thenReturn(row);
+        when(lifecycleMapper.findAftersaleApplication("RF2026090114295112485222G")).thenReturn(application);
+        when(packageOrderFulfillmentService.refundingItemNos("TKT202608311931469259J222G"))
+                .thenReturn(Set.of("PKG_ITEM_TICKET_2", "PKG_ITEM_MASCOT_5"));
+        when(packageOrderFulfillmentService.giftItemNos("TKT202608311931469259J222G"))
+                .thenReturn(Set.of("PKG_ITEM_MASCOT_5"));
+        when(lifecycleMapper.findTicketInstancesByOrderNo("TKT202608311931469259J222G"))
+                .thenReturn(List.of(fastPassInstance, zhiyoubaoInstance));
+        when(lifecycleMapper.findFulfillments("TKT202608311931469259J222G", "TICKET", null))
+                .thenReturn(List.of(fastPassFulfillment));
+        when(lifecycleMapper.restoreTicketInstanceAfterRefundReject(eq("TK202608311931590309J222C"), any(), any()))
+                .thenReturn(1);
+
+        OrderOperationResponse response = service.rejectRefundApplication(
+                "external-user-1",
+                "TKT202608311931469259J222G",
+                "RF2026090114295112485222G",
+                "驳回"
+        );
+
+        assertThat(response.operation()).isEqualTo("REFUND_REJECT");
+        verify(lifecycleMapper).restoreTicketInstanceAfterRefundReject(
+                eq("TK202608311931590309J222C"),
+                eq("order-service"),
+                any()
+        );
+        verify(lifecycleMapper, never()).restoreTicketInstanceAfterRefundReject(
+                eq("TKT202608311931469259J222G-1-1"),
+                any(),
+                any()
+        );
+    }
+
+    @Test
     void createRefundApplicationShouldReturnOnlySelectedQuantityToZhiyoubao() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);

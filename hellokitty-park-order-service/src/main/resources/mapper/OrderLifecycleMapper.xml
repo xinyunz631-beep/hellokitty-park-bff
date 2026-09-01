@@ -1206,6 +1206,35 @@
            AND deleted = FALSE
     </update>
 
+    <update id="updateTicketInstanceVoided">
+        UPDATE admin_ticket_instance
+           SET status = 'voided',
+               remaining_use_times = 0,
+               refund_status = 'processing',
+               voided_at = #{now},
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+           AND status IN ('unused', 'partiallyUsed')
+    </update>
+
+    <update id="restoreTicketInstanceAfterRefundReject">
+        UPDATE admin_ticket_instance
+           SET status = 'unused',
+               remaining_use_times = GREATEST(total_use_times - used_times, 0),
+               refund_status = 'none',
+               voided_at = NULL,
+               updated_by = #{operator},
+               updated_at = #{now},
+               version = version + 1
+         WHERE ticket_no = #{ticketNo}
+           AND deleted = FALSE
+           AND status = 'voided'
+           AND refund_status = 'processing'
+    </update>
+
     <update id="updateTicketInstanceState">
         UPDATE admin_ticket_instance
            SET status = #{status},
