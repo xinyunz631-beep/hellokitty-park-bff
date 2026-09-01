@@ -16,6 +16,37 @@ public class PosGoodsCatalogRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    public long findSellPriceCent(String productId) {
+        if (!StringUtils.hasText(productId)) {
+            return 0L;
+        }
+        Long price = jdbcTemplate.query(
+                """
+                        SELECT price
+                          FROM (
+                                SELECT p.min_price AS price, 1 AS rank
+                                  FROM admin_mall_product p
+                                 WHERE p.deleted = FALSE
+                                   AND (p.spu_id = ? OR p.product_code = ?)
+                                   AND COALESCE(p.min_price, 0) > 0
+                                UNION ALL
+                                SELECT g.sell_price_cent AS price, 2 AS rank
+                                  FROM admin_shenda_goods_master g
+                                 WHERE g.deleted = FALSE
+                                   AND g.goods_code = ?
+                                   AND COALESCE(g.sell_price_cent, 0) > 0
+                          ) t
+                         ORDER BY rank ASC
+                         LIMIT 1
+                        """,
+                rs -> rs.next() ? rs.getLong("price") : 0L,
+                productId.trim(),
+                productId.trim(),
+                productId.trim()
+        );
+        return price == null ? 0L : Math.max(price, 0L);
+    }
+
     public String findItemName(String productId) {
         if (!StringUtils.hasText(productId)) {
             return "";

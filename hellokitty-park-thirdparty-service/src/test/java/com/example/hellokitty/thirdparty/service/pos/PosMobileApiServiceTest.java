@@ -1407,6 +1407,50 @@ class PosMobileApiServiceTest {
     }
 
     @Test
+    void confirmOrderShouldUploadDiningGiftUsingCatalogPriceLikePostcard() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("CYPOS-DINING-CATALOG-1")).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(diningCouponQuote()));
+        when(promotionClient.lock(any())).thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-DINING-CATALOG-1")));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        ShendaMobileApiClient shendaMobileApiClient = mock(ShendaMobileApiClient.class);
+        when(shendaMobileApiClient.uploadBill(any()))
+                .thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+        PosGoodsCatalogRepository catalogRepository = mock(PosGoodsCatalogRepository.class);
+        when(catalogRepository.findSellPriceCent("20100066527")).thenReturn(39000L);
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                memberClient, promotionClient, shendaMobileApiClient, catalogRepository);
+        MultiValueMap<String, String> form = orderForm("675M9FKD");
+        form.set("productInfo", "20100066527,1,1.00");
+        form.add("billNum", "CYPOS-DINING-CATALOG-1");
+
+        service.confirmOrder(form);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> quoteCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(promotionClient).quote(quoteCaptor.capture());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> quoteItems = (List<Map<String, Object>>) quoteCaptor.getValue().get("items");
+        assertThat(quoteItems.getFirst()).containsEntry("unitPriceCent", 39000L);
+        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
+                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(shendaMobileApiClient).uploadBill(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().goodsInfo()).singleElement().satisfies(goods -> {
+            assertThat(goods.get("goodscode")).isEqualTo("20100066527");
+            assertThat(goods.get("sellprice")).isEqualTo("390.00");
+            assertThat(goods.get("PaySum")).isEqualTo("390.00");
+        });
+    }
+
+    @Test
     void confirmOrderShouldUsePromotionSnapshotForEachShendaFailureCompensation() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
@@ -1822,7 +1866,26 @@ class PosMobileApiServiceTest {
                 memberClient,
                 promotionClient,
                 shendaMobileApiClient,
-                callLogRepository
+                callLogRepository,
+                mock(PosGoodsCatalogRepository.class)
+        );
+    }
+
+    private PosMobileApiService service(PosMobileApiSessionRepository sessionRepository,
+                                        PosMobileOrderRepository orderRepository,
+                                        PosMemberClient memberClient,
+                                        PosPromotionClient promotionClient,
+                                        ShendaMobileApiClient shendaMobileApiClient,
+                                        PosGoodsCatalogRepository goodsCatalogRepository) {
+        return service(
+                sessionRepository,
+                orderRepository,
+                statefulShendaTaskRepository(PosShendaRefundStage.PENDING),
+                memberClient,
+                promotionClient,
+                shendaMobileApiClient,
+                mock(ThirdPartyApiCallLogRepository.class),
+                goodsCatalogRepository
         );
     }
 
@@ -1833,6 +1896,26 @@ class PosMobileApiServiceTest {
                                         PosPromotionClient promotionClient,
                                         ShendaMobileApiClient shendaMobileApiClient,
                                         ThirdPartyApiCallLogRepository callLogRepository) {
+        return service(
+                sessionRepository,
+                orderRepository,
+                shendaRefundTaskRepository,
+                memberClient,
+                promotionClient,
+                shendaMobileApiClient,
+                callLogRepository,
+                mock(PosGoodsCatalogRepository.class)
+        );
+    }
+
+    private PosMobileApiService service(PosMobileApiSessionRepository sessionRepository,
+                                        PosMobileOrderRepository orderRepository,
+                                        PosShendaRefundTaskRepository shendaRefundTaskRepository,
+                                        PosMemberClient memberClient,
+                                        PosPromotionClient promotionClient,
+                                        ShendaMobileApiClient shendaMobileApiClient,
+                                        ThirdPartyApiCallLogRepository callLogRepository,
+                                        PosGoodsCatalogRepository goodsCatalogRepository) {
         PosMobileApiProperties properties = new PosMobileApiProperties();
         properties.setEnabled(true);
         properties.setUsername("system");
@@ -1850,7 +1933,7 @@ class PosMobileApiServiceTest {
                 new PosMobileRequestMapper(),
                 new PosMemberClientExceptionTranslator(JsonMapper.builder().findAndAddModules().build()),
                 posOrderSyncPublisher,
-                mock(PosGoodsCatalogRepository.class)
+                goodsCatalogRepository
         );
     }
 
