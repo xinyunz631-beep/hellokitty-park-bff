@@ -10557,7 +10557,9 @@ public class UnifiedOrderService {
             }
         }
         if (selected.isEmpty()) {
-            return Map.of();
+            // 套餐限购 1 份、整单退：智游宝退票回调只带订单门票行号，不带套餐子项号，
+            // 此时仍按全部可退子项退款，否则 assertRefundable 会把 REFUNDING 中的套餐拒之门外。
+            return packageOrderFulfillmentService.allRefundablePackageItems(orderNo, allowPendingRefund);
         }
         return packageOrderFulfillmentService.validatePackageRefundItems(orderNo, selected, allowPendingRefund);
     }
