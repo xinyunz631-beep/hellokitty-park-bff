@@ -171,7 +171,7 @@ public class PosMobileApiService {
             }
         }
         Map<String, Object> quote = quote(form, member, true);
-        return quoteResponse(form, member, quote, true);
+        return overlayGiftReceiptOriginalAmounts(quoteResponse(form, member, quote, true));
     }
 
     public Map<String, Object> confirmOrder(MultiValueMap<String, String> form) {
@@ -2151,7 +2151,45 @@ public class PosMobileApiService {
     private Map<String, Object> publicConfirmResponse(Map<String, Object> persistedResponse) {
         Map<String, Object> response = new LinkedHashMap<>(persistedResponse);
         INTERNAL_CONFIRM_RESPONSE_KEYS.forEach(response::remove);
-        return response;
+        return overlayGiftReceiptOriginalAmounts(response);
+    }
+
+    /**
+     * 礼品券应付为 0，旧 POS 小票合计却读 productList.itemAmount。
+     * 试算/确认对外回原价行金额，现金应付仍是 amount=0；落库快照保持 0，避免退货弹出应退现金。
+     */
+    private Map<String, Object> overlayGiftReceiptOriginalAmounts(Map<String, Object> response) {
+        if (response == null || response.isEmpty() || !hasGiftPromoCode(response)) {
+            return response;
+        }
+        if (amountCentOrZero(response.get("amount")) > 0L) {
+            return response;
+        }
+        List<Map<String, Object>> originalList = listValue(response.get("productList"));
+        if (originalList.isEmpty()) {
+            return response;
+        }
+        List<Map<String, Object>> productList = new ArrayList<>();
+        boolean changed = false;
+        for (Map<String, Object> item : originalList) {
+            Map<String, Object> copy = new LinkedHashMap<>(item);
+            if (amountCentOrZero(copy.get("itemAmount")) <= 0L) {
+                long catalogCent = goodsCatalogRepository.findSellPriceCent(text(copy.get("productId")));
+                long unit = catalogCent > 0L ? catalogCent : amountCentOrZero(copy.get("price"));
+                int qty = Math.max(Math.abs(intValue(copy.get("quantity"), 1)), 1);
+                if (unit > 0L) {
+                    copy.put("itemAmount", yuan(unit * (long) qty));
+                    changed = true;
+                }
+            }
+            productList.add(copy);
+        }
+        if (!changed) {
+            return response;
+        }
+        Map<String, Object> overlaid = new LinkedHashMap<>(response);
+        overlaid.put("productList", productList);
+        return overlaid;
     }
 
     private String first(MultiValueMap<String, String> form, String key) {

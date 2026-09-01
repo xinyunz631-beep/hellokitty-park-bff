@@ -1655,8 +1655,8 @@ class PosMobileApiServiceTest {
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat((BigDecimal) item.get("price")).isEqualByComparingTo("79.00");
-            // 旧 POS 付款页按 itemAmount 收款；GIFT 全额兑换必须为 0，不能加回券前基数。
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("0.00");
+            // 礼品券现金应付为 0，小票合计读 itemAmount，需回原价，否则合计打成 0。
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("79.00");
         });
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> selectedCoupons =
@@ -1666,6 +1666,38 @@ class PosMobileApiServiceTest {
             assertThat((BigDecimal) coupon.get("amount")).isEqualByComparingTo("77.42");
             assertThat((BigDecimal) coupon.get("value")).isEqualByComparingTo("77.42");
             assertThat(coupon).doesNotContainKey("price");
+        });
+    }
+
+    @Test
+    void tryCalcOrderShouldPrintDiningGiftCatalogPriceOnReceiptTotal() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(zeroValueGiftCouponQuote()));
+        PosGoodsCatalogRepository catalogRepository = mock(PosGoodsCatalogRepository.class);
+        when(catalogRepository.findSellPriceCent("20100073929")).thenReturn(39000L);
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient, mock(ShendaMobileApiClient.class), catalogRepository);
+        MultiValueMap<String, String> form = orderForm("6260704000001973");
+        form.set("productInfo", "20100073929,1,0.00,1@@");
+        form.set("productStoreId", "001");
+        form.set("storeType", "dinRoom");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("0.00");
+        assertThat((BigDecimal) response.get("productAmount")).isEqualByComparingTo("79.00");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item -> {
+            assertThat(item.get("productId")).isEqualTo("20100073929");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("390.00");
         });
     }
 
