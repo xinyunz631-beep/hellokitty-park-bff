@@ -670,7 +670,7 @@ class CrmMemberRepositoryTest {
     }
 
     @Test
-    void bindLegacyMemberShouldRejectWhenPhoneAlreadyBelongsToCurrentMember() {
+    void bindLegacyMemberShouldSucceedWhenPhoneAlreadyBelongsToCurrentMember() {
         JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         @SuppressWarnings("unchecked")
@@ -705,11 +705,12 @@ class CrmMemberRepositoryTest {
                 JsonMapper.builder().findAndAddModules().build()
         );
 
-        assertThatThrownBy(() -> repository.bindLegacyMember(new CrmLegacyMemberBindRequest(identity, "15618789180")))
-                .isInstanceOf(BizException.class)
-                .hasMessage("手机号一致,无需绑定")
-                .extracting("code")
-                .isEqualTo("CRM_LEGACY_BIND_CURRENT_MEMBER");
+        var result = repository.bindLegacyMember(new CrmLegacyMemberBindRequest(identity, "15618789180"));
+
+        assertThat(result.bound()).isTrue();
+        assertThat(result.memberNo()).isEqualTo("MBR_CURRENT");
+        assertThat(result.phone()).isEqualTo("15618789180");
+        assertThat(result.message()).isEqualTo("已绑定当前会员");
         verify(jdbcTemplate, never()).update(
                 argThat(sql -> sql != null && sql.contains("INSERT INTO crm_legacy_member_bind")),
                 any(),
