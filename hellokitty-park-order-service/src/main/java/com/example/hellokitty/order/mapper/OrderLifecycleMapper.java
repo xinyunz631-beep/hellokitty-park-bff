@@ -487,6 +487,10 @@ public interface OrderLifecycleMapper {
 
     List<PackageFulfillmentRow> findPackageFulfillments(@Param("parentOrderNo") String parentOrderNo);
 
+    List<PackageFulfillmentRow> findPackageFulfillmentsByCouponNos(@Param("couponNos") List<String> couponNos);
+
+    List<CouponStatusRow> findCouponStatuses(@Param("couponNos") List<String> couponNos);
+
     int markPackageFulfillmentUsed(
             @Param("parentOrderNo") String parentOrderNo,
             @Param("itemNo") String itemNo,
@@ -706,6 +710,12 @@ public interface OrderLifecycleMapper {
             String status,
             String couponNo,
             String payload
+    ) {
+    }
+
+    record CouponStatusRow(
+            String couponNo,
+            String couponStatus
     ) {
     }
 }

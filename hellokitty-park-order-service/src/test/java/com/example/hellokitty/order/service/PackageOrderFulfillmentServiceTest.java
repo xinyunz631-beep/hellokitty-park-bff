@@ -118,6 +118,45 @@ class PackageOrderFulfillmentServiceTest {
     }
 
     @Test
+    void diningItemShouldShowUsedWhenCouponAlreadyUsedButFulfillmentStillUnused() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        TicketRuntimeRepository ticketRuntimeRepository = mock(TicketRuntimeRepository.class);
+        PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
+                lifecycleMapper,
+                ticketRuntimeRepository,
+                mock(OrderPromotionClient.class),
+                objectMapper
+        );
+        OrderRow row = parentOrder();
+        when(lifecycleMapper.findOrderItems(row.orderNo())).thenReturn(List.of(packageLine()));
+        when(ticketRuntimeRepository.findProduct("PKG-1088")).thenReturn(packageProduct());
+        when(lifecycleMapper.findPackageFulfillments(row.orderNo())).thenReturn(List.of(
+                fulfillment("DINING", "DINING", "餐饮家庭套餐", "MEMBER_COUPON", "POS", "UNUSED", "CPN-DINING-1", """
+                        {"productCode":"DINING-FAMILY","couponNo":"CPN-DINING-1","qrCodePayload":"CPN-DINING-1","qrSource":"COUPON"}
+                        """)
+        ));
+        when(lifecycleMapper.findCouponStatuses(List.of("CPN-DINING-1"))).thenReturn(List.of(
+                new OrderLifecycleMapper.CouponStatusRow("CPN-DINING-1", "USED")
+        ));
+
+        Map<String, Object> itemDetail = service.itemDetail(row, "DINING");
+
+        assertThat(itemDetail.get("status")).isEqualTo("USED");
+        assertThat(itemDetail.get("statusText")).isEqualTo("已使用");
+        assertThat(itemDetail.get("canUse")).isEqualTo(false);
+        assertThat(itemDetail.get("qrDisplayStatus")).isEqualTo("GRAY");
+        assertThat(itemDetail.get("usedQuantity")).isEqualTo(1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> vouchers = (List<Map<String, Object>>) itemDetail.get("ticketVouchers");
+        assertThat(vouchers).singleElement().satisfies(voucher -> {
+            assertThat(voucher.get("source")).isEqualTo("COUPON");
+            assertThat(voucher.get("ticketStatus")).isEqualTo("USED");
+            assertThat(voucher.get("usedNum")).isEqualTo(1);
+            assertThat(voucher.get("ticketCode")).isEqualTo("CPN-DINING-1");
+        });
+    }
+
+    @Test
     void coversAllUnusedItemsShouldIgnoreUsedAndAlreadyRefunded() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         PackageOrderFulfillmentService service = new PackageOrderFulfillmentService(
