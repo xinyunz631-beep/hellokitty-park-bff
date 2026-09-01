@@ -4,7 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-09-01 | [订单列表查券去掉不存在的 deleted](changes/2026-09-01-order-list-coupon-status-no-deleted.md) | 小程序、hkp-mp | 缺陷修复 | `GET /api/order/orders`、`GET /api/bff/orders` | 套餐订单列表不再因券表无 `deleted` 字段 500 | 待发生产 `order` |
+| 2026-09-01 | [礼品兑换小票合计回原价](changes/2026-09-01-pos-gift-receipt-total.md) | POS | 行为修复 | POS `tryCalcOrder`/`confirmOrder` | 礼品兑换小票合计按目录原价（餐饮 390），实收仍 0 | 待发生产 `thirdparty` |
 | 2026-09-01 | [小程序申请退款即门店退票并失效快速通](changes/2026-09-01-refund-apply-void-fastpass.md) | 小程序、hkp-mp、验票机 | 行为修复 | `POST /api/bff/orders/{orderNo}/refund-apply` | 申请后退智游宝按实际张数；快速通码立即 `voided` 不能核；售后仍待审不退款 | 待发生产 `order` |
 | 2026-09-01 | [餐饮兑换券按小礼物目录价传深大](changes/2026-09-01-dining-gift-catalog-price.md) | POS、深大 | 行为修复 | POS `tryCalcOrder`/`confirmOrder` 礼品兑换上传 | 目录价 390 元传深大，POS 仍结账 0，不改 POS 入参 | 待发生产 `thirdparty,admin-config` |
 | 2026-09-01 | [套餐餐饮券 POS 核销后回写已使用](changes/2026-09-01-package-dining-coupon-verify-status.md) | 小程序、hkp-mp | 行为修复/文案纠正 | `GET /api/bff/orders/{orderNo}/package-items/{itemNo}`；POS 销售同步回写套餐券子项 | 餐饮兑换券 POS 核销后 `status=USED`、`statusText=已使用`，核销凭证 `ticketStatus=USED`，不再一直「待使用 / 未核销」 | 待发生产 `order` |
