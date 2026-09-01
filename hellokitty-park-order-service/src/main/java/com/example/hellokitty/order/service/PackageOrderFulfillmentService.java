@@ -1352,8 +1352,12 @@ public class PackageOrderFulfillmentService {
      * 智游宝短链核销态：优先用 shortLinkCodes.items[].checkStatus，避免写死 WAIT_USE。
      */
     private String normalizeZhiyoubaoShortLinkTicketStatus(String checkStatus, String fulfillmentStatus) {
-        String normalized = defaultText(checkStatus, "").trim().toLowerCase(Locale.ROOT);
+        String normalized = defaultText(checkStatus, "").trim().toLowerCase(Locale.ROOT).replace("-", "_");
         if ("checked".equals(normalized) || "check".equals(normalized) || "used".equals(normalized)) {
+            return "USED";
+        }
+        String fulfillment = defaultText(fulfillmentStatus, "").trim().toUpperCase(Locale.ROOT).replace("-", "_");
+        if ("USED".equals(fulfillment) || "FULFILLED".equals(fulfillment)) {
             return "USED";
         }
         if ("un_check".equals(normalized) || "uncheck".equals(normalized) || "unchecked".equals(normalized)) {

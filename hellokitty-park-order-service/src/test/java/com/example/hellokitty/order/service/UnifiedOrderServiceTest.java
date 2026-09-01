@@ -1910,6 +1910,67 @@ class UnifiedOrderServiceTest {
         verify(thirdPartyService, times(1)).queryZhiyoubaoCodeImages("TKT202606220001");
     }
 
+    @Test
+    void detailShouldShowUsedWhenFulfillmentFulfilledButShortLinkStillUnchecked() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 9, 1, 14, 20, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PART_USED", "PART_USED", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐",
+                "package",
+                "brand",
+                108800L,
+                1,
+                108800L,
+                "{\"productType\":\"package\",\"visitDate\":\"2026-09-01\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow used = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-1",
+                "TKT202606220001",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "FULFILLED",
+                "ZHIYOUBAO",
+                "TKT202606220001-1",
+                "TKT202606220001-1-1",
+                "{\"shortLinkCodes\":{\"items\":["
+                        + "{\"title\":\"成人票\",\"assistCheckNo\":\"a1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"},"
+                        + "{\"title\":\"成人票\",\"assistCheckNo\":\"a2\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTI=\"},"
+                        + "{\"title\":\"儿童票\",\"assistCheckNo\":\"c1\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QzE=\"}"
+                        + "]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"usedNum\":\"1\"}}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow unused = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-2",
+                "TKT202606220001",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001-1",
+                "TKT202606220001-1-2",
+                used.voucherPayload(),
+                null
+        );
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(used, unused));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers()).hasSize(2);
+        assertThat(view.ticketVouchers().get(0).get("ticketStatus")).isEqualTo("USED");
+        assertThat(view.ticketVouchers().get(0).get("usedNum")).isEqualTo(1);
+        assertThat(view.ticketVouchers().get(1).get("ticketStatus")).isEqualTo("WAIT_USE");
+        assertThat(view.ticketVouchers().get(1).get("usedNum")).isEqualTo(0);
+    }
+
 
     @Test
     void detailShouldShowComboDoubleDayVoucherFromShortLinkCodes() {
@@ -7246,7 +7307,12 @@ class UnifiedOrderServiceTest {
                 "ZHIYOUBAO",
                 orderNo,
                 firstTicketNo,
-                "{\"fields\":{\"orderCode\":\"" + orderNo + "\",\"ticketCode\":\"" + firstTicketNo + "\"}}",
+                "{\"fields\":{\"orderCode\":\"" + orderNo + "\",\"ticketCode\":\"" + firstTicketNo + "\"},"
+                        + "\"shortLinkCodes\":{\"items\":["
+                        + "{\"title\":\"成人票\",\"assistCheckNo\":\"8256642640913\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"},"
+                        + "{\"title\":\"成人票\",\"assistCheckNo\":\"8256454368513\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTI=\"},"
+                        + "{\"title\":\"儿童票\",\"assistCheckNo\":\"8256475500513\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QzE=\"}"
+                        + "]}}",
                 null
         );
         OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
@@ -7321,9 +7387,23 @@ class UnifiedOrderServiceTest {
                 1,
                 0,
                 ZhiyoubaoCallbackBusinessType.TICKET_VERIFY,
-                Map.of("source", "CALLBACK", "verifyPoint", "Gate-A")
+                Map.of("source", "CALLBACK", "verifyPoint", "Gate-A", "oAssistCheckNo", "8256642640913")
         ));
 
+        ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
+        verify(lifecycleMapper).updateFulfillmentFromCallback(
+                eq("FF-PKG-1"),
+                eq("FULFILLED"),
+                eq(firstTicketNo),
+                payloadCaptor.capture(),
+                eq(null)
+        );
+        assertThat(payloadCaptor.getValue())
+                .contains("\"assistCheckNo\":\"8256642640913\"")
+                .contains("\"checkStatus\":\"checked\"")
+                .contains("\"assistCheckNo\":\"8256454368513\"");
+        assertThat(payloadCaptor.getValue().indexOf("\"checkStatus\":\"checked\""))
+                .isLessThan(payloadCaptor.getValue().lastIndexOf("\"checkStatus\":\"un_check\""));
         verify(lifecycleMapper).markPackageFulfillmentUsed(orderNo, "PKG_ITEM_TICKET_2", 0, "PARTIAL");
         verify(lifecycleMapper, never()).markPackageFulfillmentUsed(eq(orderNo), eq("PKG_ITEM_DINING_1"), anyInt(), any());
     }
