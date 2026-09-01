@@ -9,6 +9,8 @@
 ## 变更
 
 - 智游宝核销/退票回调按票码实例回写套餐 `ZHIYOUBAO` 子项：部分核销 `PARTIAL`，全部核销 `USED`。
+- 核销回调同时把命中的 `shortLinkCodes.items[].checkStatus` 写成 `checked`。小程序入园凭证左右滑读这组状态，不再一直「未核销」。
+- 详情展示时，履约已是 `FULFILLED` 即使短链仍是 `un_check` 也按已核销返回。
 - 控制台订单详情对套餐门票子项，即使履约行还是 `UNUSED`，也按智游宝票码已核销张数展示。
 - 部分入园时 `status=PARTIAL`，`statusText=已入园 x/y张`。
 
@@ -21,4 +23,5 @@
 ## 验证
 
 - `UnifiedOrderServiceTest#zhiyoubaoVerifyCallbackShouldMarkPackageTicketItemPartialWhenSomeCodesUsed`
+- `UnifiedOrderServiceTest#detailShouldShowUsedWhenFulfillmentFulfilledButShortLinkStillUnchecked`
 - `OrderAdminRepositoryTest#packageTicketItemShouldFollowZhiyoubaoUsageWhenPackageRowStillUnused`

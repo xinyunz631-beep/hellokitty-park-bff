@@ -2337,6 +2337,9 @@ public class UnifiedOrderService {
             voucherPayload.put("refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName());
         }
         voucherPayload.put("ticketStatus", transition.fulfillmentStatus());
+        if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_VERIFY && usedNum > 0) {
+            markShortLinkItemVerified(voucherPayload, mergedFields, voucherCode);
+        }
         lifecycleMapper.updateFulfillmentFromCallback(
                 fulfillment.fulfillmentNo(),
                 transition.fulfillmentStatus(),
@@ -2637,6 +2640,9 @@ public class UnifiedOrderService {
                 voucherPayload.put("refundSourceDisplay", OrderRefundSource.ZHIYOUBAO.displayName());
             }
             voucherPayload.put("ticketStatus", unitFulfillmentStatus);
+            if (unitUsed) {
+                markShortLinkItemVerified(voucherPayload, mergedFields, localTicketCode);
+            }
             lifecycleMapper.updateFulfillmentFromCallback(
                     fulfillment.fulfillmentNo(),
                     unitFulfillmentStatus,
@@ -8072,18 +8078,21 @@ public class UnifiedOrderService {
         if (response == null || response.items() == null || response.items().isEmpty()) {
             return List.of();
         }
+        Set<String> locallyChecked = existingCheckedShortLinkAssistNos(payload);
         List<Map<String, Object>> items = new ArrayList<>();
         for (ZhiyoubaoCodeImageItem item : response.items()) {
             if (item == null || !StringUtils.hasText(item.codeImage())) {
                 continue;
             }
+            String assistCheckNo = firstNonBlank(item.assistCheckNo());
+            boolean keepChecked = isShortLinkChecked(item.checkStatus()) || locallyChecked.contains(assistCheckNo);
             Map<String, Object> mapped = new LinkedHashMap<>();
             mapped.put("title", firstNonBlank(item.title()));
             mapped.put("orderDetailId", firstNonBlank(item.orderDetailId()));
             mapped.put("orderAuthId", firstNonBlank(item.orderAuthId()));
-            mapped.put("assistCheckNo", firstNonBlank(item.assistCheckNo()));
-            mapped.put("checkStatus", firstNonBlank(item.checkStatus()));
-            mapped.put("checkStatusStr", firstNonBlank(item.checkStatusStr()));
+            mapped.put("assistCheckNo", assistCheckNo);
+            mapped.put("checkStatus", keepChecked ? "checked" : firstNonBlank(item.checkStatus()));
+            mapped.put("checkStatusStr", keepChecked ? "已核销" : firstNonBlank(item.checkStatusStr()));
             mapped.put("codeImage", item.codeImage());
             items.add(mapped);
         }
@@ -8149,8 +8158,9 @@ public class UnifiedOrderService {
         voucher.put("qrImage", codeImage);
         voucher.put("subOrderCode", firstNonBlank(assistCheckNo, orderDetailId,
                 stringValue(voucher.get("subOrderCode"))));
-        voucher.put("ticketStatus", shortLinkTicketStatus(checkStatus, fulfillment.fulfillmentStatus()));
-        voucher.put("usedNum", "checked".equalsIgnoreCase(checkStatus) ? 1 : 0);
+        String ticketStatus = shortLinkTicketStatus(checkStatus, fulfillment.fulfillmentStatus());
+        voucher.put("ticketStatus", ticketStatus);
+        voucher.put("usedNum", isUsedTicketStatus(ticketStatus) ? 1 : 0);
         voucher.put("totalNum", 1);
         if (StringUtils.hasText(displayLineNo)) {
             voucher.put("lineNo", displayLineNo);
@@ -8263,14 +8273,141 @@ public class UnifiedOrderService {
         return "";
     }
 
+    /**
+     * 闸机核销后 shortLinkCodes.items[].checkStatus 常仍是出票时的 un_check。
+     * 履约已 FULFILLED 时按已核销展示，避免小程序入园凭证一直未核销。
+     */
     private String shortLinkTicketStatus(String checkStatus, String fulfillmentStatus) {
-        if ("checked".equalsIgnoreCase(checkStatus)) {
+        if (isShortLinkChecked(checkStatus) || isUsedTicketStatus(fulfillmentStatus)) {
             return "USED";
         }
-        if ("un_check".equalsIgnoreCase(checkStatus)) {
+        if (isShortLinkUnchecked(checkStatus)) {
             return "WAIT_USE";
         }
         return fulfillmentStatus;
+    }
+
+    private boolean isShortLinkChecked(String checkStatus) {
+        String normalized = firstNonBlank(checkStatus, "").trim().toLowerCase(Locale.ROOT).replace("-", "_");
+        return "checked".equals(normalized) || "check".equals(normalized) || "used".equals(normalized);
+    }
+
+    private boolean isShortLinkUnchecked(String checkStatus) {
+        String normalized = firstNonBlank(checkStatus, "").trim().toLowerCase(Locale.ROOT).replace("-", "_");
+        return "un_check".equals(normalized) || "uncheck".equals(normalized) || "unchecked".equals(normalized);
+    }
+
+    private boolean isUsedTicketStatus(String status) {
+        String normalized = firstNonBlank(status, "").trim().toUpperCase(Locale.ROOT).replace("-", "_");
+        return "USED".equals(normalized) || "FULFILLED".equals(normalized);
+    }
+
+    /**
+     * 智游宝核销回调把命中的短链码标成 checked，小程序左右滑读的是这组 checkStatus。
+     */
+    private boolean markShortLinkItemVerified(
+            Map<String, Object> voucherPayload,
+            Map<String, String> callbackFields,
+            String voucherCode
+    ) {
+        if (voucherPayload == null || voucherPayload.isEmpty()) {
+            return false;
+        }
+        Object raw = voucherPayload.get("shortLinkCodes");
+        if (!(raw instanceof Map<?, ?> shortLinkRaw)) {
+            return false;
+        }
+        Object itemsObj = shortLinkRaw.get("items");
+        if (!(itemsObj instanceof List<?> itemList) || itemList.isEmpty()) {
+            return false;
+        }
+        Set<String> needles = new LinkedHashSet<>();
+        addIfText(needles, firstField(callbackFields, "oAssistCheckNo", "assistCheckNo", "checkNo"));
+        addIfText(needles, firstField(callbackFields, "ticketCode", "voucherCode", "localTicketCode", "scenicThirdCode"));
+        addIfText(needles, voucherCode);
+        int ticketIndex = parseNonNegativeInt(firstField(callbackFields, "ticketIndex"), 0);
+        List<Map<String, Object>> updated = new ArrayList<>();
+        int matchedIndex = -1;
+        for (int i = 0; i < itemList.size(); i++) {
+            Object item = itemList.get(i);
+            Map<String, Object> mapped = copyObjectMap(item);
+            updated.add(mapped);
+            if (matchedIndex < 0 && shortLinkItemMatches(mapped, needles, ticketIndex, i)) {
+                matchedIndex = i;
+            }
+        }
+        if (matchedIndex < 0 && updated.size() == 1 && !needles.isEmpty()) {
+            matchedIndex = 0;
+        }
+        if (matchedIndex < 0) {
+            return false;
+        }
+        Map<String, Object> matched = updated.get(matchedIndex);
+        if (isShortLinkChecked(stringValue(matched.get("checkStatus")))) {
+            return false;
+        }
+        matched.put("checkStatus", "checked");
+        matched.put("checkStatusStr", "已核销");
+        Map<String, Object> shortLinkCodes = new LinkedHashMap<>();
+        shortLinkRaw.forEach((key, value) -> shortLinkCodes.put(String.valueOf(key), value));
+        shortLinkCodes.put("items", updated);
+        voucherPayload.put("shortLinkCodes", shortLinkCodes);
+        return true;
+    }
+
+    private boolean shortLinkItemMatches(
+            Map<String, Object> item,
+            Set<String> needles,
+            int ticketIndex,
+            int index
+    ) {
+        if (item == null || item.isEmpty()) {
+            return false;
+        }
+        if (!needles.isEmpty()) {
+            for (String key : List.of("assistCheckNo", "orderDetailId", "orderAuthId", "subOrderCode", "ticketCode")) {
+                if (needles.contains(firstNonBlank(stringValue(item.get(key))))) {
+                    return true;
+                }
+            }
+        }
+        return ticketIndex > 0 && ticketIndex - 1 == index;
+    }
+
+    private Set<String> existingCheckedShortLinkAssistNos(Map<String, Object> payload) {
+        Set<String> checked = new LinkedHashSet<>();
+        if (payload == null) {
+            return checked;
+        }
+        Object raw = payload.get("shortLinkCodes");
+        if (!(raw instanceof Map<?, ?> shortLinkRaw)) {
+            return checked;
+        }
+        Object itemsObj = shortLinkRaw.get("items");
+        if (!(itemsObj instanceof List<?> itemList)) {
+            return checked;
+        }
+        for (Object item : itemList) {
+            Map<String, Object> mapped = copyObjectMap(item);
+            if (isShortLinkChecked(stringValue(mapped.get("checkStatus")))) {
+                addIfText(checked, stringValue(mapped.get("assistCheckNo")));
+            }
+        }
+        return checked;
+    }
+
+    private void addIfText(Set<String> values, String value) {
+        if (values != null && StringUtils.hasText(value)) {
+            values.add(value.trim());
+        }
+    }
+
+    private Map<String, Object> copyObjectMap(Object raw) {
+        Map<String, Object> mapped = new LinkedHashMap<>();
+        if (raw instanceof Map<?, ?> rawMap) {
+            rawMap.forEach((key, value) -> mapped.put(String.valueOf(key), value));
+        }
+        return mapped;
     }
 
     private Map<String, String> ensureTicketVoucherImage(
