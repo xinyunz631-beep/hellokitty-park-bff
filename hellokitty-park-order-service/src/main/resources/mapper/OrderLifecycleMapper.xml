@@ -1496,8 +1496,7 @@
         SELECT coupon_no,
                coupon_status
           FROM promotion_member_coupon
-         WHERE deleted = FALSE
-           AND coupon_no IN
+         WHERE coupon_no IN
         <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
             #{couponNo}
         </foreach>

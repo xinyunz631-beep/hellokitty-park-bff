@@ -57,6 +57,7 @@ class OrderLifecycleMapperXmlTest {
             assertThat(xml).contains("<select id=\"findPackageFulfillmentsByCouponNos\" resultMap=\"PackageFulfillmentRowMap\">");
             assertThat(xml).contains("<select id=\"findCouponStatuses\" resultMap=\"CouponStatusRowMap\">");
             assertThat(xml).contains("FROM promotion_member_coupon");
+            assertThat(xml).doesNotContain("FROM promotion_member_coupon\n         WHERE deleted = FALSE");
             assertThat(xml).contains("<select id=\"findTicketInstanceByTicketNo\"");
             assertThat(xml).contains("<update id=\"updateTicketInstanceState\">");
             assertThat(xml).contains("<update id=\"updateTicketInstanceVoided\">");
