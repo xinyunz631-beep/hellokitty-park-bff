@@ -20,6 +20,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderListSumma
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.PackageFulfillmentRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketFulfillmentHint;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketFulfillmentUsage;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.CouponSnapshotRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.HotelStayRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.PaymentEventRow;
@@ -2196,9 +2197,12 @@ public class OrderAdminRepository {
         TicketFulfillmentHint ticketHint = packageRows.isEmpty()
                 ? null
                 : orderAdminMapper.findTicketFulfillmentHint(row.orderNo());
+        TicketFulfillmentUsage ticketUsage = packageRows.isEmpty()
+                ? null
+                : orderAdminMapper.findTicketFulfillmentUsage(row.orderNo());
         Map<String, TicketProductView.PackageItem> catalogByItemNo = packageCatalogByItemNo(itemRows);
         List<Map<String, Object>> packageItems = packageRows.stream()
-                .map(item -> toPackageItem(row, item, ticketHint, catalogByItemNo.get(item.itemNo())))
+                .map(item -> toPackageItem(row, item, ticketHint, ticketUsage, catalogByItemNo.get(item.itemNo())))
                 .toList();
         if (!packageItems.isEmpty()) {
             LinkedHashMap<String, Object> packageDetail = new LinkedHashMap<>();
@@ -2216,7 +2220,7 @@ public class OrderAdminRepository {
         view.put("updatedAt", formatTime(row.updatedAt()));
         view.put("operator", operatorByBusiness(row.businessType()));
         view.put("riskFlags", riskFlags(row, activeRisk));
-        view.put("operationLogs", operationLogs(row, packageRows, ticketHint));
+        view.put("operationLogs", operationLogs(row, packageRows, ticketHint, ticketUsage));
         AdminDisplayLabels.addDisplayFields(view, "businessType", "sceneType", "orderStatus", "paymentStatus", "fulfillmentStatus", "channel");
         AdminDisplayLabels.addDisplayFields(paymentSnapshot, "refundStatus");
         applyLegacyTicketFulfillmentDisplay(view, row);
@@ -3335,7 +3339,8 @@ public class OrderAdminRepository {
     private List<Map<String, Object>> operationLogs(
             OrderRow row,
             List<PackageFulfillmentRow> packageRows,
-            TicketFulfillmentHint ticketHint
+            TicketFulfillmentHint ticketHint,
+            TicketFulfillmentUsage ticketUsage
     ) {
         List<Map<String, Object>> logs = new ArrayList<>();
         logs.add(operationLog("order_created_" + row.id(), "订单创建", orderOperator(row.contactName(), row.userId()), row.createdAt(), "小程序提交订单"));
@@ -3343,7 +3348,7 @@ public class OrderAdminRepository {
             logs.add(operationLog("order_paid_" + row.id(), "支付成功", "支付系统", row.paidAt(), paymentChannelName(row.paymentChannel()) + "回调确认"));
         }
         for (PackageFulfillmentRow packageRow : packageRows) {
-            String status = resolvePackageItemStatus(packageRow, ticketHint);
+            String status = resolvePackageItemStatus(row, packageRow, ticketHint, ticketUsage);
             logs.add(operationLog(
                     "package_item_" + firstText(packageRow.itemNo(), packageRow.childOrderNo()) + "_" + row.id(),
                     packageItemAction(status, packageRow.fulfillmentType()),
@@ -3372,8 +3377,9 @@ public class OrderAdminRepository {
             return;
         }
         TicketFulfillmentHint ticketHint = orderAdminMapper.findTicketFulfillmentHint(order.orderNo());
+        TicketFulfillmentUsage ticketUsage = orderAdminMapper.findTicketFulfillmentUsage(order.orderNo());
         for (PackageFulfillmentRow packageRow : packageRows) {
-            String status = resolvePackageItemStatus(packageRow, ticketHint);
+            String status = resolvePackageItemStatus(order, packageRow, ticketHint, ticketUsage);
             events.add(timelineEvent(
                     "package_item_" + firstText(packageRow.itemNo(), packageRow.childOrderNo()) + "_" + order.id(),
                     "packageItem",
@@ -3418,13 +3424,14 @@ public class OrderAdminRepository {
             OrderRow order,
             PackageFulfillmentRow row,
             TicketFulfillmentHint ticketHint,
+            TicketFulfillmentUsage ticketUsage,
             TicketProductView.PackageItem catalog
     ) {
         Map<String, Object> stored = payload(row.payload());
         String itemType = firstText(row.itemType(), "");
         String fulfillmentType = firstText(row.fulfillmentType(), "MEMBER_COUPON");
         String couponNo = firstText(row.couponNo(), text(stored.get("couponNo")));
-        String status = resolvePackageItemStatus(order, row, ticketHint);
+        String status = resolvePackageItemStatus(order, row, ticketHint, ticketUsage);
         String subOrderNo = firstText(row.childOrderNo(), order.orderNo() + "#" + firstText(row.itemNo(), "ITEM"));
         LinkedHashMap<String, Object> item = new LinkedHashMap<>();
         item.put("subOrderNo", subOrderNo);
@@ -3468,7 +3475,7 @@ public class OrderAdminRepository {
         item.put("fulfillmentTypeText", packageFulfillmentTypeText(fulfillmentType));
         item.put("verifySource", row.verifySource());
         item.put("status", status);
-        item.put("statusText", packageItemStatusText(status, itemType, row.usedQuantity(), row.quantity(), ticketHint));
+        item.put("statusText", packageItemStatusText(status, itemType, row.usedQuantity(), row.quantity(), ticketHint, ticketUsage));
         boolean canRefund = "UNUSED".equalsIgnoreCase(status)
                 && !"REFUNDED".equalsIgnoreCase(firstText(order.orderStatus(), ""))
                 && !gift;
@@ -3520,10 +3527,19 @@ public class OrderAdminRepository {
     }
 
     private String resolvePackageItemStatus(PackageFulfillmentRow row, TicketFulfillmentHint ticketHint) {
-        return resolvePackageItemStatus(null, row, ticketHint);
+        return resolvePackageItemStatus(null, row, ticketHint, null);
     }
 
     private String resolvePackageItemStatus(OrderRow order, PackageFulfillmentRow row, TicketFulfillmentHint ticketHint) {
+        return resolvePackageItemStatus(order, row, ticketHint, null);
+    }
+
+    private String resolvePackageItemStatus(
+            OrderRow order,
+            PackageFulfillmentRow row,
+            TicketFulfillmentHint ticketHint,
+            TicketFulfillmentUsage ticketUsage
+    ) {
         if (row.usedQuantity() >= row.quantity() && row.quantity() > 0) {
             return "USED";
         }
@@ -3539,6 +3555,14 @@ public class OrderAdminRepository {
         }
         if (order != null && "REFUNDED".equalsIgnoreCase(firstText(order.orderStatus(), ""))) {
             return "REFUNDED";
+        }
+        if (usesParentTicket(row) && ticketUsage != null && ticketUsage.totalCount() > 0) {
+            if (ticketUsage.usedCount() >= ticketUsage.totalCount()) {
+                return "USED";
+            }
+            if (ticketUsage.usedCount() > 0) {
+                return "PARTIAL";
+            }
         }
         return stored;
     }
@@ -3606,14 +3630,37 @@ public class OrderAdminRepository {
             int quantity,
             TicketFulfillmentHint ticketHint
     ) {
+        return packageItemStatusText(status, itemType, usedQuantity, quantity, ticketHint, null);
+    }
+
+    private String packageItemStatusText(
+            String status,
+            String itemType,
+            int usedQuantity,
+            int quantity,
+            TicketFulfillmentHint ticketHint,
+            TicketFulfillmentUsage ticketUsage
+    ) {
         return switch (firstText(status, "UNUSED").toUpperCase(Locale.ROOT)) {
             case "USED" -> "TICKET".equalsIgnoreCase(itemType) ? "已入园" : "已使用";
-            case "PARTIAL" -> "已用 " + usedQuantity + "/" + quantity;
+            case "PARTIAL" -> ticketPackagePartialStatusText(itemType, usedQuantity, quantity, ticketUsage);
             case "FAILED" -> firstText(ticketHint == null ? null : ticketHint.errorMessage(), "出票失败");
             case "REFUNDED" -> "已退款";
             case "REFUNDING" -> "退款中";
             default -> unusedPackageItemStatusText(itemType);
         };
+    }
+
+    private String ticketPackagePartialStatusText(
+            String itemType,
+            int usedQuantity,
+            int quantity,
+            TicketFulfillmentUsage ticketUsage
+    ) {
+        if ("TICKET".equalsIgnoreCase(itemType) && ticketUsage != null && ticketUsage.totalCount() > 0) {
+            return "已入园 " + ticketUsage.usedCount() + "/" + ticketUsage.totalCount() + "张";
+        }
+        return "已用 " + usedQuantity + "/" + quantity;
     }
 
     private String unusedPackageItemStatusText(String itemType) {

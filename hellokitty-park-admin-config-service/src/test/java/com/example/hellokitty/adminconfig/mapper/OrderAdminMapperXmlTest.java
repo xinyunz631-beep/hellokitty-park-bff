@@ -99,6 +99,7 @@ class OrderAdminMapperXmlTest {
             assertThat(xml).contains("FROM park_package_fulfillment");
             assertThat(xml).contains("WHERE parent_order_no = #{orderNo}");
             assertThat(xml).contains("<select id=\"findTicketFulfillmentHint\" resultMap=\"TicketFulfillmentHintMap\">");
+            assertThat(xml).contains("<select id=\"findTicketFulfillmentUsage\" resultMap=\"TicketFulfillmentUsageMap\">");
             assertThat(xml).contains("AND scene_type = 'TICKET'");
         }
     }

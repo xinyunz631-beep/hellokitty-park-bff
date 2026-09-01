@@ -100,6 +100,13 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="TicketFulfillmentUsageMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$TicketFulfillmentUsage">
+        <constructor>
+            <arg column="total_count" javaType="_int"/>
+            <arg column="used_count" javaType="_int"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="AftersaleRowMap" type="com.example.hellokitty.adminconfig.mapper.OrderAdminMapper$AftersaleRow">
         <constructor>
             <arg column="record_id" javaType="java.lang.String"/>
@@ -891,6 +898,19 @@
            AND scene_type = 'TICKET'
          ORDER BY id DESC
          LIMIT 1
+    </select>
+
+    <select id="findTicketFulfillmentUsage" resultMap="TicketFulfillmentUsageMap">
+        SELECT COUNT(*) AS total_count,
+               COUNT(*) FILTER (
+                   WHERE UPPER(REPLACE(fulfillment_status, '-', '_')) IN (
+                       'FULFILLED', 'USED', 'PART_USED', 'PARTIALLY_USED'
+                   )
+               ) AS used_count
+          FROM park_order_fulfillment
+         WHERE order_no = #{orderNo}
+           AND scene_type = 'TICKET'
+           AND vendor = 'ZHIYOUBAO'
     </select>
 
     <select id="findOrderAnnualCardIdCard" resultType="java.lang.String">

@@ -55,6 +55,8 @@ public interface OrderAdminMapper {
 
     TicketFulfillmentHint findTicketFulfillmentHint(@Param("orderNo") String orderNo);
 
+    TicketFulfillmentUsage findTicketFulfillmentUsage(@Param("orderNo") String orderNo);
+
     int countRefundedFulfillmentsByLine(
             @Param("orderNo") String orderNo,
             @Param("lineNo") String lineNo
@@ -591,6 +593,12 @@ public interface OrderAdminMapper {
             String errorMessage,
             String voucherPayload,
             OffsetDateTime updatedAt
+    ) {
+    }
+
+    record TicketFulfillmentUsage(
+            int totalCount,
+            int usedCount
     ) {
     }
 
