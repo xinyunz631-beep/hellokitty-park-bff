@@ -7227,6 +7227,108 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void zhiyoubaoVerifyCallbackShouldMarkPackageTicketItemPartialWhenSomeCodesUsed() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        String orderNo = "TKT202608311930566879J222X";
+        String firstTicketNo = orderNo + "-1-1";
+        String secondTicketNo = orderNo + "-1-2";
+        String thirdTicketNo = orderNo + "-1-3";
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 8, 31, 19, 30, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow(orderNo, "WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-PKG-1",
+                orderNo,
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                orderNo,
+                firstTicketNo,
+                "{\"fields\":{\"orderCode\":\"" + orderNo + "\",\"ticketCode\":\"" + firstTicketNo + "\"}}",
+                null
+        );
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐",
+                "package",
+                "brand",
+                108800L,
+                1,
+                108800L,
+                "{\"productType\":\"package\"}"
+        );
+        OrderLifecycleMapper.TicketInstanceRow usedTicket = new OrderLifecycleMapper.TicketInstanceRow(
+                firstTicketNo, orderNo, "指定日二日门票（2大1小）", "used", 1, 0, 1, "none"
+        );
+        OrderLifecycleMapper.TicketInstanceRow unusedAdult = new OrderLifecycleMapper.TicketInstanceRow(
+                secondTicketNo, orderNo, "指定日二日门票（2大1小）", "unused", 1, 1, 0, "none"
+        );
+        OrderLifecycleMapper.TicketInstanceRow unusedChild = new OrderLifecycleMapper.TicketInstanceRow(
+                thirdTicketNo, orderNo, "指定日二日门票（2大1小）", "unused", 1, 1, 0, "none"
+        );
+        OrderLifecycleMapper.PackageFulfillmentRow ticketItem = new OrderLifecycleMapper.PackageFulfillmentRow(
+                orderNo,
+                null,
+                "PKG_ITEM_TICKET_2",
+                "TICKET",
+                "指定日二日门票（2大1小）",
+                1,
+                0,
+                "ZHIYOUBAO",
+                "ZHIYOUBAO",
+                "UNUSED",
+                null,
+                "{}"
+        );
+        OrderLifecycleMapper.PackageFulfillmentRow diningItem = new OrderLifecycleMapper.PackageFulfillmentRow(
+                orderNo,
+                null,
+                "PKG_ITEM_DINING_1",
+                "DINING",
+                "餐饮家庭套餐",
+                1,
+                0,
+                "MEMBER_COUPON",
+                "POS",
+                "UNUSED",
+                "CPN-DINING-1",
+                "{}"
+        );
+
+        when(lifecycleMapper.findTicketFulfillmentForCallback(eq(orderNo), eq("1"), eq(firstTicketNo)))
+                .thenReturn(fulfillment);
+        when(lifecycleMapper.findOrderForUpdate(orderNo)).thenReturn(row);
+        when(lifecycleMapper.findTicketInstanceByTicketNo(firstTicketNo)).thenReturn(usedTicket);
+        when(lifecycleMapper.findOrderItems(orderNo)).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments(orderNo, "TICKET", "ZHIYOUBAO")).thenReturn(List.of(fulfillment));
+        when(lifecycleMapper.findPackageFulfillments(orderNo)).thenReturn(List.of(ticketItem, diningItem));
+        when(lifecycleMapper.findTicketInstancesByOrderNo(orderNo))
+                .thenReturn(List.of(usedTicket, unusedAdult, unusedChild));
+
+        service.handleZhiyoubaoOrderStatusCallback(new ZhiyoubaoOrderStatusCallbackRequest(
+                orderNo,
+                "1",
+                firstTicketNo,
+                firstTicketNo,
+                "checking",
+                "checking",
+                "checking",
+                1,
+                1,
+                0,
+                ZhiyoubaoCallbackBusinessType.TICKET_VERIFY,
+                Map.of("source", "CALLBACK", "verifyPoint", "Gate-A")
+        ));
+
+        verify(lifecycleMapper).markPackageFulfillmentUsed(orderNo, "PKG_ITEM_TICKET_2", 0, "PARTIAL");
+        verify(lifecycleMapper, never()).markPackageFulfillmentUsed(eq(orderNo), eq("PKG_ITEM_DINING_1"), anyInt(), any());
+    }
+
+    @Test
     void zhiyoubaoReturnCallbackShouldAutoApproveApplicationAndRefundWithZhiyoubaoSource() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);

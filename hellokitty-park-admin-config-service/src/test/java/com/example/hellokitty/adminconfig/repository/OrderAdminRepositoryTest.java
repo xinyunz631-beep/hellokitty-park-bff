@@ -9,6 +9,7 @@ import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderItemRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.PackageFulfillmentRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketFulfillmentHint;
+import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.TicketFulfillmentUsage;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderRiskRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.OrderListSummaryRow;
 import com.example.hellokitty.adminconfig.mapper.OrderAdminMapper.CouponSnapshotRow;
@@ -1849,6 +1850,72 @@ class OrderAdminRepositoryTest {
                 .contains("套餐发券", "套餐出票失败");
         assertThat(events.stream().map(item -> String.valueOf(item.get("eventType"))).toList())
                 .contains("packageItem");
+    }
+
+    @Test
+    void packageTicketItemShouldFollowZhiyoubaoUsageWhenPackageRowStillUnused() {
+        when(mapper.findOrderByIdentity("PKG-1")).thenReturn(orderRow(
+                "PART_USED",
+                "partUsed",
+                "paid",
+                "NONE",
+                0L,
+                null,
+                null
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of());
+        OffsetDateTime now = OffsetDateTime.now();
+        when(mapper.findPackageFulfillments("ORD-1")).thenReturn(List.of(
+                new PackageFulfillmentRow(
+                        "ORD-1#PKG_ITEM_DINING_1",
+                        "PKG_ITEM_DINING_1",
+                        "DINING",
+                        "餐饮家庭套餐",
+                        1,
+                        0,
+                        "MEMBER_COUPON",
+                        "POS",
+                        "UNUSED",
+                        "CPN-DINING-1",
+                        "{\"unitSettlePriceCent\":18000}",
+                        now,
+                        now
+                ),
+                new PackageFulfillmentRow(
+                        "ORD-1#PKG_ITEM_TICKET_2",
+                        "PKG_ITEM_TICKET_2",
+                        "TICKET",
+                        "指定日二日门票（2大1小）",
+                        1,
+                        0,
+                        "ZHIYOUBAO",
+                        "ZHIYOUBAO",
+                        "UNUSED",
+                        null,
+                        "{\"unitSettlePriceCent\":45000}",
+                        now,
+                        now
+                )
+        ));
+        when(mapper.findTicketFulfillmentHint("ORD-1")).thenReturn(new TicketFulfillmentHint(
+                "FULFILLED",
+                null,
+                "{}",
+                now
+        ));
+        when(mapper.findTicketFulfillmentUsage("ORD-1")).thenReturn(new TicketFulfillmentUsage(3, 1));
+        when(mapper.findOrderTimelineEvents("ORD-1")).thenReturn(List.of());
+
+        Map<String, Object> detail = repository.order("PKG-1");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> packageItems = (List<Map<String, Object>>) detail.get("packageItems");
+        assertThat(packageItems).hasSize(2);
+        assertThat(packageItems.get(0).get("status")).isEqualTo("UNUSED");
+        assertThat(packageItems.get(0).get("statusText")).isEqualTo("待使用");
+        assertThat(packageItems.get(1).get("status")).isEqualTo("PARTIAL");
+        assertThat(packageItems.get(1).get("statusText")).isEqualTo("已入园 1/3张");
+        assertThat(packageItems.get(1).get("canRefund")).isEqualTo(false);
+        assertThat(packageItems.get(1).get("canRefundText")).isEqualTo("已使用不可退");
     }
 
     @Test

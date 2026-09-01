@@ -2357,6 +2357,7 @@ public class UnifiedOrderService {
                         ? callbackType.code()
                         : firstNonBlank(callbackFields.get("source"), "CALLBACK")
         );
+        syncPackageTicketFulfillmentAfterZhiyoubao(row.orderNo());
         StatusTransition orderTransition = callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN
                 ? new StatusTransition(
                         row.orderStatus(),
@@ -2657,6 +2658,7 @@ public class UnifiedOrderService {
                             : firstNonBlank(callbackFields.get("source"), "CALLBACK")
             );
         }
+        syncPackageTicketFulfillmentAfterZhiyoubao(row.orderNo());
 
         StatusTransition orderTransition;
         if (callbackType == ZhiyoubaoCallbackBusinessType.TICKET_RETURN) {
@@ -8603,6 +8605,95 @@ public class UnifiedOrderService {
                 )),
                 now
         );
+    }
+
+    /**
+     * 智游宝核销只回写 park_order_fulfillment / admin_ticket_instance。
+     * 套餐门票子项在 park_package_fulfillment，不补写控制台和小程序会一直待入园。
+     * 智游宝票码 order_item_id 是套餐父行，不能复用本地快速通的 PKG-{itemNo}-{seq} 回写。
+     */
+    private void syncPackageTicketFulfillmentAfterZhiyoubao(String orderNo) {
+        if (!StringUtils.hasText(orderNo)) {
+            return;
+        }
+        List<OrderLifecycleMapper.PackageFulfillmentRow> rows = lifecycleMapper.findPackageFulfillments(orderNo);
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        List<OrderLifecycleMapper.PackageFulfillmentRow> ticketItems = rows.stream()
+                .filter(this::isZhiyoubaoPackageTicketItem)
+                .toList();
+        if (ticketItems.isEmpty()) {
+            return;
+        }
+        List<OrderLifecycleMapper.TicketInstanceRow> tickets = lifecycleMapper.findTicketInstancesByOrderNo(orderNo);
+        if (tickets == null || tickets.isEmpty()) {
+            return;
+        }
+        List<OrderLifecycleMapper.TicketInstanceRow> activeTickets = tickets.stream()
+                .filter(ticket -> ticket != null && !"succeeded".equalsIgnoreCase(firstNonBlank(ticket.refundStatus(), "")))
+                .toList();
+        if (activeTickets.isEmpty()) {
+            return;
+        }
+        for (OrderLifecycleMapper.PackageFulfillmentRow item : ticketItems) {
+            if (item == null || !StringUtils.hasText(item.itemNo())) {
+                continue;
+            }
+            if ("REFUNDED".equalsIgnoreCase(item.status()) || "REFUNDING".equalsIgnoreCase(item.status())) {
+                continue;
+            }
+            List<OrderLifecycleMapper.TicketInstanceRow> matched = ticketItems.size() == 1
+                    ? activeTickets
+                    : activeTickets.stream()
+                    .filter(ticket -> packageTicketMatchesItem(item, ticket))
+                    .toList();
+            if (matched.isEmpty()) {
+                continue;
+            }
+            int used = 0;
+            for (OrderLifecycleMapper.TicketInstanceRow ticket : matched) {
+                if (zhiyoubaoTicketInstanceUsed(ticket)) {
+                    used++;
+                }
+            }
+            String status = used >= matched.size() ? "USED" : (used > 0 ? "PARTIAL" : "UNUSED");
+            int usedQuantity = "USED".equals(status) ? Math.max(item.quantity(), 1) : 0;
+            if (usedQuantity == item.usedQuantity()
+                    && status.equalsIgnoreCase(firstNonBlank(item.status(), ""))) {
+                continue;
+            }
+            lifecycleMapper.markPackageFulfillmentUsed(orderNo, item.itemNo(), usedQuantity, status);
+        }
+    }
+
+    private boolean isZhiyoubaoPackageTicketItem(OrderLifecycleMapper.PackageFulfillmentRow row) {
+        return row != null && "ZHIYOUBAO".equalsIgnoreCase(row.fulfillmentType());
+    }
+
+    private boolean packageTicketMatchesItem(
+            OrderLifecycleMapper.PackageFulfillmentRow item,
+            OrderLifecycleMapper.TicketInstanceRow ticket
+    ) {
+        if (item == null || ticket == null) {
+            return false;
+        }
+        String itemName = firstNonBlank(item.itemName(), "");
+        String productName = firstNonBlank(ticket.productName(), "");
+        return StringUtils.hasText(itemName)
+                && StringUtils.hasText(productName)
+                && (productName.contains(itemName) || itemName.contains(productName));
+    }
+
+    private boolean zhiyoubaoTicketInstanceUsed(OrderLifecycleMapper.TicketInstanceRow ticket) {
+        if (ticket == null) {
+            return false;
+        }
+        if (ticket.usedTimes() > 0 || ticket.remainingUseTimes() <= 0) {
+            return true;
+        }
+        String status = firstNonBlank(ticket.status(), "").toLowerCase(Locale.ROOT).replace("-", "_");
+        return "used".equals(status) || "partiallyused".equals(status) || "partially_used".equals(status);
     }
 
     private void insertZhiyoubaoTicketInstance(
