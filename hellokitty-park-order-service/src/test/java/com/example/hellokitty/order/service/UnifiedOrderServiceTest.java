@@ -8554,6 +8554,71 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void recordOfflinePosSaleShouldMarkPackageDiningCouponUsedEvenWhenPosOrderExists() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        when(lifecycleMapper.findOrderByOrderNo("CYPOS-2026090103417651"))
+                .thenReturn(mock(OrderLifecycleMapper.OrderRow.class));
+        when(lifecycleMapper.findPackageFulfillmentsByCouponNos(List.of("6260831270263635"))).thenReturn(List.of(
+                new OrderLifecycleMapper.PackageFulfillmentRow(
+                        "TKT202608311930566879J222X",
+                        "TKT202608311930566879J222X#PKG_ITEM_DINING_1",
+                        "PKG_ITEM_DINING_1",
+                        "DINING",
+                        "餐饮家庭套餐（城堡餐厅）",
+                        1,
+                        0,
+                        "MEMBER_COUPON",
+                        "POS",
+                        "UNUSED",
+                        "6260831270263635",
+                        "{\"couponNo\":\"6260831270263635\"}"
+                )
+        ));
+        UnifiedOrderService service = service(lifecycleMapper);
+
+        service.recordOfflinePosSale(new PosSaleConfirmedMessage(
+                "CYPOS-2026090103417651",
+                "LEGACY_LP00383093",
+                "openid-dining",
+                "L3",
+                "DINING",
+                "001",
+                "dinRoom",
+                39000L,
+                39000L,
+                0L,
+                0L,
+                0L,
+                0L,
+                "POS",
+                "CASH",
+                "QUOTE-DINING",
+                "PROMO-DINING",
+                List.of("6260831270263635"),
+                List.of(new PosSaleConfirmedMessage.Item(
+                        "1",
+                        "20100073929",
+                        "DISH",
+                        "餐饮家庭套餐（1088含）",
+                        39000L,
+                        1,
+                        39000L,
+                        "1"
+                )),
+                OffsetDateTime.now().toString(),
+                "trace-dining-coupon"
+        ));
+
+        verify(lifecycleMapper).markPackageFulfillmentUsed(
+                "TKT202608311930566879J222X",
+                "PKG_ITEM_DINING_1",
+                1,
+                "USED"
+        );
+        verify(lifecycleMapper, never()).updatePaid(any(), any(), any(), any());
+    }
+
+    @Test
     void recordOfflinePosSaleShouldHydrateMissingCatalogNameFromShenda() {
         OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);

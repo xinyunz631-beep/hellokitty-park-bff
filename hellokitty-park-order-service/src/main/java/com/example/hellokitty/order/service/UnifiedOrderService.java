@@ -4072,6 +4072,7 @@ public class UnifiedOrderService {
         if (!"MALL".equals(message.sceneType()) && !"DINING".equals(message.sceneType())) {
             throw new BizException("POS_SCENE_TYPE_INVALID", "POS 订单场景仅支持 MALL/DINING");
         }
+        markPackageMemberCouponsUsed(message.selectedCouponNos());
         if (lifecycleMapper.findOrderByOrderNo(orderNo) != null) {
             log.info("order.pos.sale.sync.skip orderNo={} reason=exists", orderNo);
             return;
@@ -4207,6 +4208,43 @@ public class UnifiedOrderService {
                 )),
                 null
         );
+    }
+
+    /**
+     * POS 核销套餐发放券后，回写对应 park_package_fulfillment，避免小程序仍显示待使用/未核销。
+     */
+    private void markPackageMemberCouponsUsed(List<String> selectedCouponNos) {
+        if (selectedCouponNos == null || selectedCouponNos.isEmpty()) {
+            return;
+        }
+        List<String> couponNos = selectedCouponNos.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
+        if (couponNos.isEmpty()) {
+            return;
+        }
+        List<OrderLifecycleMapper.PackageFulfillmentRow> rows =
+                lifecycleMapper.findPackageFulfillmentsByCouponNos(couponNos);
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        for (OrderLifecycleMapper.PackageFulfillmentRow row : rows) {
+            if (row == null || !"MEMBER_COUPON".equalsIgnoreCase(firstNonBlank(row.fulfillmentType(), ""))) {
+                continue;
+            }
+            if ("REFUNDED".equalsIgnoreCase(row.status()) || "REFUNDING".equalsIgnoreCase(row.status())) {
+                continue;
+            }
+            int usedQuantity = Math.max(row.quantity(), 1);
+            if ("USED".equalsIgnoreCase(row.status()) && row.usedQuantity() >= usedQuantity) {
+                continue;
+            }
+            lifecycleMapper.markPackageFulfillmentUsed(row.parentOrderNo(), row.itemNo(), usedQuantity, "USED");
+            log.info("order.pos.sale.package-coupon.used parentOrderNo={} itemNo={} couponNo={}",
+                    row.parentOrderNo(), row.itemNo(), row.couponNo());
+        }
     }
 
     /**

@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-09-01 | [套餐餐饮券 POS 核销后回写已使用](changes/2026-09-01-package-dining-coupon-verify-status.md) | 小程序、hkp-mp | 行为修复/文案纠正 | `GET /api/bff/orders/{orderNo}/package-items/{itemNo}`；POS 销售同步回写套餐券子项 | 餐饮兑换券 POS 核销后 `status=USED`、`statusText=已使用`，核销凭证 `ticketStatus=USED`，不再一直「待使用 / 未核销」 | 待发生产 `order` |
 | 2026-09-01 | [套餐门票子项跟随智游宝核销显示入园进度](changes/2026-09-01-package-ticket-zhiyoubao-verify-status.md) | 后端管理平台、hkp-admin、小程序 | 行为修复/文案纠正 | `GET /api/admin-config/orders/{id}`；智游宝核销回调回写套餐子项 | 套餐门票部分入园时 `status=PARTIAL`、`statusText=已入园 x/y张`，不再一直「待入园」。`quantity` 仍是子项份数 | 待发生产 `order,admin-config` |
 | 2026-09-01 | [老会员绑定手机号已是当前会员改为成功](changes/2026-09-01-legacy-bind-current-member-success.md) | 小程序、hkp-mp | 行为修复/错误码移除 | `/api/bff/crm/legacy-bind` | 微信手机号已是当前会员时 `success=true`、`bound=true`、`message=已绑定当前会员`，按绑定成功处理；不再返回 `CRM_LEGACY_BIND_CURRENT_MEMBER`。查不到会员仍是 `CRM_LEGACY_MEMBER_NOT_FOUND` | 待发生产 `member,bff` |
 | 2026-08-31 | [管理后台酒店生效时间兼容 YYYY-MM-DD](changes/2026-08-31-admin-hotel-effective-at-date-only.md) | 后端管理平台、hkp-admin | 行为补齐 | `/api/admin-config/hotel/profiles`、`/api/admin-config/hotel/rooms`、`/api/admin-config/hotel/rules` | 生效/失效时间只填 `2026-09-01` 也可保存，按东八区当天 00:00；不必先改成 `YYYY-MM-DD HH:mm` | 待发生产 `admin-config` |

@@ -582,6 +582,7 @@ public class PackageOrderFulfillmentService {
             return null;
         }
         List<PackageFulfillmentRow> fulfillments = lifecycleMapper.findPackageFulfillments(parentOrderNo);
+        Map<String, String> couponStatuses = couponStatuses(fulfillments);
         FulfillmentRow ticketFulfillment = firstTicketFulfillment(parentOrderNo);
         boolean wholeOrderRefundApplying = isWholeOrderRefundApplying(row, parentOrderNo);
         Map<String, Object> parentQr = listView ? Map.of() : parentTicketQr(parentOrderNo);
@@ -607,7 +608,8 @@ public class PackageOrderFulfillmentService {
                         listView,
                         row.orderStatus(),
                         row.refundStatus(),
-                        wholeOrderRefundApplying
+                        wholeOrderRefundApplying,
+                        couponStatuses
                 );
                 if ("USED".equals(item.get("status"))) {
                     fulfilledCount++;
@@ -625,7 +627,8 @@ public class PackageOrderFulfillmentService {
                         listView,
                         row.orderStatus(),
                         row.refundStatus(),
-                        wholeOrderRefundApplying
+                        wholeOrderRefundApplying,
+                        couponStatuses
                 );
                 if ("USED".equals(item.get("status"))) {
                     fulfilledCount++;
@@ -694,8 +697,18 @@ public class PackageOrderFulfillmentService {
         if (rows == null) {
             return 0;
         }
+        Map<String, String> couponStatuses = couponStatuses(rows);
         return (int) rows.stream()
-                .filter(item -> "USED".equals(resolveStatus(item, item.fulfillmentType(), item.itemType(), null, null, null, false)))
+                .filter(item -> "USED".equals(resolveStatus(
+                        item,
+                        item.fulfillmentType(),
+                        item.itemType(),
+                        null,
+                        null,
+                        null,
+                        false,
+                        couponStatusOf(item, couponStatuses)
+                )))
                 .count();
     }
 
@@ -842,7 +855,8 @@ public class PackageOrderFulfillmentService {
             boolean listView,
             String orderStatus,
             String refundStatus,
-            boolean wholeOrderRefundApplying
+            boolean wholeOrderRefundApplying,
+            Map<String, String> couponStatuses
     ) {
         Map<String, Object> stored = fulfillment == null ? Map.of() : readObjectMap(fulfillment.payload());
         String itemNo = catalog != null ? catalog.itemNo() : fulfillment.itemNo();
@@ -850,6 +864,13 @@ public class PackageOrderFulfillmentService {
         String fulfillmentType = catalog != null
                 ? defaultText(catalog.fulfillmentType(), "MEMBER_COUPON")
                 : defaultText(fulfillment.fulfillmentType(), "MEMBER_COUPON");
+        String couponNo = fulfillment == null ? null : fulfillment.couponNo();
+        if (!StringUtils.hasText(couponNo)) {
+            couponNo = stringValue(stored.get("couponNo"));
+        }
+        String couponStatus = StringUtils.hasText(couponNo) && couponStatuses != null
+                ? couponStatuses.get(couponNo)
+                : null;
         String status = fulfillment == null
                 ? (isOrderRefunded(orderStatus, refundStatus)
                 ? "REFUNDED"
@@ -861,13 +882,13 @@ public class PackageOrderFulfillmentService {
                 ticketFulfillment,
                 orderStatus,
                 refundStatus,
-                wholeOrderRefundApplying
+                wholeOrderRefundApplying,
+                couponStatus
         );
         int quantity = catalog != null ? Math.max(catalog.quantity(), 1) : fulfillment.quantity();
         int usedQuantity = fulfillment == null ? 0 : fulfillment.usedQuantity();
-        String couponNo = fulfillment == null ? null : fulfillment.couponNo();
-        if (!StringUtils.hasText(couponNo)) {
-            couponNo = stringValue(stored.get("couponNo"));
+        if ("USED".equalsIgnoreCase(status) && usedQuantity < quantity) {
+            usedQuantity = quantity;
         }
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("subOrderNo", fulfillment != null && StringUtils.hasText(fulfillment.childOrderNo())
@@ -955,7 +976,9 @@ public class PackageOrderFulfillmentService {
                 itemType,
                 effectiveFulfillmentType,
                 stored,
-                qr
+                qr,
+                couponNo,
+                status
         );
         if (!ticketVouchers.isEmpty()) {
             Map<String, Object> primary = ticketVouchers.get(0);
@@ -1058,8 +1081,13 @@ public class PackageOrderFulfillmentService {
             String itemType,
             String fulfillmentType,
             Map<String, Object> stored,
-            Map<String, Object> qr
+            Map<String, Object> qr,
+            String couponNo,
+            String itemStatus
     ) {
+        if ("MEMBER_COUPON".equalsIgnoreCase(fulfillmentType) && StringUtils.hasText(couponNo)) {
+            return List.of(couponVoucher(stored, qr, couponNo, itemStatus));
+        }
         if ("TICKET".equalsIgnoreCase(itemType) || "ZHIYOUBAO".equalsIgnoreCase(fulfillmentType)) {
             return zhiyoubaoTicketVouchers(parentOrderNo);
         }
@@ -1570,6 +1598,69 @@ public class PackageOrderFulfillmentService {
         return "SERVICE";
     }
 
+    private Map<String, Object> couponVoucher(
+            Map<String, Object> stored,
+            Map<String, Object> qr,
+            String couponNo,
+            String itemStatus
+    ) {
+        String ticketStatus = "USED".equalsIgnoreCase(defaultText(itemStatus, "UNUSED")) ? "USED" : "WAIT_USE";
+        Map<String, Object> voucher = new LinkedHashMap<>();
+        voucher.put("source", "COUPON");
+        voucher.put("ticketCode", couponNo);
+        voucher.put("voucherCode", couponNo);
+        voucher.put("qrCodePayload", firstText(stringValue(qr.get("qrCodePayload")), couponNo));
+        voucher.put("codeImage", normalizeCodeImage(stringValue(qr.get("codeImage"))));
+        voucher.put("qrImage", normalizeCodeImage(firstText(
+                stringValue(qr.get("qrImage")),
+                stringValue(qr.get("codeImage"))
+        )));
+        voucher.put("ticketStatus", ticketStatus);
+        voucher.put("usedNum", "USED".equals(ticketStatus) ? 1 : 0);
+        voucher.put("totalNum", 1);
+        voucher.put("productName", firstText(stringValue(stored.get("itemName")), "餐饮券"));
+        voucher.put("itemName", voucher.get("productName"));
+        return voucher;
+    }
+
+    private Map<String, String> couponStatuses(List<PackageFulfillmentRow> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        LinkedHashSet<String> couponNos = new LinkedHashSet<>();
+        for (PackageFulfillmentRow row : rows) {
+            if (row == null || !"MEMBER_COUPON".equalsIgnoreCase(defaultText(row.fulfillmentType(), ""))) {
+                continue;
+            }
+            String couponNo = firstText(row.couponNo(), stringValue(readObjectMap(row.payload()).get("couponNo")));
+            if (StringUtils.hasText(couponNo)) {
+                couponNos.add(couponNo);
+            }
+        }
+        if (couponNos.isEmpty()) {
+            return Map.of();
+        }
+        List<OrderLifecycleMapper.CouponStatusRow> found = lifecycleMapper.findCouponStatuses(List.copyOf(couponNos));
+        if (found == null || found.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> statuses = new LinkedHashMap<>();
+        for (OrderLifecycleMapper.CouponStatusRow row : found) {
+            if (row != null && StringUtils.hasText(row.couponNo()) && StringUtils.hasText(row.couponStatus())) {
+                statuses.put(row.couponNo(), row.couponStatus());
+            }
+        }
+        return statuses;
+    }
+
+    private String couponStatusOf(PackageFulfillmentRow row, Map<String, String> couponStatuses) {
+        if (row == null || couponStatuses == null || couponStatuses.isEmpty()) {
+            return null;
+        }
+        String couponNo = firstText(row.couponNo(), stringValue(readObjectMap(row.payload()).get("couponNo")));
+        return StringUtils.hasText(couponNo) ? couponStatuses.get(couponNo) : null;
+    }
+
     private String resolveStatus(
             PackageFulfillmentRow row,
             String fulfillmentType,
@@ -1579,11 +1670,36 @@ public class PackageOrderFulfillmentService {
             String refundStatus,
             boolean wholeOrderRefundApplying
     ) {
+        return resolveStatus(
+                row,
+                fulfillmentType,
+                itemType,
+                ticketFulfillment,
+                orderStatus,
+                refundStatus,
+                wholeOrderRefundApplying,
+                null
+        );
+    }
+
+    private String resolveStatus(
+            PackageFulfillmentRow row,
+            String fulfillmentType,
+            String itemType,
+            FulfillmentRow ticketFulfillment,
+            String orderStatus,
+            String refundStatus,
+            boolean wholeOrderRefundApplying,
+            String couponStatus
+    ) {
         if (row.usedQuantity() >= row.quantity() && row.quantity() > 0) {
             return "USED";
         }
         if (row.usedQuantity() > 0) {
             return "PARTIAL";
+        }
+        if ("MEMBER_COUPON".equalsIgnoreCase(fulfillmentType) && "USED".equalsIgnoreCase(firstText(couponStatus))) {
+            return "USED";
         }
         if ("FAILED".equalsIgnoreCase(row.status())) {
             return "FAILED";

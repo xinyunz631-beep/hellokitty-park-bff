@@ -1435,6 +1435,45 @@
          ORDER BY id ASC
     </select>
 
+    <select id="findPackageFulfillmentsByCouponNos" resultMap="PackageFulfillmentRowMap">
+        SELECT parent_order_no,
+               child_order_no,
+               item_no,
+               item_type,
+               item_name,
+               quantity,
+               used_quantity,
+               fulfillment_type,
+               verify_source,
+               status,
+               coupon_no,
+               payload::text AS payload
+          FROM park_package_fulfillment
+         WHERE coupon_no IN
+        <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+            #{couponNo}
+        </foreach>
+         ORDER BY id ASC
+    </select>
+
+    <resultMap id="CouponStatusRowMap" type="com.example.hellokitty.order.mapper.OrderLifecycleMapper$CouponStatusRow">
+        <constructor>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="coupon_status" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findCouponStatuses" resultMap="CouponStatusRowMap">
+        SELECT coupon_no,
+               coupon_status
+          FROM promotion_member_coupon
+         WHERE deleted = FALSE
+           AND coupon_no IN
+        <foreach collection="couponNos" item="couponNo" open="(" separator="," close=")">
+            #{couponNo}
+        </foreach>
+    </select>
+
     <update id="markPackageFulfillmentUsed">
         UPDATE park_package_fulfillment
            SET used_quantity = #{usedQuantity},
