@@ -12,6 +12,7 @@ import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderRefundItemRequest;
 import com.example.hellokitty.common.order.OrderRefundRequest;
+import com.example.hellokitty.common.order.PosReturnConfirmedMessage;
 import com.example.hellokitty.common.order.OrderSceneType;
 import com.example.hellokitty.common.order.OrderSelectionItem;
 import com.example.hellokitty.common.order.OrderStatusSnapshotView;
@@ -60,6 +61,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -9023,6 +9025,62 @@ class UnifiedOrderServiceTest {
                 "USED"
         );
         verify(lifecycleMapper, never()).updatePaid(any(), any(), any(), any());
+    }
+
+    @Test
+    void recordOfflinePosReturnShouldRollbackPackageCouponItemWhenCouponReturned() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderLifecycleMapper.OrderRow posOrder = mock(OrderLifecycleMapper.OrderRow.class);
+        when(lifecycleMapper.findOrderByOrderNo("WXS_DN0021_20260901085958_18")).thenReturn(posOrder);
+        when(lifecycleMapper.findRefundByNo(startsWith("POSRET"))).thenReturn(null);
+        when(lifecycleMapper.updateStatus(
+                eq("WXS_DN0021_20260901085958_18"),
+                any(),
+                eq("REFUNDED"),
+                eq(null),
+                eq("REFUNDED"),
+                eq(null)
+        )).thenReturn(1);
+        when(lifecycleMapper.findPackageFulfillmentsByCouponNos(List.of("6260831270263866"))).thenReturn(List.of(
+                new OrderLifecycleMapper.PackageFulfillmentRow(
+                        "TKT202608311930566879J222X",
+                        "TKT202608311930566879J222X#PKG_ITEM_MALL_COUPON_7",
+                        "PKG_ITEM_MALL_COUPON_7",
+                        "MALL_COUPON",
+                        "60元商品抵扣券（满300可用）",
+                        1,
+                        1,
+                        "MEMBER_COUPON",
+                        "POS",
+                        "USED",
+                        "6260831270263866",
+                        "{\"couponNo\":\"6260831270263866\"}"
+                )
+        ));
+        UnifiedOrderService service = service(lifecycleMapper);
+
+        service.recordOfflinePosReturn(new PosReturnConfirmedMessage(
+                "RETDIN20260901154009HKP001",
+                "WXS_DN0021_20260901085958_18",
+                32900L,
+                32900L,
+                "Y",
+                null,
+                0L,
+                0L,
+                List.of(new PosReturnConfirmedMessage.RefundItem("1", "10603073423", 1, 32900L)),
+                OffsetDateTime.now().toString(),
+                "trace-coupon-return",
+                List.of("6260831270263866")
+        ));
+
+        // 券已退回卡包（promotion 返券成功），套餐券子项必须从 USED 回到 UNUSED。
+        verify(lifecycleMapper).markPackageFulfillmentUsed(
+                "TKT202608311930566879J222X",
+                "PKG_ITEM_MALL_COUPON_7",
+                0,
+                "UNUSED"
+        );
     }
 
     @Test
