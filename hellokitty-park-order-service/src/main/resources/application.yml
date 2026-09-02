@@ -71,3 +71,13 @@ hellokitty:
       payment-paid-routing-key: ${ORDER_PAYMENT_PAID_ROUTING_KEY:order.payment.paid}
       refund-succeeded-routing-key: ${ORDER_REFUND_SUCCEEDED_ROUTING_KEY:order.refund.succeeded}
       zhiyoubao-status-callback-routing-key: ${ORDER_ZHIYOUBAO_STATUS_CALLBACK_ROUTING_KEY:order.zhiyoubao.status.callback}
+
+# 网络安全整改：生产关闭 Swagger/OpenAPI 文档（安吉网信 AJWX20260389）
+springdoc:
+  api-docs:
+    enabled: false
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false
+    path: /swagger-ui.html
+    operations-sorter: method
