@@ -171,7 +171,7 @@ public class PosMobileApiService {
             }
         }
         Map<String, Object> quote = quote(form, member, true);
-        return quoteResponse(form, member, quote, true);
+        return overlayWhitelistedGiftReceiptOriginalAmounts(quoteResponse(form, member, quote, true));
     }
 
     public Map<String, Object> confirmOrder(MultiValueMap<String, String> form) {
@@ -2152,7 +2152,67 @@ public class PosMobileApiService {
     private Map<String, Object> publicConfirmResponse(Map<String, Object> persistedResponse) {
         Map<String, Object> response = new LinkedHashMap<>(persistedResponse);
         INTERNAL_CONFIRM_RESPONSE_KEYS.forEach(response::remove);
-        return response;
+        return overlayWhitelistedGiftReceiptOriginalAmounts(response);
+    }
+
+    /**
+     * 白名单内大额兑换券（餐饮/旅拍）对外回原价行金额，小票合计按目录原价展示；
+     * 现金应付仍是 amount=0，落库快照保持 0。白名单外礼品券（新人礼小礼物等）
+     * 保持 itemAmount=0——旧 POS 付款页按 itemAmount 收款，回原价会导致 0 元兑换无法结账。
+     */
+    private Map<String, Object> overlayWhitelistedGiftReceiptOriginalAmounts(Map<String, Object> response) {
+        if (response == null || response.isEmpty() || amountCentOrZero(response.get("amount")) > 0L) {
+            return response;
+        }
+        if (whitelistedGiftCouponTemplate(response) == null) {
+            return response;
+        }
+        List<Map<String, Object>> originalList = listValue(response.get("productList"));
+        if (originalList.isEmpty()) {
+            return response;
+        }
+        List<Map<String, Object>> productList = new ArrayList<>();
+        boolean changed = false;
+        for (Map<String, Object> item : originalList) {
+            Map<String, Object> copy = new LinkedHashMap<>(item);
+            if (amountCentOrZero(copy.get("itemAmount")) <= 0L) {
+                long catalogCent = goodsCatalogRepository.findSellPriceCent(text(copy.get("productId")));
+                long unit = catalogCent > 0L ? catalogCent : amountCentOrZero(copy.get("price"));
+                int qty = Math.max(Math.abs(intValue(copy.get("quantity"), 1)), 1);
+                if (unit > 0L) {
+                    copy.put("itemAmount", yuan(unit * (long) qty));
+                    changed = true;
+                }
+            }
+            productList.add(copy);
+        }
+        if (!changed) {
+            return response;
+        }
+        Map<String, Object> overlaid = new LinkedHashMap<>(response);
+        overlaid.put("productList", productList);
+        return overlaid;
+    }
+
+    /**
+     * 命中白名单的礼品券返回其模板号（productPromoId 即券模板），否则 null。
+     */
+    private String whitelistedGiftCouponTemplate(Map<String, Object> response) {
+        List<String> whitelist = properties.getReceiptOriginalAmountCouponTemplates();
+        if (whitelist == null || whitelist.isEmpty()) {
+            return null;
+        }
+        for (String key : List.of("productPromoCode", "productPromoCodeList")) {
+            for (Map<String, Object> coupon : listValue(response.get(key))) {
+                boolean gift = intValue(coupon.get("promoCodeType"), 0) == 4
+                        || "GIFT".equalsIgnoreCase(text(coupon.get("couponType")).trim());
+                String template = text(coupon.get("productPromoId")).trim();
+                if (gift && whitelist.contains(template)) {
+                    return template;
+                }
+            }
+        }
+        return null;
     }
 
 
