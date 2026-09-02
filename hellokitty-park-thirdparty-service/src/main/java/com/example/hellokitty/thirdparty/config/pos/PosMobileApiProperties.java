@@ -217,4 +217,22 @@ public class PosMobileApiProperties {
     public void setShendaRefundRetryMaxBackoff(Duration shendaRefundRetryMaxBackoff) {
         this.shendaRefundRetryMaxBackoff = shendaRefundRetryMaxBackoff;
     }
+
+    /**
+     * 小票合计回原价的兑换券模板白名单（餐饮/旅拍等大额兑换券）。
+     * 白名单内礼品券对外回原价行金额；白名单外（如新人礼小礼物）保持 itemAmount=0
+     * 的 0 元收款口径，避免旧 POS 按 itemAmount 收款卡死。置空即全部回退 0 元口径。
+     */
+    private java.util.List<String> receiptOriginalAmountCouponTemplates = java.util.List.of(
+            "HKP-PKG-1088-DINING-CASTLE",
+            "HKP-PKG-1088-PHOTO-FAMILY"
+    );
+
+    public java.util.List<String> getReceiptOriginalAmountCouponTemplates() {
+        return receiptOriginalAmountCouponTemplates;
+    }
+
+    public void setReceiptOriginalAmountCouponTemplates(java.util.List<String> receiptOriginalAmountCouponTemplates) {
+        this.receiptOriginalAmountCouponTemplates = receiptOriginalAmountCouponTemplates;
+    }
 }

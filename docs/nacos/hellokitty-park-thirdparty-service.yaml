@@ -22,6 +22,10 @@ hellokitty:
         connect-timeout: ${CHUANGLAN_SMS_CONNECT_TIMEOUT:3s}
         read-timeout: ${CHUANGLAN_SMS_READ_TIMEOUT:10s}
     pos-mobile-api:
+      # 小票合计回原价的兑换券模板白名单；置空则全部兑换券恢复 itemAmount=0 收款口径
+      receipt-original-amount-coupon-templates:
+        - HKP-PKG-1088-DINING-CASTLE
+        - HKP-PKG-1088-PHOTO-FAMILY
       enabled: ${POS_MOBILE_API_ENABLED:false}
       # POS 生产切换域名参考：https://ty.hellokittypark.cn
       # Java 不硬编码域名；需要网关/nginx 将 /mobileapi/control/* 和 /control/mobileapi/* 转发到 thirdparty-service。

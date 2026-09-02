@@ -1670,7 +1670,40 @@ class PosMobileApiServiceTest {
     }
 
     @Test
+    void tryCalcOrderShouldOverlayWhitelistedPhotoGiftCatalogPriceOnReceiptTotal() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(whitelistedPhotoGiftCouponQuote()));
+        PosGoodsCatalogRepository catalogRepository = mock(PosGoodsCatalogRepository.class);
+        when(catalogRepository.findSellPriceCent("11406073736")).thenReturn(29800L);
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient, mock(ShendaMobileApiClient.class), catalogRepository);
+        MultiValueMap<String, String> form = orderForm("6260901756804598");
+        form.set("productInfo", "11406073736,1,0.00,1@@");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        // 白名单旅拍兑换券：现金应付 0，行金额回目录原价，小票合计按 298 展示。
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("0.00");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item -> {
+            assertThat(item.get("productId")).isEqualTo("11406073736");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("298.00");
+        });
+    }
+
+    @Test
     void tryCalcOrderShouldExposeZeroValueGiftOriginalPriceForPosSelection() {
+
+
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
         PosMemberClient memberClient = mock(PosMemberClient.class);
@@ -2331,7 +2364,46 @@ class PosMobileApiServiceTest {
         );
     }
 
+    private Map<String, Object> whitelistedPhotoGiftCouponQuote() {
+        return Map.of(
+                "quoteSnapshotNo", "QUOTE-PHOTO-GIFT-1",
+                "originalAmountCent", 29800L,
+                "discountAmountCent", 29800L,
+                "payableAmountCent", 0L,
+                "itemAllocations", List.of(Map.of(
+                        "lineNo", "1",
+                        "itemId", "11406073736",
+                        "itemName", "298元环球之旅亲子旅拍",
+                        "originalAmountCent", 29800L,
+                        "discountAmountCent", 29800L,
+                        "payableAmountCent", 0L
+                )),
+                "availableCoupons", List.of(Map.of(
+                        "couponNo", "6260901756804598",
+                        "templateNo", "HKP-PKG-1088-PHOTO-FAMILY",
+                        "couponName", "298元亲子旅拍兑换券",
+                        "sceneType", "ALL",
+                        "couponType", "GIFT",
+                        "targetScope", "ORDER",
+                        "targetIds", List.of(),
+                        "discountAmountCent", 0L,
+                        "available", true,
+                        "selected", true
+                )),
+                "appliedDiscounts", List.of(
+                        Map.of(
+                                "discountCode", "6260901756804598",
+                                "discountName", "298元亲子旅拍兑换券",
+                                "discountAmountCent", 29800L,
+                                "couponNo", "6260901756804598"
+                        )
+                )
+        );
+    }
+
     private Map<String, Object> zeroValueGiftCouponQuote() {
+
+
         return Map.of(
                 "quoteSnapshotNo", "QUOTE-GIFT-ZERO-1",
                 "originalAmountCent", 7900L,
