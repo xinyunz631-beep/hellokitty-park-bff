@@ -381,6 +381,83 @@ class PromotionServiceTest {
     }
 
     @Test
+    void percentCouponShouldDiscountOnlyOneUnitWhenBuyingMultipleTickets() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.coupons = List.of(weekdayPercentCoupon("50.00", null));
+        PromotionService service = promotionService(repository);
+
+        // 同一票种买 2 张（270×2=540），"单人门票5折券"只折一张：270×50%=135。
+        PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                PromotionSceneType.TICKET,
+                "openid-1",
+                "NORMAL",
+                "WECHAT",
+                List.of(new PromotionQuoteItem(
+                        "L1",
+                        "10940",
+                        PromotionItemType.TICKET,
+                        "成人票（1日升级2日）",
+                        "ADULT_TICKET",
+                        null,
+                        27000,
+                        2,
+                        Map.of("visitDate", "2026-08-19")
+                )),
+                0,
+                List.of("CP_TICKET_PERCENT_50"),
+                Map.of("visitDate", "2026-08-19")
+        ));
+
+        assertThat(response.discountAmountCent()).isEqualTo(13500);
+        assertThat(response.payableAmountCent()).isEqualTo(40500);
+    }
+
+    @Test
+    void percentCouponShouldPickHighestUnitPriceAcrossMatchedLines() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.coupons = List.of(weekdayPercentCoupon("50.00", null));
+        PromotionService service = promotionService(repository);
+
+        // 两行同票种不同价（当日票 290 与预约票 270）：折扣按最高单价一张 290 的一半计。
+        PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                PromotionSceneType.TICKET,
+                "openid-1",
+                "NORMAL",
+                "WECHAT",
+                List.of(
+                        new PromotionQuoteItem(
+                                "L1",
+                                "10940",
+                                PromotionItemType.TICKET,
+                                "成人票（1日升级2日）",
+                                "ADULT_TICKET",
+                                null,
+                                27000,
+                                1,
+                                Map.of("visitDate", "2026-08-19")
+                        ),
+                        new PromotionQuoteItem(
+                                "L2",
+                                "10940",
+                                PromotionItemType.TICKET,
+                                "当日成人票（1日升级2日）",
+                                "ADULT_TICKET",
+                                null,
+                                29000,
+                                3,
+                                Map.of("visitDate", "2026-08-19")
+                        )
+                ),
+                0,
+                List.of("CP_TICKET_PERCENT_50"),
+                Map.of("visitDate", "2026-08-19")
+        ));
+
+        assertThat(response.discountAmountCent()).isEqualTo(14500);
+        assertThat(response.payableAmountCent()).isEqualTo(114000 - 14500);
+    }
+
+    @Test
     void percentCouponShouldCapDiscountByMaxAmount() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         repository.coupons = List.of(weekdayPercentCoupon("5", 10000L));

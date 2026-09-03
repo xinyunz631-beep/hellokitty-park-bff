@@ -1856,10 +1856,14 @@ public class PromotionService {
         if (!percentCoupon(coupon)) {
             return coupon.getDiscountAmountCent();
         }
-        long baseAmount = request.items().stream()
+        List<PromotionQuoteItem> matchedItems = request.items().stream()
                 .filter(item -> affectedLineNos.isEmpty() || affectedLineNos.contains(item.lineNo()))
-                .mapToLong(PromotionQuoteItem::amountCent)
-                .sum();
+                .toList();
+        // 指定商品的折扣券（如"单人门票5折券"）只折一件：按命中行中最高单价计一次；
+        // 未指定商品的全场类折扣券仍按命中总额计。买多张票时只有一张享受折扣。
+        long baseAmount = affectedLineNos.isEmpty()
+                ? matchedItems.stream().mapToLong(PromotionQuoteItem::amountCent).sum()
+                : matchedItems.stream().mapToLong(PromotionQuoteItem::unitPriceCent).max().orElse(0L);
         return percentCouponDiscount(baseAmount, coupon.getDiscountPercent(), coupon.getMaxDiscountCent());
     }
 
