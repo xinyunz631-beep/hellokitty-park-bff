@@ -194,6 +194,15 @@ public class PromotionService {
                 ? toCouponCandidates(request, availableCoupons, posGiftRedemption)
                 : List.of();
 
+        // POS 渠道兑换商品按目录原价试算、不套会员折扣：核销与退单预览都必须显示
+        // 原价（390/298），否则退单预览按会员价 370.5 显示、券卡金额也会超过行金额。
+        if ("POS".equalsIgnoreCase(firstNonBlank(request.channel(), ""))) {
+            Set<String> originalPriceItemIds = posOriginalPriceItemIds(request, memberCheckout ? availableCoupons : List.of());
+            if (!originalPriceItemIds.isEmpty()) {
+                automaticCandidates = suppressMemberDiscountForItems(request, automaticCandidates, originalPriceItemIds);
+            }
+        }
+
         List<PromotionCandidate> candidates = new ArrayList<>(automaticCandidates);
         candidates.addAll(couponCandidates);
         if (posGiftRedemption != null) {
@@ -2039,10 +2048,103 @@ public class PromotionService {
         );
     }
 
+    /**
+     * POS 渠道"按原价试算"的商品：写死的兑换商品（城堡餐厅套餐/亲子旅拍），
+     * 以及会员名下可用 0 元 GIFT 定向券命中的商品（核销前原价展示）。
+     */
+    private static final Set<String> POS_ORIGINAL_PRICE_ITEM_IDS = Set.of(
+            "20100073929",
+            "11406073736"
+    );
+
+    private Set<String> posOriginalPriceItemIds(PromotionQuoteRequest request, List<MemberCoupon> availableCoupons) {
+        Set<String> ids = new LinkedHashSet<>();
+        for (PromotionQuoteItem item : request.items()) {
+            if (POS_ORIGINAL_PRICE_ITEM_IDS.contains(item.itemId())) {
+                ids.add(item.itemId());
+            }
+        }
+        for (MemberCoupon coupon : availableCoupons) {
+            if (!"GIFT".equalsIgnoreCase(firstNonBlank(coupon.getCouponType(), ""))
+                    || coupon.getDiscountAmountCent() != 0L
+                    || !"ITEM".equalsIgnoreCase(firstNonBlank(coupon.getTargetScope(), ""))) {
+                continue;
+            }
+            for (String targetId : coupon.getTargetIds()) {
+                if (StringUtils.hasText(targetId)
+                        && request.items().stream().anyMatch(item -> item.itemId().equals(targetId.trim()))) {
+                    ids.add(targetId.trim());
+                }
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * 会员级折扣（xxx_MEMBER_xx 活动）命中原价商品的行剔除；跨行活动按剩余行重算金额。
+     */
+    private List<PromotionCandidate> suppressMemberDiscountForItems(
+            PromotionQuoteRequest request,
+            List<PromotionCandidate> automaticCandidates,
+            Set<String> originalPriceItemIds
+    ) {
+        Set<String> originalPriceLineNos = request.items().stream()
+                .filter(item -> originalPriceItemIds.contains(item.itemId()))
+                .map(PromotionQuoteItem::lineNo)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<PromotionCandidate> adjusted = new ArrayList<>();
+        for (PromotionCandidate candidate : automaticCandidates) {
+            boolean memberLevel = StringUtils.hasText(candidate.discountCode())
+                    && candidate.discountCode().contains("_MEMBER_");
+            if (!memberLevel || candidate.affectedLineNos() == null
+                    || candidate.affectedLineNos().stream().noneMatch(originalPriceLineNos::contains)) {
+                adjusted.add(candidate);
+                continue;
+            }
+            List<String> remaining = candidate.affectedLineNos().stream()
+                    .filter(lineNo -> !originalPriceLineNos.contains(lineNo))
+                    .toList();
+            if (remaining.isEmpty()) {
+                continue;
+            }
+            long remainingAmount = request.items().stream()
+                    .filter(item -> remaining.contains(item.lineNo()))
+                    .mapToLong(item -> item.unitPriceCent() * item.quantity())
+                    .sum();
+            long totalAmount = request.items().stream()
+                    .filter(item -> candidate.affectedLineNos().contains(item.lineNo()))
+                    .mapToLong(item -> item.unitPriceCent() * item.quantity())
+                    .sum();
+            // 按剩余行金额占比折算会员折扣（98 折 456 分摊到 6900 行即 138）。
+            long recomputed = totalAmount > 0
+                    ? BigDecimal.valueOf(candidate.discountAmountCent())
+                            .multiply(BigDecimal.valueOf(remainingAmount))
+                            .divide(BigDecimal.valueOf(totalAmount), 0, RoundingMode.DOWN)
+                            .longValue()
+                    : 0L;
+            if (recomputed > 0) {
+                adjusted.add(new PromotionCandidate(
+                        candidate.discountCode(),
+                        candidate.discountName(),
+                        candidate.discountType(),
+                        recomputed,
+                        candidate.freightDiscount(),
+                        candidate.coupon(),
+                        candidate.couponNo(),
+                        candidate.mutualGroupCode(),
+                        candidate.stackable(),
+                        candidate.itemOccupy(),
+                        candidate.priority(),
+                        remaining
+                ));
+            }
+        }
+        return adjusted;
+    }
+
     private boolean memberCheckout(PromotionQuoteRequest request) {
         if (request.context() == null) {
-            return true;
-        }
+            return true;        }
         String value = request.context().get("memberCheckout");
         return value == null || !"false".equalsIgnoreCase(value.trim());
     }

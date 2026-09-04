@@ -514,7 +514,52 @@ class PromotionServiceTest {
     }
 
     @Test
+    void posQuoteShouldKeepOriginalPriceForRedeemableDiningItemWithoutCoupon() {
+        TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
+        repository.activities = List.of(new PromotionActivity(
+                "ACT_DINING_MEMBER_L1_95",
+                PromotionSceneType.DINING,
+                "初级会员餐饮9.5折",
+                "ORDER_PERCENT",
+                "ORDER",
+                "",
+                0L, 0L, 95, 0L,
+                "DINING_MEMBER",
+                true, true, false, 50
+        ));
+        PromotionService service = new PromotionService(
+                new MockPromotionRuleEngine(),
+                repository,
+                new NoopPromotionHolidayCache(),
+                new PromotionOptimizer(),
+                new NoopPromotionSnapshotMapper(),
+                new ObjectMapper()
+        );
+
+        // POS 退单/核销预览：城堡餐厅兑换商品不套会员折扣，直接显示原价 390。
+        PromotionQuoteResponse response = service.quote(new PromotionQuoteRequest(
+                PromotionSceneType.DINING,
+                "openid-1",
+                "L1",
+                "POS",
+                List.of(new PromotionQuoteItem(
+                        "1", "20100073929", PromotionItemType.DISH, "餐饮家庭套餐（1088含）",
+                        null, null, 39000, 1, Map.of("storeId", "001")
+                )),
+                0,
+                List.of(),
+                Map.of("source", "POS_LEGACY_MOBILEAPI")
+        ));
+
+        assertThat(response.discountAmountCent()).isZero();
+        assertThat(response.payableAmountCent()).isEqualTo(39000L);
+        assertThat(response.itemAllocations()).singleElement().satisfies(allocation ->
+                assertThat(allocation.payableAmountCent()).isEqualTo(39000L));
+    }
+
+    @Test
     void posZeroValueGiftCouponShouldRedeemOneTargetItemAtOriginalPrice() {
+
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         repository.coupons = List.of(zeroValueGiftCoupon());
         repository.activities = List.of(memberDiscountActivity());
