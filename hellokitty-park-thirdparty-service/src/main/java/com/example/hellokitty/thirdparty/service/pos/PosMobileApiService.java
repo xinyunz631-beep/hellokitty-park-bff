@@ -37,6 +37,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -70,6 +71,10 @@ public class PosMobileApiService {
     private static final String POS_FULL_RETURN_REASON = "POS_FULL_RETURN";
 
     private static final String SHENDA_ORDER_UPLOAD_FAILED_REASON = "SHENDA_ORDER_UPLOAD_FAILED";
+
+    private static final String RETURN_MATCH_MODE_ADJACENT = "ADJACENT";
+
+    private static final String RETURN_MATCH_MODE_RETRY = "RETRY";
 
     private static final String INTERNAL_COUPON_ALLOCATION_KEY = "_couponPaymentAllocations";
 
@@ -210,7 +215,11 @@ public class PosMobileApiService {
                     returnBill.get()
             );
             if (originalOrder.isPresent()) {
-                return confirmPositiveQuantityReturn(form, orderId, originalOrder.get());
+                return confirmPositiveQuantityReturn(form, orderId, originalOrder.get(), RETURN_MATCH_MODE_ADJACENT);
+            }
+            originalOrder = findRetriedPositiveQuantityReturnOrder(form, member, lines, orderId);
+            if (originalOrder.isPresent()) {
+                return confirmPositiveQuantityReturn(form, orderId, originalOrder.get(), RETURN_MATCH_MODE_RETRY);
             }
             return confirmNewOrder(form, orderId, member);
         }
@@ -510,20 +519,91 @@ public class PosMobileApiService {
      */
     private Map<String, Object> confirmPositiveQuantityReturn(MultiValueMap<String, String> form,
                                                                String returnBillNo,
-                                                               PosMobileOrderRecord originalOrder) {
+                                                               PosMobileOrderRecord originalOrder,
+                                                               String matchMode) {
         String productInfo = requireText(first(form, "productInfo"), "productInfo 不能为空");
         String requestHash = PosMobileHash.sha256(
                 "positive-quantity-confirm-order|" + returnBillNo + "|" + originalOrder.orderId() + "|" + productInfo
         );
-        log.info("thirdparty.pos.mobileapi.return.positive-quantity.match returnBillNo={} originalOrderId={}",
-                returnBillNo, originalOrder.orderId());
-        return orderRepository.findReturnResponse(requestHash)
-                .orElseGet(() -> confirmNewReturn(
-                        originalOrder.orderId(),
-                        productInfo,
-                        requestHash,
-                        returnBillNo
-                ));
+        log.info("thirdparty.pos.mobileapi.return.positive-quantity.match returnBillNo={} originalOrderId={} matchMode={}",
+                returnBillNo, originalOrder.orderId(), matchMode);
+        Optional<Map<String, Object>> completed = orderRepository.findReturnResponse(requestHash);
+        if (completed.isPresent()) {
+            return completed.get();
+        }
+        // 先落尝试记录：若本次退货失败，收银员换单号重试时仍能在重试窗口内匹配到同一原单。
+        recordReturnAttempt(() -> orderRepository.recordReturnAttempt(
+                returnBillNo,
+                originalOrder.orderId(),
+                originalOrder.userId(),
+                defaultText(first(form, "productStoreId")),
+                defaultText(first(form, "storeType")),
+                productInfo,
+                matchMode
+        ), returnBillNo, originalOrder.orderId());
+        try {
+            Map<String, Object> response = confirmNewReturn(
+                    originalOrder.orderId(),
+                    productInfo,
+                    requestHash,
+                    returnBillNo
+            );
+            recordReturnAttempt(() -> orderRepository.completeReturnAttempt(returnBillNo, originalOrder.orderId()),
+                    returnBillNo, originalOrder.orderId());
+            return response;
+        } catch (RuntimeException exception) {
+            String errorCode = exception instanceof BizException bizException
+                    ? bizException.code()
+                    : exception.getClass().getSimpleName();
+            recordReturnAttempt(() -> orderRepository.failReturnAttempt(
+                    returnBillNo,
+                    originalOrder.orderId(),
+                    errorCode,
+                    exception.getMessage()
+            ), returnBillNo, originalOrder.orderId());
+            throw exception;
+        }
+    }
+
+    /**
+     * 尝试记录只是辅助匹配，写库失败不能影响退货主流程。
+     */
+    private void recordReturnAttempt(Runnable action, String returnBillNo, String originalOrderId) {
+        try {
+            action.run();
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.pos.mobileapi.return.attempt.persist-failed returnBillNo={} originalOrderId={} errorType={} error={}",
+                    returnBillNo, originalOrderId, exception.getClass().getSimpleName(), exception.getMessage());
+        }
+    }
+
+    /**
+     * 正数量退单首次被拒后，收银员会用新单号重试，此时通常已超出紧邻窗口和单号间隔
+     * （生产案例：CYPOS-…8118 三次失败，17 分钟后以 …8120 重试被记成 390 元现金销售）。
+     * 只要原单曾被识别为退货目标且尚未退成，就在更长的重试窗口内继续按同一原单退货。
+     */
+    private Optional<PosMobileOrderRecord> findRetriedPositiveQuantityReturnOrder(
+            MultiValueMap<String, String> form,
+            CrmMemberCodeResolveView member,
+            List<PosMobileProductLine> returnLines,
+            String returnBillNo) {
+        Duration retryWindow = properties.getPositiveQuantityReturnRetryWindow();
+        if (retryWindow == null || retryWindow.isZero() || retryWindow.isNegative()) {
+            return Optional.empty();
+        }
+        Optional<PosMobileOrderRecord> matched = orderRepository.findRecentUnreturnedOrders(
+                        member.externalUserId(),
+                        defaultText(first(form, "productStoreId")),
+                        defaultText(first(form, "storeType")),
+                        retryWindow
+                ).stream()
+                .filter(order -> matchesExactReturnProducts(order, returnLines))
+                .filter(order -> orderRepository.hasUncompletedReturnAttempt(order.orderId()))
+                .findFirst();
+        if (matched.isEmpty()) {
+            log.info("thirdparty.pos.mobileapi.return.positive-quantity.retry-match.miss returnBillNo={}", returnBillNo);
+        }
+        return matched;
     }
 
     private Optional<PosMobileOrderRecord> findPositiveQuantityReturnOrder(

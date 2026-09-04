@@ -49,11 +49,17 @@ public class PosShendaRefundTaskRepository {
                     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0
                 )
                 ON CONFLICT (order_id) DO NOTHING
-                RETURNING order_id
+                RETURNING *
             )
-            SELECT task.*, EXISTS (SELECT 1 FROM inserted) AS created
+            -- PostgreSQL 数据修改 CTE 写入的行对同一语句的外层 SELECT 不可见，
+            -- 首次创建必须直接读 inserted，否则会误报"创建后无法读取"。
+            SELECT inserted.*, TRUE AS created
+              FROM inserted
+            UNION ALL
+            SELECT task.*, FALSE AS created
               FROM thirdparty_pos_shenda_refund_task task
              WHERE task.order_id = ?
+               AND NOT EXISTS (SELECT 1 FROM inserted)
             """;
 
     private static final String FIND_BY_ORDER_SQL = """
