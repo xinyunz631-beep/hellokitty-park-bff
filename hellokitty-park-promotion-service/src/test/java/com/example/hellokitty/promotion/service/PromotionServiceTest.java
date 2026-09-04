@@ -562,13 +562,15 @@ class PromotionServiceTest {
         ));
 
         assertThat(response.originalAmountCent()).isEqualTo(22800L);
+        // 兑换券按原价全额兑换、不与会员折扣叠加：目标行只有 COUPON_GIFT 一条 15900，
+        // 会员 9.8 折只作用于未兑换的第 2 行。
         assertThat(response.discountAmountCent()).isEqualTo(16038L);
         assertThat(response.payableAmountCent()).isEqualTo(6762L);
         assertThat(response.appliedDiscounts())
                 .extracting("discountCode", "discountAmountCent")
                 .containsExactly(
-                        tuple("ACT_MALL_MEMBER_L1_98", 456L),
-                        tuple("6260709277451645", 15582L)
+                        tuple("ACT_MALL_MEMBER_L1_98", 138L),
+                        tuple("6260709277451645", 15900L)
                 );
         assertThat(response.itemAllocations()).satisfiesExactly(
                 allocation -> {

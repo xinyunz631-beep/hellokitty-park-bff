@@ -1962,13 +1962,43 @@ public class PromotionService {
                         "PROMOTION_GIFT_TARGET_NOT_FOUND",
                         "礼品兑换券未匹配到优惠分摊商品"
                 ));
-        long giftDiscountCent = target.payableAmountCent();
+        // 兑换券按目录原价全额兑换，不与会员折扣叠加：剔除目标行上的其他优惠
+        // （如初级会员餐饮9.5折），券抵扣金额=行原价。否则 POS 抵扣券金额与深大
+        // 账单会显示折后价（390 变 370.5），与"账单=原价、优惠=原价、应收=0"不符。
+        long giftDiscountCent = target.originalAmountCent();
+        long targetPriorDiscount = target.discountAmountCent();
         List<PromotionItemAllocation> allocations = plan.itemAllocations().stream()
                 .map(item -> item.lineNo().equals(target.lineNo())
                         ? redeemedAllocation(item, redemption.coupon().getCouponNo())
                         : item)
                 .toList();
-        List<PromotionDiscountLine> discounts = new ArrayList<>(plan.appliedDiscounts());
+        List<PromotionDiscountLine> discounts = new ArrayList<>();
+        for (PromotionDiscountLine line : plan.appliedDiscounts()) {
+            boolean touchesTarget = line.affectedLineNos() != null
+                    && line.affectedLineNos().contains(target.lineNo());
+            if (!touchesTarget) {
+                discounts.add(line);
+                continue;
+            }
+            boolean onlyTarget = line.affectedLineNos() == null || line.affectedLineNos().size() <= 1;
+            if (onlyTarget) {
+                continue;
+            }
+            // 跨行优惠：剔除目标行份额后保留其余行（份额按目标行原分摊优惠计）。
+            long remaining = line.discountAmountCent() - targetPriorDiscount;
+            if (remaining > 0) {
+                discounts.add(new PromotionDiscountLine(
+                        line.discountCode(),
+                        line.discountName(),
+                        line.discountType(),
+                        line.couponNo(),
+                        remaining,
+                        line.affectedLineNos().stream()
+                                .filter(lineNo -> !lineNo.equals(target.lineNo()))
+                                .toList()
+                ));
+            }
+        }
         discounts.add(new PromotionDiscountLine(
                 redemption.coupon().getCouponNo(),
                 redemption.coupon().getCouponName(),
@@ -1977,12 +2007,16 @@ public class PromotionService {
                 giftDiscountCent,
                 List.of(target.lineNo())
         ));
+        long discountAmountCent = allocations.stream()
+                .mapToLong(PromotionItemAllocation::discountAmountCent)
+                .sum();
+        long payableAmountCent = Math.max(0L, plan.originalAmountCent() - discountAmountCent);
         return new PromotionPlan(
                 plan.originalAmountCent(),
                 plan.freightAmountCent(),
-                plan.discountAmountCent() + giftDiscountCent,
+                discountAmountCent,
                 plan.freightDiscountCent(),
-                Math.max(0L, plan.payableAmountCent() - giftDiscountCent),
+                payableAmountCent,
                 List.copyOf(discounts),
                 allocations,
                 plan.mutualExclusionMessages()
