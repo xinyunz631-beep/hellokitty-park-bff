@@ -851,12 +851,29 @@ public class PosMobileApiService {
         return "POSP" + PosMobileHash.sha256(orderId).substring(0, 28).toUpperCase(Locale.ROOT);
     }
 
+    /**
+     * 查深大码表：返回 [locationCode, storageCode]，未命中返回 [null, null]。
+     */
+    private String[] shendaGoodsLocationMapping(String goodsCode) {
+        String mapped = goodsCode == null ? null
+                : properties.getShendaGoodsLocationMapping().get(goodsCode.trim());
+        if (!StringUtils.hasText(mapped) || !mapped.contains("|")) {
+            return new String[]{null, null};
+        }
+        String[] parts = mapped.split("\\|", 2);
+        return new String[]{StringUtils.hasText(parts[0]) ? parts[0].trim() : null,
+                StringUtils.hasText(parts[1]) ? parts[1].trim() : null};
+    }
+
     private ShendaBillUploadRequest shendaBillRequest(MultiValueMap<String, String> form,
                                                       String orderId,
                                                       String goodsCode,
                                                       long amountCent) {
         String timestamp = SHENDA_TIME_FORMATTER.format(LocalDateTime.now());
-        String locationCode = firstNonBlank(
+        // 码表优先：兑换商品在深大码表（商品→点位|仓库）中命中时按映射上报，
+        // 例如城堡餐厅兑换券必须挂 002001，营业数据才能进餐饮；未命中沿用门店透传。
+        String[] mapped = shendaGoodsLocationMapping(goodsCode);
+        String locationCode = mapped[0] != null ? mapped[0] : firstNonBlank(
                 first(form, "shendaLocationCode"),
                 first(form, "locationCode"),
                 first(form, "storeCode"),
@@ -864,7 +881,7 @@ public class PosMobileApiService {
                 first(form, "productStoreId"),
                 properties.getShendaLocationCode()
         );
-        String storageCode = firstNonBlank(
+        String storageCode = mapped[1] != null ? mapped[1] : firstNonBlank(
                 first(form, "shendaStorageCode"),
                 first(form, "storageCode"),
                 first(form, "warehouseId"),

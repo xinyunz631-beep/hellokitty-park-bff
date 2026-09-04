@@ -235,4 +235,22 @@ public class PosMobileApiProperties {
     public void setReceiptOriginalAmountCouponTemplates(java.util.List<String> receiptOriginalAmountCouponTemplates) {
         this.receiptOriginalAmountCouponTemplates = receiptOriginalAmountCouponTemplates;
     }
+
+    /**
+     * 深大上报码表：商品编码 → locationCode|storageCode。
+     * 命中码表的兑换商品按映射上报（营业数据挂对应点位、库存扣对应仓库）；
+     * 未命中的沿用 POS 门店编码透传的既有逻辑。全量码表后续按黄强提供的
+     * locationcode/storagecode 编号表逐个补充，置空即回到透传。
+     */
+    private java.util.Map<String, String> shendaGoodsLocationMapping = java.util.Map.of(
+            "20100073929", "002001|002001"
+    );
+
+    public java.util.Map<String, String> getShendaGoodsLocationMapping() {
+        return shendaGoodsLocationMapping;
+    }
+
+    public void setShendaGoodsLocationMapping(java.util.Map<String, String> shendaGoodsLocationMapping) {
+        this.shendaGoodsLocationMapping = shendaGoodsLocationMapping;
+    }
 }
