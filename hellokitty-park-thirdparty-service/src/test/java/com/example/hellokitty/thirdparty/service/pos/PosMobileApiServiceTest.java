@@ -1485,6 +1485,16 @@ class PosMobileApiServiceTest {
         // 码表命中：城堡餐厅兑换券必须挂餐饮 002001，而非透传的零售门店 001003。
         assertThat(requestCaptor.getValue().locationCode()).isEqualTo("002001");
         assertThat(requestCaptor.getValue().storageCode()).isEqualTo("002001");
+        // 全额优惠口径：行卖价=390（账单金额），行实收/支付=0（优惠390、应收0），
+        // 避免深大把货款+同额支付记成数量-1的红字退款单。
+        assertThat(requestCaptor.getValue().goodsInfo()).singleElement().satisfies(goods -> {
+            assertThat(goods.get("sellprice")).isEqualTo("390.00");
+            assertThat(goods.get("GoodsCount")).isEqualTo(1);
+            assertThat(goods.get("PaySum")).isEqualTo("0.00");
+        });
+        assertThat(requestCaptor.getValue().payInfo()).singleElement().satisfies(pay -> {
+            assertThat(pay.get("PaySum")).isEqualTo("0.00");
+        });
     }
 
     @Test

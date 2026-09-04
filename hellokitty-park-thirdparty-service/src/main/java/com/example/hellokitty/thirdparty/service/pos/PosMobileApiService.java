@@ -894,10 +894,14 @@ public class PosMobileApiService {
         goods.put("GoodsCount", 1);
         goods.put("sellprice", amount);
         goods.put("rebate", "0.00");
-        goods.put("PaySum", amount);
+        // 码表命中的兑换商品按"全额优惠"口径上报：行卖价=目录原价（账单金额），
+        // 行实收=0（=优惠额）；深大餐饮模块把 PayTypeCode 25 当红字冲抵记账，
+        // 货款与支付同额对传会被记成数量-1、金额-390 的退款单。
+        String goodsPaySum = mapped[0] != null ? "0.00" : amount;
+        goods.put("PaySum", goodsPaySum);
         Map<String, Object> pay = new LinkedHashMap<>();
         pay.put("PayTypeCode", "25");
-        pay.put("PaySum", amount);
+        pay.put("PaySum", goodsPaySum);
         return new ShendaBillUploadRequest(
                 timestamp,
                 orderId,
@@ -1278,16 +1282,17 @@ public class PosMobileApiService {
     }
 
     private boolean positivePosGiftBill(ShendaBillUploadRequest request) {
+        // 全额优惠口径（码表商品）行实收/支付为 0，仍是有效销售单，判重需放行 PaySum>=0。
         return request.goodsInfo().size() == 1
                 && request.payInfo().size() == 1
                 && request.goodsInfo().stream().allMatch(goods ->
                         intValue(goods.get("GoodsCount"), 0) > 0
                                 && amountCentOrZero(goods.get("sellprice")) > 0L
                                 && amountCentOrZero(goods.get("rebate")) == 0L
-                                && amountCentOrZero(goods.get("PaySum")) > 0L
+                                && amountCentOrZero(goods.get("PaySum")) >= 0L
                 ) && request.payInfo().stream().allMatch(pay ->
                         "25".equals(text(pay.get("PayTypeCode")))
-                                && amountCentOrZero(pay.get("PaySum")) > 0L
+                                && amountCentOrZero(pay.get("PaySum")) >= 0L
                 );
     }
 
