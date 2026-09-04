@@ -1230,6 +1230,14 @@ public class PosMobileApiService {
         long originalPayCent = originalBill.payInfo().stream()
                 .mapToLong(pay -> Math.abs(amountCentOrZero(pay.get("PaySum"))))
                 .sum();
+        if (originalPayCent == 0L) {
+            // 全额优惠口径销售单实收为 0，红字冲销按货款原价取负，
+            // 否则金额变 -0.00 会被退单任务校验拒绝（与原单不一致）。
+            originalPayCent = originalBill.goodsInfo().stream()
+                    .mapToLong(goods -> Math.abs(amountCentOrZero(goods.get("sellprice")))
+                            * Math.abs(intValue(goods.get("GoodsCount"), 0)))
+                    .sum();
+        }
         Map<String, Object> pay = new LinkedHashMap<>();
         pay.put("PayTypeCode", "25");
         pay.put("PaySum", yuan(-originalPayCent).toPlainString());
@@ -1246,11 +1254,17 @@ public class PosMobileApiService {
 
     private Map<String, Object> negativeShendaGoods(Map<String, Object> original) {
         Map<String, Object> goods = new LinkedHashMap<>();
+        long sellpriceCent = Math.abs(amountCentOrZero(original.get("sellprice")));
+        int count = Math.abs(intValue(original.get("GoodsCount"), 0));
+        long goodsPayCent = Math.abs(amountCentOrZero(original.get("PaySum")));
+        if (goodsPayCent == 0L) {
+            goodsPayCent = sellpriceCent * count;
+        }
         goods.put("goodscode", text(original.get("goodscode")));
-        goods.put("GoodsCount", -Math.abs(intValue(original.get("GoodsCount"), 0)));
-        goods.put("sellprice", yuan(Math.abs(amountCentOrZero(original.get("sellprice")))).toPlainString());
+        goods.put("GoodsCount", -count);
+        goods.put("sellprice", yuan(sellpriceCent).toPlainString());
         goods.put("rebate", "0.00");
-        goods.put("PaySum", yuan(-Math.abs(amountCentOrZero(original.get("PaySum")))).toPlainString());
+        goods.put("PaySum", yuan(-goodsPayCent).toPlainString());
         return goods;
     }
 
