@@ -1451,7 +1451,45 @@ class PosMobileApiServiceTest {
     }
 
     @Test
+    void confirmOrderShouldRouteWhitelistedDiningGiftToCastleRestaurantLocation() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder("CYPOS-DINING-CASTLE-1")).thenReturn(Optional.empty());
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(diningCouponQuote()));
+        when(promotionClient.lock(any())).thenReturn(ApiResponse.ok(Map.of("promotionSnapshotNo", "PROMO-DINING-CASTLE-1")));
+        when(promotionClient.confirm(any())).thenReturn(ApiResponse.ok(Map.of("status", "USED")));
+        ShendaMobileApiClient shendaMobileApiClient = mock(ShendaMobileApiClient.class);
+        when(shendaMobileApiClient.uploadBill(any()))
+                .thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+        PosGoodsCatalogRepository catalogRepository = mock(PosGoodsCatalogRepository.class);
+        when(catalogRepository.findSellPriceCent("20100073929")).thenReturn(39000L);
+        PosMobileApiService service = service(sessionRepository, orderRepository,
+                memberClient, promotionClient, shendaMobileApiClient, catalogRepository);
+        MultiValueMap<String, String> form = orderForm("675M9FKD");
+        form.set("productInfo", "20100073929,1,1.00");
+        form.set("productStoreId", "001003");
+        form.add("billNum", "CYPOS-DINING-CASTLE-1");
+
+        service.confirmOrder(form);
+
+        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
+                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
+        verify(shendaMobileApiClient).uploadBill(requestCaptor.capture());
+        // 码表命中：城堡餐厅兑换券必须挂餐饮 002001，而非透传的零售门店 001003。
+        assertThat(requestCaptor.getValue().locationCode()).isEqualTo("002001");
+        assertThat(requestCaptor.getValue().storageCode()).isEqualTo("002001");
+    }
+
+    @Test
     void confirmOrderShouldUsePromotionSnapshotForEachShendaFailureCompensation() {
+
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
         PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);

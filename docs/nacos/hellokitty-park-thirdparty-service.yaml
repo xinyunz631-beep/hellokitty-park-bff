@@ -26,6 +26,9 @@ hellokitty:
       receipt-original-amount-coupon-templates:
         - HKP-PKG-1088-DINING-CASTLE
         - HKP-PKG-1088-PHOTO-FAMILY
+      # 深大码表：商品编码 -> "locationCode|storageCode"（营业点位|扣库存仓库），未命中沿用门店透传
+      shenda-goods-location-mapping:
+        20100073929: "002001|002001"
       enabled: ${POS_MOBILE_API_ENABLED:false}
       # POS 生产切换域名参考：https://ty.hellokittypark.cn
       # Java 不硬编码域名；需要网关/nginx 将 /mobileapi/control/* 和 /control/mobileapi/* 转发到 thirdparty-service。
