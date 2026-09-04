@@ -42,6 +42,8 @@ hellokitty:
       # 第一组必须是同一终端批次，第二组必须是数字流水序号。
       positive-quantity-return-bill-pattern: '^(CYPOS-[0-9]{14})([0-9]{2})$'
       positive-quantity-return-max-bill-gap: ${POS_MOBILE_API_POSITIVE_QUANTITY_RETURN_MAX_BILL_GAP:2}
+      # 首次退单被拒后收银员会换单号重试（超出上面的窗口/间隔）；原单只要有未退成的匹配记录，就在此窗口内继续按原单退。置 0 关闭。
+      positive-quantity-return-retry-window: ${POS_MOBILE_API_POSITIVE_QUANTITY_RETURN_RETRY_WINDOW:24h}
       # POS 餐饮兑换券上报深大时使用；请求里有 shendaLocationCode/locationCode/storeCode/merchantId/productStoreId 时优先用请求值。
       shenda-location-code: ${POS_MOBILE_API_SHENDA_LOCATION_CODE:001045}
       # POS 餐饮兑换券上报深大时使用；请求里有 shendaStorageCode/storageCode/warehouseId 时优先用请求值。

@@ -217,6 +217,101 @@ public class PosMobileOrderRepository {
         );
     }
 
+    /**
+     * 记录一次正数量退单被识别为某原单退货的尝试；同一退单号对同一原单重复调用只刷新状态。
+     */
+    public void recordReturnAttempt(String returnBillNo,
+                                    String originalOrderId,
+                                    String userId,
+                                    String productStoreId,
+                                    String storeType,
+                                    String productInfo,
+                                    String matchMode) {
+        jdbcTemplate.update(
+                """
+                        INSERT INTO thirdparty_pos_mobile_return_attempt (
+                            return_bill_no, original_order_id, user_id, product_store_id, store_type,
+                            product_info, match_mode, attempt_status, error_code, error_message,
+                            created_at, updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 'MATCHED', NULL, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                        ON CONFLICT (return_bill_no, original_order_id) DO UPDATE SET
+                            attempt_status = 'MATCHED',
+                            match_mode = EXCLUDED.match_mode,
+                            error_code = NULL,
+                            error_message = NULL,
+                            updated_at = CURRENT_TIMESTAMP
+                        """,
+                returnBillNo,
+                originalOrderId,
+                userId,
+                productStoreId,
+                storeType,
+                productInfo,
+                matchMode
+        );
+    }
+
+    public void completeReturnAttempt(String returnBillNo, String originalOrderId) {
+        jdbcTemplate.update(
+                """
+                        UPDATE thirdparty_pos_mobile_return_attempt
+                           SET attempt_status = 'COMPLETED',
+                               error_code = NULL,
+                               error_message = NULL,
+                               updated_at = CURRENT_TIMESTAMP
+                         WHERE return_bill_no = ?
+                           AND original_order_id = ?
+                        """,
+                returnBillNo,
+                originalOrderId
+        );
+    }
+
+    public void failReturnAttempt(String returnBillNo, String originalOrderId, String errorCode, String errorMessage) {
+        jdbcTemplate.update(
+                """
+                        UPDATE thirdparty_pos_mobile_return_attempt
+                           SET attempt_status = 'FAILED',
+                               error_code = ?,
+                               error_message = ?,
+                               updated_at = CURRENT_TIMESTAMP
+                         WHERE return_bill_no = ?
+                           AND original_order_id = ?
+                        """,
+                truncate(errorCode, 128),
+                truncate(errorMessage, 512),
+                returnBillNo,
+                originalOrderId
+        );
+    }
+
+    /**
+     * 原单是否存在尚未退成的正数量退单尝试；用于收银员换单号重试时跨窗口续退。
+     */
+    public boolean hasUncompletedReturnAttempt(String originalOrderId) {
+        Boolean exists = jdbcTemplate.queryForObject(
+                """
+                        SELECT EXISTS (
+                            SELECT 1
+                              FROM thirdparty_pos_mobile_return_attempt
+                             WHERE original_order_id = ?
+                               AND attempt_status <> 'COMPLETED'
+                        )
+                        """,
+                Boolean.class,
+                originalOrderId
+        );
+        return Boolean.TRUE.equals(exists);
+    }
+
+    private static String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
+    }
+
     private PosMobileOrderRecord readOrder(ResultSet rs) throws SQLException {
         return new PosMobileOrderRecord(
                 rs.getString("order_id"),

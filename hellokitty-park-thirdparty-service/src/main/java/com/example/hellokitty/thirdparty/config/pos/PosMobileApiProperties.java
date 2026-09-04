@@ -51,6 +51,11 @@ public class PosMobileApiProperties {
     private int positiveQuantityReturnMaxBillGap = 2;
 
     /**
+     * 正数量退单首次失败后，收银员换单号重试允许匹配同一原单的窗口；置 0 关闭重试续退。
+     */
+    private Duration positiveQuantityReturnRetryWindow = Duration.ofHours(24);
+
+    /**
      * POS 餐饮券深大上报默认场所编码。
      */
     private String shendaLocationCode = "";
@@ -152,6 +157,14 @@ public class PosMobileApiProperties {
 
     public void setPositiveQuantityReturnMaxBillGap(int positiveQuantityReturnMaxBillGap) {
         this.positiveQuantityReturnMaxBillGap = positiveQuantityReturnMaxBillGap;
+    }
+
+    public Duration getPositiveQuantityReturnRetryWindow() {
+        return positiveQuantityReturnRetryWindow;
+    }
+
+    public void setPositiveQuantityReturnRetryWindow(Duration positiveQuantityReturnRetryWindow) {
+        this.positiveQuantityReturnRetryWindow = positiveQuantityReturnRetryWindow;
     }
 
     public String getShendaLocationCode() {
