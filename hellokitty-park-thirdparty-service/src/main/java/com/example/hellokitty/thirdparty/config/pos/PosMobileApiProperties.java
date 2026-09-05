@@ -232,13 +232,15 @@ public class PosMobileApiProperties {
     }
 
     /**
-     * 小票合计回原价的兑换券模板白名单（餐饮/旅拍等大额兑换券）。
+     * 小票合计回原价的兑换券模板白名单。
      * 白名单内礼品券对外回原价行金额；白名单外（如新人礼小礼物）保持 itemAmount=0
      * 的 0 元收款口径，避免旧 POS 按 itemAmount 收款卡死。置空即全部回退 0 元口径。
+     * 只保留城堡餐厅：餐饮 POS 以"现金抵扣券"支付方式按行金额结账，回原价可正常兑换；
+     * 亲子旅拍走零售 POS，付款/退款页直接按 itemAmount 收退现金，回原价后 298 元兑换
+     * 和退货都无法完成（2026-09-05 生产复现），故不列入白名单。
      */
     private java.util.List<String> receiptOriginalAmountCouponTemplates = java.util.List.of(
-            "HKP-PKG-1088-DINING-CASTLE",
-            "HKP-PKG-1088-PHOTO-FAMILY"
+            "HKP-PKG-1088-DINING-CASTLE"
     );
 
     public java.util.List<String> getReceiptOriginalAmountCouponTemplates() {

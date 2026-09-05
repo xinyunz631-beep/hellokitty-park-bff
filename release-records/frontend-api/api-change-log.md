@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-09-05 | [亲子旅拍兑换券移出小票回原价白名单](changes/2026-09-05-pos-photo-gift-receipt-whitelist-removed.md) | POS | 行为修复 | POS `tryCalcOrder`/`confirmOrder` | 旅拍兑换/退货 `itemAmount` 回 0，零售 POS 可 0 元结账退款；餐饮仍回 390 | 待发生产 `thirdparty` |
 | 2026-09-01 | [POS 退货返券同步回滚套餐券子项](changes/2026-09-01-pos-return-coupon-package-status.md) | POS、小程序 | 行为修复 | MQ `order.pos.return.confirmed` | POS 退货返券后套餐券子项回到未使用，与卡包可用券一致 | 待发生产 `order,thirdparty` |
 | 2026-09-02 | [礼品兑换小票合计回原价——已回滚](changes/2026-09-01-pos-gift-receipt-total.md) | POS | 回滚 | POS `tryCalcOrder`/`confirmOrder` | 旧 POS 按 itemAmount 收款，回填原价导致 0 元兑换卡死；恢复合计 0 既有口径 | 待发生产 `thirdparty`（紧急） |
 | 2026-09-01 | [小程序申请退款即门店退票并失效快速通](changes/2026-09-01-refund-apply-void-fastpass.md) | 小程序、hkp-mp、验票机 | 行为修复 | `POST /api/bff/orders/{orderNo}/refund-apply` | 申请后退智游宝按实际张数；快速通码立即 `voided` 不能核；售后仍待审不退款 | 待发生产 `order` |

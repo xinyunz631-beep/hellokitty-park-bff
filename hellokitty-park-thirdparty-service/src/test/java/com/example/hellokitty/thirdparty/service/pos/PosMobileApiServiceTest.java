@@ -1867,7 +1867,7 @@ class PosMobileApiServiceTest {
     }
 
     @Test
-    void tryCalcOrderShouldOverlayWhitelistedPhotoGiftCatalogPriceOnReceiptTotal() {
+    void tryCalcOrderShouldKeepPhotoGiftItemAmountZeroForRetailPosCheckout() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
         PosMemberClient memberClient = mock(PosMemberClient.class);
@@ -1882,18 +1882,52 @@ class PosMobileApiServiceTest {
         PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
                 memberClient, promotionClient, mock(ShendaMobileApiClient.class), catalogRepository);
         MultiValueMap<String, String> form = orderForm("6260901756804598");
-        form.set("productInfo", "11406073736,1,0.00,1@@");
+        form.set("productInfo", "11406073736,1,298.00");
+        form.set("productStoreId", "001028");
         form.set("storeType", "retail");
 
         Map<String, Object> response = service.tryCalcOrder(form);
 
-        // 白名单旅拍兑换券：现金应付 0，行金额回目录原价，小票合计按 298 展示。
+        // 旅拍兑换券不在回原价白名单：零售 POS 付款页按 itemAmount 收现金，行金额必须为 0 才能 0 元兑换
+        //（2026-09-05 生产：回填 298 后 POS 显示应收 298，无法结账）。
         assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("0.00");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
         assertThat(productList).singleElement().satisfies(item -> {
             assertThat(item.get("productId")).isEqualTo("11406073736");
-            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("298.00");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("0.00");
+        });
+    }
+
+    @Test
+    void tryCalcOrderShouldKeepPhotoGiftReturnItemAmountZeroForRetailPosRefund() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMemberClient memberClient = mock(PosMemberClient.class);
+        when(memberClient.resolveMemberCode(any(CrmMemberCodeResolveRequest.class)))
+                .thenReturn(ApiResponse.ok(member()));
+        when(memberClient.kcoinBalance(any()))
+                .thenReturn(ApiResponse.ok(Map.of("availableCardCoinCent", 0L, "availableActivityCoinCent", 0L)));
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.quote(any())).thenReturn(ApiResponse.ok(whitelistedPhotoGiftCouponQuote()));
+        PosGoodsCatalogRepository catalogRepository = mock(PosGoodsCatalogRepository.class);
+        when(catalogRepository.findSellPriceCent("11406073736")).thenReturn(29800L);
+        PosMobileApiService service = service(sessionRepository, mock(PosMobileOrderRepository.class),
+                memberClient, promotionClient, mock(ShendaMobileApiClient.class), catalogRepository);
+        MultiValueMap<String, String> form = orderForm("6260901756804598");
+        form.set("productInfo", "11406073736,-1,298.00");
+        form.set("productStoreId", "001028");
+        form.set("storeType", "retail");
+
+        Map<String, Object> response = service.tryCalcOrder(form);
+
+        // 零售 POS 退款页同样按 itemAmount 退现金：旅拍兑换退货应退现金 0，行金额不得回原价。
+        assertThat((BigDecimal) response.get("amount")).isEqualByComparingTo("0.00");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> productList = (List<Map<String, Object>>) response.get("productList");
+        assertThat(productList).singleElement().satisfies(item -> {
+            assertThat(item.get("productId")).isEqualTo("11406073736");
+            assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("0.00");
         });
     }
 
