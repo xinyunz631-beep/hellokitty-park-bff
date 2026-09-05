@@ -22,10 +22,11 @@ hellokitty:
         connect-timeout: ${CHUANGLAN_SMS_CONNECT_TIMEOUT:3s}
         read-timeout: ${CHUANGLAN_SMS_READ_TIMEOUT:10s}
     pos-mobile-api:
-      # 小票合计回原价的兑换券模板白名单；置空则全部兑换券恢复 itemAmount=0 收款口径
+      # 小票合计回原价的兑换券模板白名单；置空则全部兑换券恢复 itemAmount=0 收款口径。
+      # 只留城堡餐厅（餐饮 POS 用"现金抵扣券"支付方式按行金额结账）。亲子旅拍 HKP-PKG-1088-PHOTO-FAMILY
+      # 走零售 POS，付款/退款页按 itemAmount 收退现金，回原价后 298 元兑换与退货都卡死（2026-09-05），不得加入。
       receipt-original-amount-coupon-templates:
         - HKP-PKG-1088-DINING-CASTLE
-        - HKP-PKG-1088-PHOTO-FAMILY
       # 深大码表：商品编码 -> "locationCode|storageCode"（营业点位|扣库存仓库），未命中沿用门店透传
       shenda-goods-location-mapping:
         20100073929: "002001|002001"
