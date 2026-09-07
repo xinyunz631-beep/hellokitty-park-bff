@@ -37,6 +37,10 @@ public class PromotionCouponAssetRecord {
     private String packageId;
     private String packageName;
     private String refundReturnStatus;
+    private String usageThresholdText;
+    private String applicableScopeText;
+    private String claimSourceText;
+    private String usageInstructionHtml;
 
     public String getCouponNo() {
         return couponNo;
@@ -268,5 +272,37 @@ public class PromotionCouponAssetRecord {
 
     public void setRefundReturnStatus(String refundReturnStatus) {
         this.refundReturnStatus = refundReturnStatus;
+    }
+
+    public String getUsageThresholdText() {
+        return usageThresholdText;
+    }
+
+    public void setUsageThresholdText(String usageThresholdText) {
+        this.usageThresholdText = usageThresholdText;
+    }
+
+    public String getApplicableScopeText() {
+        return applicableScopeText;
+    }
+
+    public void setApplicableScopeText(String applicableScopeText) {
+        this.applicableScopeText = applicableScopeText;
+    }
+
+    public String getClaimSourceText() {
+        return claimSourceText;
+    }
+
+    public void setClaimSourceText(String claimSourceText) {
+        this.claimSourceText = claimSourceText;
+    }
+
+    public String getUsageInstructionHtml() {
+        return usageInstructionHtml;
+    }
+
+    public void setUsageInstructionHtml(String usageInstructionHtml) {
+        this.usageInstructionHtml = usageInstructionHtml;
     }
 }

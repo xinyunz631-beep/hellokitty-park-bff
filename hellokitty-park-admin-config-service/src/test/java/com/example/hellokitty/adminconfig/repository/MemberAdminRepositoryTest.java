@@ -539,7 +539,7 @@ class MemberAdminRepositoryTest {
     @Test
     void findProfileShouldExposeDisplayAliasesForDetailSubtables() {
         when(mapper.findProfileRowByMemberNo("MBR-1", null, null)).thenReturn(memberProfileRow("MBR-1", "86", "13800138000"));
-        when(mapper.findProfileCouponHoldingRows("MBR-1")).thenReturn(List.of(new MemberProfileCouponHoldingRow(
+        when(mapper.findProfileCouponHoldingRows("MBR-1", 200, 0)).thenReturn(List.of(new MemberProfileCouponHoldingRow(
                 "CI-1",
                 "CCR-1",
                 "CPN-1",
@@ -562,7 +562,7 @@ class MemberAdminRepositoryTest {
                 "mallOrder",
                 "ORD-COUPON-1"
         )));
-        when(mapper.findMemberTransactionRows("MBR-1", null, 20)).thenReturn(List.of(new MemberTransactionRow(
+        when(mapper.findMemberTransactionRows("MBR-1", null, 20, 0)).thenReturn(List.of(new MemberTransactionRow(
                 "ORD-TXN-1",
                 "MALL",
                 "WECHAT",
@@ -573,7 +573,7 @@ class MemberAdminRepositoryTest {
                 "success",
                 OffsetDateTime.parse("2026-06-20T11:00:00+08:00")
         )));
-        when(mapper.findGrowthRecordRowsByMemberNo("MBR-1", 20)).thenReturn(List.of(new MemberGrowthRecordRow(
+        when(mapper.findGrowthRecordRowsByMemberNo("MBR-1", 20, 0)).thenReturn(List.of(new MemberGrowthRecordRow(
                 "GR-1",
                 "MBR-1",
                 "mallOrder",
@@ -593,7 +593,7 @@ class MemberAdminRepositoryTest {
         )));
         when(mapper.findChangeRecordRows(eq("MBR-1"), any(), any(), any(), any(), anyInt(), anyInt())).thenReturn(List.of());
         when(mapper.findBenefitRows(null, null, 200, 0)).thenReturn(List.of());
-        when(mapper.findProfileCouponPackageRows("MBR-1")).thenReturn(List.of());
+        when(mapper.findProfileCouponPackageRows("MBR-1", 200, 0)).thenReturn(List.of());
 
         var profile = repository.findProfile("MBR-1");
 
@@ -620,7 +620,7 @@ class MemberAdminRepositoryTest {
     @Test
     void findProfileShouldExposeRealCouponPackageInstanceFields() {
         when(mapper.findProfileRowByMemberNo("MBR-1", null, null)).thenReturn(memberProfileRow("MBR-1", "86", "13800138000"));
-        when(mapper.findProfileCouponPackageRows("MBR-1")).thenReturn(List.of(new MemberProfileCouponPackageRow(
+        when(mapper.findProfileCouponPackageRows("MBR-1", 200, 0)).thenReturn(List.of(new MemberProfileCouponPackageRow(
                 "PKG-HKP-001",
                 "PKG-HKP-001",
                 "PKG-TPL-001",

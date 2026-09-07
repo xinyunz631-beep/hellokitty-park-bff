@@ -2529,6 +2529,7 @@ public class MarketingAdminRepository {
     private void sanitizeCouponTemplatePayload(Map<String, Object> payload) {
         payload.remove("couponTemplateId");
         payload.remove("couponCode");
+        sanitizeCouponTemplateDisplayTexts(payload);
         Object rawIssueRules = payload.get("issueRules");
         if (!(rawIssueRules instanceof List<?> issueRules)) {
             return;
@@ -2544,6 +2545,62 @@ public class MarketingAdminRepository {
             sanitizedRules.add(issueRule);
         }
         payload.put("issueRules", sanitizedRules);
+    }
+
+    /**
+     * 券详情四项展示配置（使用门槛/适用范围/领取来源/使用说明富文本）。
+     * 展示文案不属于交易规则：缺失保持 null，空值归一为空串；长文本超限明确报错不截断；
+     * 富文本去除脚本/事件属性和不安全 URL 后整体保存。
+     */
+    private static final int COUPON_DISPLAY_TEXT_MAX_LENGTH = 500;
+
+    private static final List<String> COUPON_DISPLAY_TEXT_KEYS = List.of(
+            "usageThresholdText", "applicableScopeText", "claimSourceText", "usageInstructionHtml"
+    );
+
+    private void sanitizeCouponTemplateDisplayTexts(Map<String, Object> payload) {
+        for (String key : COUPON_DISPLAY_TEXT_KEYS) {
+            if (!payload.containsKey(key)) {
+                continue;
+            }
+            Object raw = payload.get(key);
+            String value = raw == null ? "" : String.valueOf(raw);
+            boolean html = "usageInstructionHtml".equals(key);
+            value = html ? sanitizeCouponRichText(value) : value.strip();
+            if (!html && value.length() > COUPON_DISPLAY_TEXT_MAX_LENGTH) {
+                throw new BizException(
+                        "ADMIN_MARKETING_COUPON_DISPLAY_TEXT_TOO_LONG",
+                        "「" + couponDisplayTextLabel(key) + "」最多 " + COUPON_DISPLAY_TEXT_MAX_LENGTH + " 字"
+                );
+            }
+            payload.put(key, value);
+        }
+    }
+
+    private String couponDisplayTextLabel(String key) {
+        return switch (key) {
+            case "usageThresholdText" -> "使用门槛";
+            case "applicableScopeText" -> "适用范围";
+            case "claimSourceText" -> "领取来源";
+            default -> "使用说明";
+        };
+    }
+
+    /**
+     * 富文本加固：去 script/style 块、内联事件属性与 javascript: 地址，保留段落/换行/加粗/列表结构。
+     */
+    private String sanitizeCouponRichText(String value) {
+        String normalized = value == null ? "" : value.strip();
+        if (normalized.isEmpty()) {
+            return "";
+        }
+        String sanitized = normalized
+                .replaceAll("(?is)<\\s*(script|style|iframe|object|embed)[^>]*>.*?<\\s*/\\s*\\1\\s*>", "")
+                .replaceAll("(?is)<\\s*(script|style|iframe|object|embed)[^>]*/?\\s*>", "")
+                .replaceAll("(?i)\\son\\w+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", "")
+                .replaceAll("(?i)href\\s*=\\s*(\"|')\\s*javascript:[^\"']*(\"|')", "href=\"#\"")
+                .replaceAll("(?i)src\\s*=\\s*(\"|')\\s*javascript:[^\"']*(\"|')", "src=\"\"");
+        return sanitized.strip();
     }
 
     private void sanitizeIssueTaskPayload(Map<String, Object> payload) {
@@ -3522,10 +3579,26 @@ public class MarketingAdminRepository {
                 validEndAt,
                 positiveOptionalInt(firstNonNull(payload.get("totalStock"), payload.get("stockTotal"))),
                 positiveOptionalInt(firstNonNull(payload.get("claimLimitPerMember"), payload.get("perUserLimit"))),
+                couponDisplayTextValue(payload, "usageThresholdText"),
+                couponDisplayTextValue(payload, "applicableScopeText"),
+                couponDisplayTextValue(payload, "claimSourceText"),
+                couponDisplayTextValue(payload, "usageInstructionHtml"),
                 firstText(text(payload.get("description")), text(payload.get("remark"))),
                 normalizeOperator(text(payload.get("operator"))),
                 now
         );
+    }
+
+    /**
+     * 四项展示配置缺省为 null（未配置），与契约"历史模板可为 null/缺失"一致。
+     */
+    private String couponDisplayTextValue(Map<String, Object> payload, String key) {
+        Object value = payload.get(key);
+        if (value == null) {
+            return "";
+        }
+        String text = String.valueOf(value);
+        return text.strip();
     }
 
     private String promotionValidityType(Map<String, Object> payload) {

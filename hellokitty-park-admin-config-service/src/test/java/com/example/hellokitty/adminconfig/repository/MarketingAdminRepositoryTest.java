@@ -1,6 +1,7 @@
 package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
+import com.example.hellokitty.adminconfig.repository.MarketingAdminRepository.RecordType;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MarketingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProfileRow;
@@ -53,6 +54,64 @@ class MarketingAdminRepositoryTest {
             exportTaskDispatcher,
             exportStorage
     );
+
+    @Test
+    void couponTemplateUpdateShouldSanitizeAndSyncDisplayTexts() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_tpl_1"),
+                new LinkedHashMap<>(Map.of(
+                        "couponTemplateId", "coupon_tpl_1",
+                        "couponName", "新人礼-小礼物",
+                        "couponType", "gift",
+                        "thresholdAmountCent", 0
+                ))
+        ));
+        when(mapper.upsertPromotionCouponTemplate(any(), any(), any(), any(), any(), anyLong(), anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
+
+        repository.update(RecordType.COUPON_TEMPLATE, "coupon_tpl_1", new LinkedHashMap<>(Map.of(
+                "usageThresholdText", " 凭新人礼券领取，每张券限领一次 ",
+                "applicableScopeText", "园内顽乐馆店铺领取",
+                "claimSourceText", "会员新人礼",
+                "usageInstructionHtml", "<p onclick=\"alert(1)\">领取须知</p><script>alert(2)</script><p>请出示会员码</p>"
+        )));
+
+        org.mockito.ArgumentCaptor<String> threshold = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.ArgumentCaptor<String> scope = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.ArgumentCaptor<String> source = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.ArgumentCaptor<String> html = org.mockito.ArgumentCaptor.forClass(String.class);
+verify(mapper).upsertPromotionCouponTemplate(anyString(), anyString(), anyString(), anyString(), anyString(), anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(), any(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), 
+                threshold.capture(), scope.capture(), source.capture(), html.capture(),
+                any(), any(), any());
+        assertThat(threshold.getValue()).isEqualTo("凭新人礼券领取，每张券限领一次");
+        assertThat(scope.getValue()).isEqualTo("园内顽乐馆店铺领取");
+        assertThat(source.getValue()).isEqualTo("会员新人礼");
+        assertThat(html.getValue())
+                .doesNotContain("onclick")
+                .doesNotContain("<script>")
+                .contains("<p>领取须知</p>")
+                .contains("<p>请出示会员码</p>");
+        Map<String, Object> detail = repository.detail(RecordType.COUPON_TEMPLATE, "coupon_tpl_1");
+        assertThat(detail.get("usageThresholdText")).isEqualTo("凭新人礼券领取，每张券限领一次");
+        assertThat(detail.get("usageInstructionHtml")).isEqualTo(html.getValue());
+    }
+
+    @Test
+    void couponTemplateUpdateShouldRejectOverlongDisplayText() throws Exception {
+        installRecordStore(Map.of(
+                key("admin_marketing_coupon_template", "coupon_tpl_2"),
+                new LinkedHashMap<>(Map.of(
+                        "couponTemplateId", "coupon_tpl_2",
+                        "couponName", "新人礼-小礼物",
+                        "couponType", "gift"
+                ))
+        ));
+
+        assertThatThrownBy(() -> repository.update(RecordType.COUPON_TEMPLATE, "coupon_tpl_2", Map.of(
+                "usageThresholdText", "长".repeat(501)
+        )))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("500");
+    }
 
     @Test
     void grantPackageCreatesPackageGrantTaskAndMemberCouponInstance() throws Exception {
@@ -1523,7 +1582,8 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any(),
+                any(), any(), any(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -1584,6 +1644,10 @@ class MarketingAdminRepositoryTest {
                 any(),
                 anyString(),
                 anyString(),
+                any(),
+                any(),
+                any(),
+                any(),
                 any()
         );
         assertThat(targetScopeCaptor.getValue()).isEqualTo("ITEM");
@@ -1602,7 +1666,8 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any(),
+                any(), any(), any(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -1738,7 +1803,8 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any(),
+                any(), any(), any(), any()
         )).thenReturn(1);
 
         Map<String, Object> response = repository.update(
@@ -1762,7 +1828,8 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any(),
+                any(), any(), any(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -1808,6 +1875,10 @@ class MarketingAdminRepositoryTest {
                 any(),
                 anyString(),
                 anyString(),
+                any(),
+                any(),
+                any(),
+                any(),
                 any()
         );
     }
@@ -1818,7 +1889,8 @@ class MarketingAdminRepositoryTest {
         when(mapper.upsertPromotionCouponTemplate(
                 anyString(), anyString(), anyString(), anyString(), anyString(),
                 anyLong(), anyLong(), any(), any(), anyString(), any(), anyString(), any(), anyString(),
-                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any()
+                anyString(), anyString(), anyBoolean(), any(), any(), any(), any(), any(), any(), anyString(), anyString(), any(),
+                any(), any(), any(), any()
         )).thenReturn(1);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -1866,6 +1938,10 @@ class MarketingAdminRepositoryTest {
                 any(),
                 anyString(),
                 anyString(),
+                any(),
+                any(),
+                any(),
+                any(),
                 any()
         );
     }

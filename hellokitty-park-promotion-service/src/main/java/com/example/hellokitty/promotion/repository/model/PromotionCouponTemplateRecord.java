@@ -215,4 +215,41 @@ public class PromotionCouponTemplateRecord {
     public void setClaimedCount(Long claimedCount) {
         this.claimedCount = claimedCount;
     }
+
+    private String usageThresholdText;
+    private String applicableScopeText;
+    private String claimSourceText;
+    private String usageInstructionHtml;
+
+    public String getUsageThresholdText() {
+        return usageThresholdText;
+    }
+
+    public void setUsageThresholdText(String usageThresholdText) {
+        this.usageThresholdText = usageThresholdText;
+    }
+
+    public String getApplicableScopeText() {
+        return applicableScopeText;
+    }
+
+    public void setApplicableScopeText(String applicableScopeText) {
+        this.applicableScopeText = applicableScopeText;
+    }
+
+    public String getClaimSourceText() {
+        return claimSourceText;
+    }
+
+    public void setClaimSourceText(String claimSourceText) {
+        this.claimSourceText = claimSourceText;
+    }
+
+    public String getUsageInstructionHtml() {
+        return usageInstructionHtml;
+    }
+
+    public void setUsageInstructionHtml(String usageInstructionHtml) {
+        this.usageInstructionHtml = usageInstructionHtml;
+    }
 }
