@@ -54,9 +54,17 @@
         <result column="package_id" property="packageId"/>
         <result column="package_name" property="packageName"/>
         <result column="refund_return_status" property="refundReturnStatus"/>
+        <result column="usage_threshold_text" property="usageThresholdText"/>
+        <result column="applicable_scope_text" property="applicableScopeText"/>
+        <result column="claim_source_text" property="claimSourceText"/>
+        <result column="usage_instruction_html" property="usageInstructionHtml"/>
     </resultMap>
 
     <resultMap id="PromotionCouponTemplateRecordMap" type="com.example.hellokitty.promotion.repository.model.PromotionCouponTemplateRecord">
+        <result column="usage_threshold_text" property="usageThresholdText"/>
+        <result column="applicable_scope_text" property="applicableScopeText"/>
+        <result column="claim_source_text" property="claimSourceText"/>
+        <result column="usage_instruction_html" property="usageInstructionHtml"/>
         <result column="template_no" property="templateNo"/>
         <result column="template_name" property="templateName"/>
         <result column="scene_type" property="sceneType"/>
@@ -143,6 +151,10 @@
             COALESCE(ct.target_ids::text, '[]') AS target_ids_json,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
+            ct.usage_threshold_text,
+            ct.applicable_scope_text,
+            ct.claim_source_text,
+            ct.usage_instruction_html,
             CASE
                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
                 THEN COALESCE(c.expired_at, c.valid_end_at, mc.expired_at, ct.valid_end_at)
@@ -205,6 +217,10 @@
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
+            ct.usage_threshold_text,
+            ct.applicable_scope_text,
+            ct.claim_source_text,
+            ct.usage_instruction_html,
             CASE
                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
                 THEN COALESCE(c.valid_start_at, c.issued_at, ct.valid_start_at)
@@ -292,6 +308,10 @@
                 ct.mutual_group_code,
                 ct.stack_mode = 'STACKABLE' AS stackable,
                 ct.holiday_available,
+            ct.usage_threshold_text,
+            ct.applicable_scope_text,
+            ct.claim_source_text,
+            ct.usage_instruction_html,
                 CASE
                     WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
                     THEN COALESCE(c.valid_start_at, mc.issued_at, ct.valid_start_at)
@@ -370,6 +390,10 @@
                 ct.mutual_group_code,
                 ct.stack_mode = 'STACKABLE' AS stackable,
                 ct.holiday_available,
+            ct.usage_threshold_text,
+            ct.applicable_scope_text,
+            ct.claim_source_text,
+            ct.usage_instruction_html,
                 CASE
                     WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
                     THEN COALESCE(c.valid_start_at, mc.issued_at, ct.valid_start_at)
@@ -439,6 +463,10 @@
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
+            ct.usage_threshold_text,
+            ct.applicable_scope_text,
+            ct.claim_source_text,
+            ct.usage_instruction_html,
             ct.issue_start_at,
             ct.issue_end_at,
             CASE WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM' THEN NULL ELSE ct.valid_start_at END AS valid_start_at,
@@ -484,6 +512,10 @@
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
+            ct.usage_threshold_text,
+            ct.applicable_scope_text,
+            ct.claim_source_text,
+            ct.usage_instruction_html,
             ct.issue_start_at,
             ct.issue_end_at,
             ct.valid_start_at,
@@ -527,6 +559,10 @@
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
+            ct.usage_threshold_text,
+            ct.applicable_scope_text,
+            ct.claim_source_text,
+            ct.usage_instruction_html,
             ct.issue_start_at,
             ct.issue_end_at,
             ct.valid_start_at,
@@ -559,6 +595,10 @@
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
+            ct.usage_threshold_text,
+            ct.applicable_scope_text,
+            ct.claim_source_text,
+            ct.usage_instruction_html,
             ct.issue_start_at,
             ct.issue_end_at,
             ct.valid_start_at,
@@ -875,6 +915,10 @@
             ct.mutual_group_code,
             ct.stack_mode = 'STACKABLE' AS stackable,
             ct.holiday_available,
+            ct.usage_threshold_text,
+            ct.applicable_scope_text,
+            ct.claim_source_text,
+            ct.usage_instruction_html,
             CASE
                 WHEN COALESCE(ct.validity_type, 'FIXED') = 'AFTER_CLAIM'
                 THEN COALESCE(mc.issued_at, ct.valid_start_at)

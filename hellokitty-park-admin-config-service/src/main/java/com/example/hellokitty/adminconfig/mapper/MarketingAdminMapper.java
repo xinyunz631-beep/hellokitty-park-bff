@@ -302,6 +302,10 @@ public interface MarketingAdminMapper {
             @Param("validEndAt") OffsetDateTime validEndAt,
             @Param("totalStock") Integer totalStock,
             @Param("perUserLimit") Integer perUserLimit,
+            @Param("usageThresholdText") String usageThresholdText,
+            @Param("applicableScopeText") String applicableScopeText,
+            @Param("claimSourceText") String claimSourceText,
+            @Param("usageInstructionHtml") String usageInstructionHtml,
             @Param("description") String description,
             @Param("operator") String operator,
             @Param("now") OffsetDateTime now

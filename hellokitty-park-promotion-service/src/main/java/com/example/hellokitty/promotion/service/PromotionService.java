@@ -1567,7 +1567,11 @@ public class PromotionService {
                 null,
                 null,
                 null,
-                "none"
+                "none",
+                template.getUsageThresholdText(),
+                template.getApplicableScopeText(),
+                template.getClaimSourceText(),
+                template.getUsageInstructionHtml()
         );
     }
 
@@ -1681,7 +1685,11 @@ public class PromotionService {
                 record.getPackageNo(),
                 record.getLockOrderNo(),
                 record.getUsedOrderNo(),
-                firstNonBlank(record.getRefundReturnStatus(), refundReturnStatus(status))
+                firstNonBlank(record.getRefundReturnStatus(), refundReturnStatus(status)),
+                record.getUsageThresholdText(),
+                record.getApplicableScopeText(),
+                record.getClaimSourceText(),
+                record.getUsageInstructionHtml()
         );
     }
 

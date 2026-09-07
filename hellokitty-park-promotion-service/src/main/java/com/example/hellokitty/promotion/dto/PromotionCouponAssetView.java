@@ -31,6 +31,10 @@ public record PromotionCouponAssetView(
         String packageNo,
         String lockedOrderNo,
         String usedOrderNo,
-        String refundReturnStatus
+        String refundReturnStatus,
+        String usageThresholdText,
+        String applicableScopeText,
+        String claimSourceText,
+        String usageInstructionHtml
 ) {
 }
