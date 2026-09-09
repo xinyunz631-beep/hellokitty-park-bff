@@ -107,11 +107,13 @@ public class MarketingAdminRepository {
 
     private static final DateTimeFormatter API_SECOND_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    private static final int MAX_CODE_BATCH_SIZE = 500;
+    private static final int MAX_CODE_BATCH_SIZE = 100_000;
+
+    private static final int MAX_CODE_GENERATE_RESPONSE_SIZE = 200;
 
     private static final int SMALL_SYNC_LIMIT = 500;
 
-    private static final int MAX_EXPORT_ROWS = 50_000;
+    private static final int MAX_EXPORT_ROWS = 100_000;
 
     private static final Set<String> PUBLISH_STATUSES = Set.of("draft", "pendingReview", "published", "offline", "archived");
 
@@ -1972,6 +1974,7 @@ public class MarketingAdminRepository {
     ) {
         MarketingAdminRecords.MarketingRecord couponTemplate = requireCouponCodeTemplate(payload);
         List<MarketingAdminRecords.MarketingRecord> records = new ArrayList<>();
+        boolean collectResponse = count <= MAX_CODE_GENERATE_RESPONSE_SIZE;
         OffsetDateTime now = OffsetDateTime.now();
         String couponTemplateId = text(couponTemplate.get("couponTemplateId"));
         String couponTemplateName = firstText(
@@ -2020,9 +2023,11 @@ public class MarketingAdminRepository {
             next.put("syncStatus", "thirdParty".equals(codeType) ? "pending" : null);
             next.put("riskTags", List.of());
             next.put("operationRecords", List.of(operationRecord(action, "券码生成导入")));
-            MarketingAdminRecords.MarketingRecord record = persist(RecordType.COUPON_CODE, recordId, next, now, true);
+            MarketingAdminRecords.MarketingRecord record = persist(RecordType.COUPON_CODE, recordId, next, now, true, collectResponse);
             syncPromotionExchangeCode(record, now);
-            records.add(record);
+            if (collectResponse) {
+                records.add(record);
+            }
         }
         return records;
     }
@@ -3308,6 +3313,17 @@ public class MarketingAdminRepository {
             OffsetDateTime now,
             boolean create
     ) {
+        return persist(type, recordId, payload, now, create, true);
+    }
+
+    private MarketingAdminRecords.MarketingRecord persist(
+            RecordType type,
+            String recordId,
+            Map<String, Object> payload,
+            OffsetDateTime now,
+            boolean create,
+            boolean reloadDetail
+    ) {
         Map<String, Object> next = new LinkedHashMap<>(payload);
         next.put(type.idKey(), recordId);
         applyDefaults(type, recordId, next, now, create);
@@ -3332,6 +3348,11 @@ public class MarketingAdminRepository {
         }
         if (type == RecordType.PROMOTION_DISCOUNT_ACTIVITY && shouldSyncPromotionDiscountActivity(next)) {
             syncPromotionDiscountActivities(recordId, next, now);
+        }
+        if (!reloadDetail) {
+            MarketingAdminRecords.MarketingRecord record = new MarketingAdminRecords.MarketingRecord();
+            record.putAll(next);
+            return record;
         }
         return detail(type, recordId);
     }
@@ -5455,7 +5476,10 @@ public class MarketingAdminRepository {
         if (count <= 0) {
             return 1;
         }
-        return Math.min(count, MAX_CODE_BATCH_SIZE);
+        if (count > MAX_CODE_BATCH_SIZE) {
+            throw new BizException("ADMIN_MARKETING_COUPON_CODE_BATCH_TOO_LARGE", "单次最多生成或导入 " + MAX_CODE_BATCH_SIZE + " 张券码");
+        }
+        return count;
     }
 
     private int intValue(Object value, int defaultValue) {
