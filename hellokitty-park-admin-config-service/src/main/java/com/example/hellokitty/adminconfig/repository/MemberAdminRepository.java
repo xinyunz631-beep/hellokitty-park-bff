@@ -1317,7 +1317,13 @@ public class MemberAdminRepository {
         List<String> riskFlags = new ArrayList<>(readList(row.riskFlags(), STRING_LIST_TYPE, List.of()));
 
         switch (operationType) {
-            case "adjustLevel" -> levelCode = requireText(request.targetLevelCode(), "targetLevelCode");
+            case "adjustLevel" -> {
+                MemberLevelRow level = resolveLevel(requireText(request.targetLevelCode(), "targetLevelCode"));
+                if (normalizedEquals(level.levelCode(), row.levelCode())) {
+                    throw new BizException("ADMIN_MEMBER_LEVEL_UNCHANGED", "目标等级不能和当前等级一致");
+                }
+                levelCode = level.levelCode();
+            }
             case "adjustAsset" -> {
                 growthChange = request.growthChange();
                 pointsChange = request.pointsChange();
@@ -1370,7 +1376,7 @@ public class MemberAdminRepository {
                 "MEMBER_OP_" + UUID.randomUUID().toString().replace("-", ""),
                 row.memberNo(),
                 operationType,
-                writeJson(profileOperationPayload(request, row, afterRow), "{}"),
+                writeJson(profileOperationPayload(request, row, afterRow, operationType), "{}"),
                 trimToNull(request.reason()),
                 trimToNull(request.remark()),
                 normalizeOperator(request.operator()),
@@ -2336,14 +2342,27 @@ public class MemberAdminRepository {
                 .stream()
                 .map(row -> {
                     Map<String, Object> payload = readMap(row.payload());
-                    String targetLevelName = defaultText(text(payload.get("targetLevelName")), text(payload.get("targetLevelCode")));
-                    String beforeLevelName = firstText(text(payload.get("beforeLevelName")), text(payload.get("beforeLevelCode")), "未记录");
+                    Map<String, Object> before = objectToMap(payload.get("before"));
+                    Map<String, Object> after = objectToMap(payload.get("after"));
+                    String targetLevelName = firstText(
+                            text(payload.get("targetLevelName")),
+                            text(payload.get("targetLevelCode")),
+                            text(after.get("levelName")),
+                            text(after.get("levelCode"))
+                    );
+                    String beforeLevelName = firstText(
+                            text(payload.get("beforeLevelName")),
+                            text(payload.get("beforeLevelCode")),
+                            text(before.get("levelName")),
+                            text(before.get("levelCode")),
+                            "未记录"
+                    );
                     return new LevelChangeRecord(
                             row.changeNo(),
                             firstText(text(payload.get("cardNo")), profileRow.primaryCardNo(), profileRow.memberNo()),
                             beforeLevelName,
                             defaultText(targetLevelName, "未记录"),
-                            firstText(text(payload.get("memberSchemeName")), text(payload.get("memberSchemeId")), "会员等级"),
+                            firstText(text(payload.get("memberSchemeName")), text(payload.get("memberSchemeId")), profileRow.memberSchemeName(), "会员等级"),
                             "会员注册初始化等级".equals(row.reason()) ? "initialLevel" : "adjustLevel",
                             defaultText(row.operatorName(), "system"),
                             formatTime(row.changedAt()),
@@ -5015,6 +5034,10 @@ public class MemberAdminRepository {
     }
 
     private Map<String, Object> profileOperationPayload(Object request, MemberProfileRow beforeRow, MemberProfileRow afterRow) {
+        return profileOperationPayload(request, beforeRow, afterRow, null);
+    }
+
+    private Map<String, Object> profileOperationPayload(Object request, MemberProfileRow beforeRow, MemberProfileRow afterRow, String operationType) {
         LinkedHashMap<String, Object> payload = new LinkedHashMap<>(objectToMap(request));
         Map<String, Object> before = beforeRow == null ? null : profileSnapshot(beforeRow);
         Map<String, Object> after = afterRow == null ? null : profileSnapshot(afterRow);
@@ -5025,6 +5048,14 @@ public class MemberAdminRepository {
         if (after != null) {
             payload.put("after", after);
             payload.put("afterValue", writeJson(after, Map.of()));
+        }
+        if ("adjustLevel".equals(operationType) && beforeRow != null && afterRow != null) {
+            payload.put("beforeLevelCode", beforeRow.levelCode());
+            payload.put("beforeLevelName", beforeRow.levelName());
+            payload.put("targetLevelCode", afterRow.levelCode());
+            payload.put("targetLevelName", firstText(text(payload.get("targetLevelName")), afterRow.levelName()));
+            payload.put("memberSchemeId", firstText(text(payload.get("memberSchemeId")), afterRow.memberSchemeId()));
+            payload.put("memberSchemeName", firstText(text(payload.get("memberSchemeName")), afterRow.memberSchemeName()));
         }
         return payload;
     }
