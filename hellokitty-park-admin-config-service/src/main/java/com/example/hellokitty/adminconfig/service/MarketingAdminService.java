@@ -33,6 +33,11 @@ public class MarketingAdminService {
         return marketingAdminRepository.couponCodes(query);
     }
 
+    @RateLimited(resource = "admin-config-marketing-code-batch-ledgers")
+    public List<MarketingAdminRecords.MarketingRecord> couponCodeBatchLedgers() {
+        return marketingAdminRepository.couponCodeBatchLedgers();
+    }
+
     @RateLimited(resource = "admin-config-marketing-code-export-list")
     public PageResult<MarketingAdminRecords.MarketingRecord> couponCodesForExport(Map<String, String> query, int maxRows) {
         return marketingAdminRepository.couponCodes(query, maxRows);

@@ -2,6 +2,7 @@ package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponCodeBatchLedgerRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceExportTaskRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponInstanceStatisticsRow;
@@ -111,6 +112,8 @@ public class MarketingAdminRepository {
 
     private static final int MAX_CODE_GENERATE_RESPONSE_SIZE = 200;
 
+    private static final int MAX_COUPON_CODE_PAGE_SIZE = 5_000;
+
     private static final int SMALL_SYNC_LIMIT = 500;
 
     private static final int MAX_EXPORT_ROWS = 100_000;
@@ -191,7 +194,35 @@ public class MarketingAdminRepository {
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> couponCodes(Map<String, String> query) {
-        return couponCodes(query, 200);
+        return couponCodes(query, MAX_COUPON_CODE_PAGE_SIZE);
+    }
+
+    public List<MarketingAdminRecords.MarketingRecord> couponCodeBatchLedgers() {
+        return marketingAdminMapper.findCouponCodeBatchLedgers().stream()
+                .map(this::toCouponCodeBatchLedgerRecord)
+                .toList();
+    }
+
+    private MarketingAdminRecords.MarketingRecord toCouponCodeBatchLedgerRecord(CouponCodeBatchLedgerRow row) {
+        long total = row.exportTotal();
+        long redeemed = row.redeemedCount();
+        String usedRate = total <= 0 ? "0%" : Math.round((redeemed * 100.0d) / total) + "%";
+        MarketingAdminRecords.MarketingRecord record = new MarketingAdminRecords.MarketingRecord();
+        record.put("batchKey", firstText(row.batchKey(), "unknown"));
+        record.put("importBatchNo", row.importBatchNo());
+        record.put("batchName", firstText(row.issueSceneName(), row.batchTitle(), row.importBatchNo(), "券码批次"));
+        record.put("codeType", firstText(row.codeType(), "self"));
+        record.put("couponTemplateName", firstText(row.couponTemplateName()));
+        record.put("batchId", firstText(row.batchId()));
+        record.put("batchTitle", firstText(row.batchTitle()));
+        record.put("exportTotal", total);
+        record.put("redeemedCount", redeemed);
+        record.put("unassignedCount", row.unassignedCount());
+        record.put("abnormalCount", row.abnormalCount());
+        record.put("usedRate", usedRate);
+        record.put("createdAt", formatTime(row.createdAt()));
+        record.put("operator", firstText(row.operatorName(), "系统"));
+        return record;
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> couponCodes(Map<String, String> query, int maxPageSize) {

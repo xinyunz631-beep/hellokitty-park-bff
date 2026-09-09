@@ -223,6 +223,61 @@ verify(mapper).upsertPromotionCouponTemplate(anyString(), anyString(), anyString
     }
 
     @Test
+    void couponCodesAcceptsPageSizeUpTo5000() {
+        when(mapper.countCouponCodeRecords(
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()
+        )).thenReturn(0L);
+        when(mapper.findCouponCodeRecords(
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                eq(5000), eq(0)
+        )).thenReturn(List.of());
+
+        repository.couponCodes(Map.of("page", "1", "size", "20000"));
+
+        verify(mapper).findCouponCodeRecords(
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                eq(5000), eq(0)
+        );
+    }
+
+    @Test
+    void couponCodeBatchLedgersMapsAggregatedRows() {
+        OffsetDateTime createdAt = OffsetDateTime.parse("2026-09-09T07:16:00+08:00");
+        when(mapper.findCouponCodeBatchLedgers()).thenReturn(List.of(
+                new MarketingAdminMapper.CouponCodeBatchLedgerRow(
+                        "GEN_1",
+                        "GEN_1",
+                        "招行合作券",
+                        "发券批次",
+                        "self",
+                        "门票5折券",
+                        "batch_1",
+                        4L,
+                        1L,
+                        3L,
+                        0L,
+                        createdAt,
+                        "运营"
+                )
+        ));
+
+        List<MarketingAdminRecords.MarketingRecord> ledgers = repository.couponCodeBatchLedgers();
+
+        assertThat(ledgers).hasSize(1);
+        assertThat(ledgers.getFirst().get("batchKey")).isEqualTo("GEN_1");
+        assertThat(ledgers.getFirst().get("batchName")).isEqualTo("招行合作券");
+        assertThat(ledgers.getFirst().get("exportTotal")).isEqualTo(4L);
+        assertThat(ledgers.getFirst().get("redeemedCount")).isEqualTo(1L);
+        assertThat(ledgers.getFirst().get("unassignedCount")).isEqualTo(3L);
+        assertThat(ledgers.getFirst().get("usedRate")).isEqualTo("25%");
+        assertThat(ledgers.getFirst().get("operator")).isEqualTo("运营");
+        assertThat(ledgers.getFirst().get("createdAt")).isEqualTo("2026-09-09 07:16");
+    }
+
+    @Test
     void generateCodesCreatesShortExchangeCodeSeparateFromInternalCouponNo() throws Exception {
         installRecordStore(Map.of(
                 key("admin_marketing_coupon_template", "coupon_template"),
