@@ -300,6 +300,13 @@ public class MarketingAdminController {
         return ApiResponse.ok(marketingAdminService.couponCodes(query));
     }
 
+    @GetMapping("/coupon-codes/batch-ledgers")
+    @Operation(summary = "查询券码批次台账")
+    @RateLimited(resource = "admin-config-http-marketing-code-batch-ledgers")
+    public ApiResponse<List<MarketingAdminRecords.MarketingRecord>> couponCodeBatchLedgers() {
+        return ApiResponse.ok(marketingAdminService.couponCodeBatchLedgers());
+    }
+
     @PostMapping("/coupon-codes/generate")
     @Operation(summary = "生成自有券码")
     @RateLimited(resource = "admin-config-http-marketing-code-generate")

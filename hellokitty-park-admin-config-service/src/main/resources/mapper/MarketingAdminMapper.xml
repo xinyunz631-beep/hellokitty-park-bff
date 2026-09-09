@@ -232,6 +232,60 @@
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
+    <resultMap id="CouponCodeBatchLedgerRowMap" type="com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper$CouponCodeBatchLedgerRow">
+        <constructor>
+            <arg column="batch_key" javaType="java.lang.String"/>
+            <arg column="import_batch_no" javaType="java.lang.String"/>
+            <arg column="issue_scene_name" javaType="java.lang.String"/>
+            <arg column="batch_title" javaType="java.lang.String"/>
+            <arg column="code_type" javaType="java.lang.String"/>
+            <arg column="coupon_template_name" javaType="java.lang.String"/>
+            <arg column="batch_id" javaType="java.lang.String"/>
+            <arg column="export_total" javaType="_long"/>
+            <arg column="redeemed_count" javaType="_long"/>
+            <arg column="unassigned_count" javaType="_long"/>
+            <arg column="abnormal_count" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="operator_name" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <sql id="CouponCodeBatchLedgerKey">
+        COALESCE(
+            NULLIF(r.payload ->> 'importBatchNo', ''),
+            CONCAT(COALESCE(NULLIF(r.payload ->> 'batchId', ''), ''), '-', COALESCE(NULLIF(r.payload ->> 'codeType', ''), ''))
+        )
+    </sql>
+
+    <select id="findCouponCodeBatchLedgers" resultMap="CouponCodeBatchLedgerRowMap">
+        SELECT
+            <include refid="CouponCodeBatchLedgerKey"/> AS batch_key,
+            NULLIF(r.payload ->> 'importBatchNo', '') AS import_batch_no,
+            MAX(NULLIF(r.payload ->> 'issueSceneName', '')) AS issue_scene_name,
+            MAX(COALESCE(NULLIF(r.payload ->> 'batchTitle', ''), NULLIF(r.title, ''))) AS batch_title,
+            MAX(NULLIF(r.payload ->> 'codeType', '')) AS code_type,
+            MAX(NULLIF(r.payload ->> 'couponTemplateName', '')) AS coupon_template_name,
+            MAX(NULLIF(r.payload ->> 'batchId', '')) AS batch_id,
+            COUNT(*)::bigint AS export_total,
+            COUNT(*) FILTER (
+                WHERE COALESCE(NULLIF(r.payload ->> 'codeStatus', ''), r.status) = 'redeemed'
+            )::bigint AS redeemed_count,
+            COUNT(*) FILTER (
+                WHERE COALESCE(NULLIF(r.payload ->> 'codeStatus', ''), r.status) = 'unassigned'
+            )::bigint AS unassigned_count,
+            COUNT(*) FILTER (
+                WHERE COALESCE(NULLIF(r.payload ->> 'codeStatus', ''), r.status) IN ('locked', 'syncFailed', 'voided')
+            )::bigint AS abnormal_count,
+            MIN(r.created_at) AS created_at,
+            (ARRAY_AGG(r.operator_name ORDER BY r.created_at ASC, r.id ASC))[1] AS operator_name
+          FROM admin_marketing_coupon_code r
+         WHERE r.deleted = FALSE
+         GROUP BY
+            <include refid="CouponCodeBatchLedgerKey"/>,
+            NULLIF(r.payload ->> 'importBatchNo', '')
+         ORDER BY MIN(r.created_at) DESC, batch_key DESC
+    </select>
+
     <select id="findRecordByIdentity" resultMap="MarketingRowMap">
         SELECT <include refid="MarketingColumns"/>
           FROM ${tableName} r

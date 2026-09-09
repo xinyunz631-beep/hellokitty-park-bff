@@ -69,6 +69,8 @@ public interface MarketingAdminMapper {
             @Param("offset") int offset
     );
 
+    List<CouponCodeBatchLedgerRow> findCouponCodeBatchLedgers();
+
     MarketingRow findRecordByIdentity(
             @Param("tableName") String tableName,
             @Param("identity") String identity
@@ -621,6 +623,23 @@ public interface MarketingAdminMapper {
             OffsetDateTime expiresAt,
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
+    ) {
+    }
+
+    record CouponCodeBatchLedgerRow(
+            String batchKey,
+            String importBatchNo,
+            String issueSceneName,
+            String batchTitle,
+            String codeType,
+            String couponTemplateName,
+            String batchId,
+            long exportTotal,
+            long redeemedCount,
+            long unassignedCount,
+            long abnormalCount,
+            OffsetDateTime createdAt,
+            String operatorName
     ) {
     }
 
