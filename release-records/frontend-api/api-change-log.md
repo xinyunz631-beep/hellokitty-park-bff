@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-09-09 | [管理端券码单次生成上限调整为 10 万](changes/2026-09-09-admin-coupon-code-generate-limit.md) | 后端管理平台、hkp-admin | 行为调整 | `POST /api/admin-config/marketing/coupon-codes/generate`、`import` | 单次最多 10 万张；超过返回 `ADMIN_MARKETING_COUPON_CODE_BATCH_TOO_LARGE`；大批次响应数组可为空，以前端提交数量和批次台账为准 | 待发生产 `admin-config,hkp-admin` |
 | 2026-09-09 | [管理后台会员详情支持调整等级](changes/2026-09-09-admin-member-adjust-level.md) | 后端管理平台、hkp-admin、小程序 | 行为补齐 | `PATCH /api/admin-config/members/profiles/{memberNo}/operation`、`GET .../level-changes` | 详情可调级；异动表显示变更前后；同级提交返回 `ADMIN_MEMBER_LEVEL_UNCHANGED`；调级后清会员资料 Redis，小程序不再读 15 分钟旧等级 | 待发生产 `admin-config,hkp-admin` |
 | 2026-09-07 | [优惠券详情四项展示配置](changes/2026-09-07-coupon-detail-display-configs.md) | 管理后台、promotion、小程序 | 新增 | `/api/admin-config/marketing/coupons`、`GET /api/bff/member/coupons/{couponNo}` | 券模板新增使用门槛/适用范围/领取来源/使用说明富文本四项配置，同步 promotion 同源；小程序券详情响应新增四字段 | 待发生产 `promotion`(含V16迁移)、`admin-config` |
 | 2026-09-05 | [亲子旅拍兑换券移出小票回原价白名单](changes/2026-09-05-pos-photo-gift-receipt-whitelist-removed.md) | POS | 行为修复 | POS `tryCalcOrder`/`confirmOrder` | 旅拍兑换/退货 `itemAmount` 回 0，零售 POS 可 0 元结账退款；餐饮仍回 390 | 待发生产 `thirdparty` |

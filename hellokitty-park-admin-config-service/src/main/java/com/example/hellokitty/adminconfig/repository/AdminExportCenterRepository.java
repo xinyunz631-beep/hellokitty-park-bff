@@ -285,7 +285,7 @@ public class AdminExportCenterRepository {
         data.put("largeTask", estimate.estimatedCount() > 10_000);
         List<String> warnings = new ArrayList<>();
         if (estimate.estimatedCount() > 50_000) {
-            warnings.add("预计数据量超过 50000 行，本次只会导出前 50000 行");
+            warnings.add("预计数据量超过 100000 行，本次只会导出前 100000 行");
         }
         if (!sensitiveColumns.isEmpty()) {
             warnings.add("包含敏感字段，请确认当前账号具备导出授权");

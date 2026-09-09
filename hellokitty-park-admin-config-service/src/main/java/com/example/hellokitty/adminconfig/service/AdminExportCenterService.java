@@ -37,7 +37,7 @@ public class AdminExportCenterService {
 
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
 
-    private static final int MAX_EXPORT_ROWS = 50_000;
+    private static final int MAX_EXPORT_ROWS = 100_000;
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };

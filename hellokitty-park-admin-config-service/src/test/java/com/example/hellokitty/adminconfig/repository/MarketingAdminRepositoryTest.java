@@ -257,6 +257,19 @@ verify(mapper).upsertPromotionCouponTemplate(anyString(), anyString(), anyString
     }
 
     @Test
+    void generateCodesRejectsOverMaxBatchSize() {
+        assertThatThrownBy(() -> repository.generateCodes(Map.of(
+                "batchId", "batch_1",
+                "couponTemplateId", "coupon_template",
+                "generateTotal", 100_001
+        )))
+                .isInstanceOf(BizException.class)
+                .hasMessage("单次最多生成或导入 100000 张券码")
+                .extracting("code")
+                .isEqualTo("ADMIN_MARKETING_COUPON_CODE_BATCH_TOO_LARGE");
+    }
+
+    @Test
     void generateCodesRejectsOfflineCouponTemplate() throws Exception {
         installRecordStore(Map.of(
                 key("admin_marketing_coupon_template", "coupon_tpl_offline"),
