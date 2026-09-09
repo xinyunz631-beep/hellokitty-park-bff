@@ -1382,6 +1382,7 @@ public class MemberAdminRepository {
                 normalizeOperator(request.operator()),
                 now
         );
+        evictMemberProfileCache(row);
         return toProfileDetailView(afterRow);
     }
 
@@ -2687,6 +2688,20 @@ public class MemberAdminRepository {
             redisTemplate.delete(CrmRedisKeys.benefitActiveList(normalizedLevelCode));
             redisTemplate.delete(CrmRedisKeys.benefitAllList(normalizedLevelCode));
         }
+    }
+
+    private void evictMemberProfileCache(MemberProfileRow row) {
+        if (row == null
+                || !StringUtils.hasText(row.platform())
+                || !StringUtils.hasText(row.appId())
+                || !StringUtils.hasText(row.externalUserId())) {
+            return;
+        }
+        redisTemplate.delete(CrmRedisKeys.memberProfile(
+                row.platform().trim().toUpperCase(Locale.ROOT),
+                row.appId().trim(),
+                row.externalUserId().trim()
+        ));
     }
 
     private List<String> benefitLevelCodes(MemberBenefitRow row) {
@@ -4909,6 +4924,7 @@ public class MemberAdminRepository {
                 operator,
                 now
         );
+        evictMemberProfileCache(profile);
         return true;
     }
 
