@@ -881,6 +881,11 @@ public class PosMobileApiService {
             Map<String, Object> quote,
             String orderId
     ) {
+        // 餐饮单由餐饮系统处理，销售及退货均不向深大进销存重复记账。
+        if ("dinRoom".equalsIgnoreCase(first(form, "storeType"))) {
+            log.info("thirdparty.pos.mobileapi.shenda.skip orderId={} reason=dining-order", orderId);
+            return null;
+        }
         Map<String, Object> coupon = selectedPosRedemptionCoupon(quote);
         if (coupon == null) {
             return null;
@@ -1006,6 +1011,9 @@ public class PosMobileApiService {
     }
 
     private Optional<ShendaBillUploadRequest> originalShendaBill(PosMobileOrderRecord order) {
+        if ("dinRoom".equalsIgnoreCase(order.storeType())) {
+            return Optional.empty();
+        }
         Map<String, Object> confirmResponse = order.confirmResponse();
         if (booleanValue(confirmResponse.get("shendaBillUploaded"))) {
             Optional<ShendaBillUploadRequest> saved = shendaBillFromPayload(
@@ -1148,8 +1156,13 @@ public class PosMobileApiService {
                 task = advanceClaimedShendaRefundTask(task, PosShendaRefundStage.COUPON_RETURNED);
             }
             applyRefundReturnResult(response, refundResult);
-            response.put("shendaRefundBillUploaded", true);
-            response.put("shendaRefundBillNo", task.refundBillNo());
+            if (!"dinRoom".equalsIgnoreCase(order.storeType())) {
+                response.put("shendaRefundBillUploaded", true);
+                response.put("shendaRefundBillNo", task.refundBillNo());
+            } else {
+                response.remove("shendaRefundBillUploaded");
+                response.remove("shendaRefundBillNo");
+            }
             String sourceReturnBillNo = text(
                     task.contextPayload().get(PosShendaRefundTask.CONTEXT_SOURCE_RETURN_BILL_NO)
             );
@@ -1233,6 +1246,13 @@ public class PosMobileApiService {
     }
 
     private void uploadShendaRefundBill(PosShendaRefundTask task) {
+        PosMobileOrderRecord order = orderRepository.findOrder(task.orderId())
+                .orElseThrow(() -> new BizException("POS_ORDER_NOT_FOUND", "订单不存在"));
+        // 已建立的餐饮退款补偿任务也跳过进销存，继续执行退券及本地退货流程。
+        if ("dinRoom".equalsIgnoreCase(order.storeType())) {
+            log.info("thirdparty.pos.mobileapi.shenda.refund.skip orderId={} reason=dining-order", task.orderId());
+            return;
+        }
         ShendaBillUploadRequest refundBill = shendaBillFromPayload(task.requestPayload())
                 .orElseThrow(() -> new BizException(
                         "POS_SHENDA_REFUND_TASK_INVALID",
