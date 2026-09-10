@@ -1241,6 +1241,133 @@ class PosMobileApiServiceTest {
     }
 
     @Test
+    void pendingDiningRefundShouldReturnCouponWithoutUploadingJxcBill() {
+        PosMobileOrderRecord retailOrder = shendaGiftOrderRecord("HKP-POS-DINING-RETRY-001", true);
+        PosMobileOrderRecord order = new PosMobileOrderRecord(
+                retailOrder.orderId(), retailOrder.memberNo(), retailOrder.userId(), retailOrder.partyId(),
+                retailOrder.productStoreId(), "dinRoom", retailOrder.quoteSnapshotNo(),
+                retailOrder.promotionSnapshotNo(), retailOrder.productInfo(),
+                retailOrder.quoteResponse(), retailOrder.confirmResponse());
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        when(orderRepository.findOrder(order.orderId())).thenReturn(Optional.of(order));
+        PosShendaRefundTaskRepository tasks = statefulShendaTaskRepository(PosShendaRefundStage.PENDING_COMPENSATION);
+        tasks.prepare(new PosShendaRefundTask.Draft(
+                order.orderId(), order.orderId(), "HKP-POS-DINING-REFUND-001", "HKP-DINING-HASH",
+                "HKP-DINING-RETURN-001", "HKP-PAYLOAD-HASH",
+                Map.of(PosShendaRefundTask.CONTEXT_PRODUCT_INFO, order.productInfo(),
+                        PosShendaRefundTask.CONTEXT_RETURN_RESPONSE, Map.of("nowReturnAmount", "0.00"),
+                        PosShendaRefundTask.CONTEXT_COUPON_NOS, List.of("HKPPOSGIFT260713011")),
+                shendaBillPayload("HKP-POS-DINING-REFUND-001", -1, "-159.00"), 8));
+        PosShendaRefundTask claimed = tasks.claimByOrderId(order.orderId(), "HKP-WORKER", Duration.ofMinutes(2)).orElseThrow();
+        when(tasks.claimDue(anyString(), any(Integer.class), any())).thenReturn(List.of(claimed));
+        PosPromotionClient promotion = mock(PosPromotionClient.class);
+        when(promotion.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1, "returnedCouponNos", List.of("HKPPOSGIFT260713011"))));
+        ShendaMobileApiClient shenda = mock(ShendaMobileApiClient.class);
+        ThirdPartyApiCallLogRepository callLogs = mock(ThirdPartyApiCallLogRepository.class);
+        PosMobileApiService service = service(mock(PosMobileApiSessionRepository.class), orderRepository,
+                tasks, mock(PosMemberClient.class), promotion, shenda, callLogs);
+
+        service.retryPendingShendaGiftRefunds();
+
+        verifyNoInteractions(shenda, callLogs);
+        verify(promotion).refundReturnCoupons(any());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> result = ArgumentCaptor.forClass(Map.class);
+        verify(tasks).saveReturnAndComplete(eq(order.orderId()), anyString(), result.capture());
+        assertThat(result.getValue()).containsEntry("_EVENT_MESSAGE_", "退货成功！")
+                .doesNotContainKeys("shendaRefundBillUploaded", "shendaRefundBillNo");
+    }
+
+    @Test
+    void diningReturnShouldSkipShendaWithSavedSnapshot() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        PosMobileOrderRecord retailOrder = shendaGiftOrderRecord("HKP-POS-HISTORY-GIFT-001", true);
+        PosMobileOrderRecord originalOrder = new PosMobileOrderRecord(
+                retailOrder.orderId(), retailOrder.memberNo(), retailOrder.userId(), retailOrder.partyId(),
+                retailOrder.productStoreId(), "dinRoom", retailOrder.quoteSnapshotNo(),
+                retailOrder.promotionSnapshotNo(), retailOrder.productInfo(),
+                retailOrder.quoteResponse(), retailOrder.confirmResponse());
+        when(orderRepository.findOrder("HKP-POS-HISTORY-GIFT-001")).thenReturn(Optional.of(originalOrder));
+        when(orderRepository.findReturnResponse(anyString())).thenReturn(Optional.empty());
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1,
+                "returnedCouponNos", List.of("HKPPOSGIFT260713011"),
+                "pendingReviewCount", 0,
+                "notReturnedCount", 0
+        )));
+        ShendaMobileApiClient shendaClient = mock(ShendaMobileApiClient.class);
+        when(shendaClient.uploadBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+        ThirdPartyApiCallLogRepository callLogRepository = mock(ThirdPartyApiCallLogRepository.class);
+        when(callLogRepository.findSuccessfulShendaBillPayload("HKP-POS-HISTORY-GIFT-001"))
+                .thenReturn(Optional.of(shendaBillPayload("HKP-POS-HISTORY-GIFT-001", 1, "159.00")));
+        PosMobileApiService service = service(sessionRepository, orderRepository, mock(PosMemberClient.class),
+                promotionClient, shendaClient, callLogRepository);
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("externalLoginKey", "EL-token");
+        form.add("orderId", "HKP-POS-HISTORY-GIFT-001");
+        form.add("productInfo", "10701039786,1,1");
+        String expectedRefundBillNo = shendaRefundBillNo("HKP-POS-HISTORY-GIFT-001");
+        when(callLogRepository.findSuccessfulShendaBillPayload(expectedRefundBillNo))
+                .thenReturn(Optional.empty());
+
+        Map<String, Object> response = service.confirmReturnGoods(form);
+
+        assertThat(response).containsEntry("_EVENT_MESSAGE_", "退货成功！");
+        assertThat(response).doesNotContainKey("shendaRefundBillNo");
+        verifyNoInteractions(shendaClient, callLogRepository);
+        verify(promotionClient).refundReturnCoupons(any());
+        verify(orderRepository).saveReturn(anyString(), eq(originalOrder.orderId()), anyString(), anyString(), any());
+    }
+
+    @Test
+    void diningReturnShouldSkipShendaWithHistoricalLog() {
+        PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
+        when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
+        PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
+        PosMobileOrderRecord retailOrder = shendaGiftOrderRecord("HKP-POS-HISTORY-GIFT-001", false);
+        PosMobileOrderRecord originalOrder = new PosMobileOrderRecord(
+                retailOrder.orderId(), retailOrder.memberNo(), retailOrder.userId(), retailOrder.partyId(),
+                retailOrder.productStoreId(), "dinRoom", retailOrder.quoteSnapshotNo(),
+                retailOrder.promotionSnapshotNo(), retailOrder.productInfo(),
+                retailOrder.quoteResponse(), retailOrder.confirmResponse());
+        when(orderRepository.findOrder("HKP-POS-HISTORY-GIFT-001")).thenReturn(Optional.of(originalOrder));
+        when(orderRepository.findReturnResponse(anyString())).thenReturn(Optional.empty());
+        PosPromotionClient promotionClient = mock(PosPromotionClient.class);
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of(
+                "returnedCount", 1,
+                "returnedCouponNos", List.of("HKPPOSGIFT260713011"),
+                "pendingReviewCount", 0,
+                "notReturnedCount", 0
+        )));
+        ShendaMobileApiClient shendaClient = mock(ShendaMobileApiClient.class);
+        when(shendaClient.uploadBill(any())).thenReturn(new ShendaMobileApiResponse(Map.of("errCode", "0")));
+        ThirdPartyApiCallLogRepository callLogRepository = mock(ThirdPartyApiCallLogRepository.class);
+        when(callLogRepository.findSuccessfulShendaBillPayload("HKP-POS-HISTORY-GIFT-001"))
+                .thenReturn(Optional.of(shendaBillPayload("HKP-POS-HISTORY-GIFT-001", 1, "159.00")));
+        PosMobileApiService service = service(sessionRepository, orderRepository, mock(PosMemberClient.class),
+                promotionClient, shendaClient, callLogRepository);
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("externalLoginKey", "EL-token");
+        form.add("orderId", "HKP-POS-HISTORY-GIFT-001");
+        form.add("productInfo", "10701039786,1,1");
+        String expectedRefundBillNo = shendaRefundBillNo("HKP-POS-HISTORY-GIFT-001");
+        when(callLogRepository.findSuccessfulShendaBillPayload(expectedRefundBillNo))
+                .thenReturn(Optional.empty());
+
+        Map<String, Object> response = service.confirmReturnGoods(form);
+
+        assertThat(response).containsEntry("_EVENT_MESSAGE_", "退货成功！");
+        assertThat(response).doesNotContainKey("shendaRefundBillNo");
+        verifyNoInteractions(shendaClient, callLogRepository);
+        verify(promotionClient).refundReturnCoupons(any());
+        verify(orderRepository).saveReturn(anyString(), eq(originalOrder.orderId()), anyString(), anyString(), any());
+    }
+
+    @Test
     void confirmReturnGoodsShouldUseHistoricalShendaLogAndStableRefundBillNo() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
@@ -1429,7 +1556,7 @@ class PosMobileApiServiceTest {
     }
 
     @Test
-    void confirmOrderShouldUploadSelectedDiningCouponApplicableProductToShenda() {
+    void confirmDiningOrderShouldConfirmCouponAndSaveWithoutShendaUpload() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
         PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
@@ -1457,7 +1584,7 @@ class PosMobileApiServiceTest {
         Map<String, Object> response = service.confirmOrder(form);
 
         assertThat(response.get("_EVENT_MESSAGE_")).isEqualTo("下单成功");
-        assertThat(response.get("shendaBillUploaded")).isEqualTo(true);
+        assertThat(response).doesNotContainKey("shendaBillUploaded");
         assertThat(response).doesNotContainKeys(
                 "shendaGiftCouponNo",
                 "shendaBillPayload",
@@ -1472,31 +1599,10 @@ class PosMobileApiServiceTest {
         assertThat(savedProductList).singleElement().satisfies(item ->
                 assertThat((BigDecimal) item.get("itemAmount")).isEqualByComparingTo("50.00"));
         Map<String, Object> persistedResponse = savedOrderCaptor.getValue().confirmResponse();
-        assertThat(persistedResponse.get("shendaGiftCouponNo")).isEqualTo("675M9FKD");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> savedPayload =
-                (Map<String, Object>) persistedResponse.get("shendaBillPayload");
-        assertThat(savedPayload)
-                .containsEntry("billNo", "CYPOS-DINING-1")
-                .containsKey("GoodsInfo")
-                .containsKey("PayInfo");
-        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
-                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
-        verify(shendaMobileApiClient).uploadBill(requestCaptor.capture());
-        ShendaBillUploadRequest request = requestCaptor.getValue();
-        assertThat(request.billNo()).isEqualTo("CYPOS-DINING-1");
-        assertThat(request.locationCode()).isEqualTo("001");
-        assertThat(request.storageCode()).isEqualTo("001041");
-        assertThat(request.goodsInfo()).singleElement().satisfies(goods -> {
-            assertThat(goods.get("goodscode")).isEqualTo("20100066527");
-            assertThat(goods.get("GoodsCount")).isEqualTo(1);
-            assertThat(goods.get("sellprice")).isEqualTo("50.00");
-            assertThat(goods.get("PaySum")).isEqualTo("50.00");
-        });
-        assertThat(request.payInfo()).singleElement().satisfies(pay -> {
-            assertThat(pay.get("PayTypeCode")).isEqualTo("25");
-            assertThat(pay.get("PaySum")).isEqualTo("50.00");
-        });
+        assertThat(persistedResponse).doesNotContainKeys("shendaBillUploaded", "shendaBillPayload", "shendaGiftCouponNo");
+        verifyNoInteractions(shendaMobileApiClient);
+        verify(promotionClient).confirm(any());
+        verify(posOrderSyncPublisher).publishSale(any());
     }
 
     @Test
@@ -1556,7 +1662,7 @@ class PosMobileApiServiceTest {
     }
 
     @Test
-    void confirmOrderShouldUploadDiningGiftUsingCatalogPriceLikePostcard() {
+    void confirmDiningOrderShouldKeepCatalogQuoteWithoutShendaUpload() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
         PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
@@ -1589,18 +1695,13 @@ class PosMobileApiServiceTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> quoteItems = (List<Map<String, Object>>) quoteCaptor.getValue().get("items");
         assertThat(quoteItems.getFirst()).containsEntry("unitPriceCent", 39000L);
-        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
-                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
-        verify(shendaMobileApiClient).uploadBill(requestCaptor.capture());
-        assertThat(requestCaptor.getValue().goodsInfo()).singleElement().satisfies(goods -> {
-            assertThat(goods.get("goodscode")).isEqualTo("20100066527");
-            assertThat(goods.get("sellprice")).isEqualTo("390.00");
-            assertThat(goods.get("PaySum")).isEqualTo("390.00");
-        });
+        verifyNoInteractions(shendaMobileApiClient);
+        verify(orderRepository).saveOrder(any());
+        verify(promotionClient).confirm(any());
     }
 
     @Test
-    void confirmOrderShouldRouteWhitelistedDiningGiftToCastleRestaurantLocation() {
+    void confirmDiningOrderShouldSkipShendaEvenWithLocationMapping() {
         PosMobileApiSessionRepository sessionRepository = mock(PosMobileApiSessionRepository.class);
         when(sessionRepository.touchIfValid(anyString())).thenReturn(true);
         PosMobileOrderRepository orderRepository = mock(PosMobileOrderRepository.class);
@@ -1628,22 +1729,9 @@ class PosMobileApiServiceTest {
 
         service.confirmOrder(form);
 
-        ArgumentCaptor<ShendaBillUploadRequest> requestCaptor =
-                ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
-        verify(shendaMobileApiClient).uploadBill(requestCaptor.capture());
-        // 码表命中：城堡餐厅兑换券必须挂餐饮 002001，而非透传的零售门店 001003。
-        assertThat(requestCaptor.getValue().locationCode()).isEqualTo("002001");
-        assertThat(requestCaptor.getValue().storageCode()).isEqualTo("002001");
-        // 全额优惠口径：行卖价=390（账单金额），行实收/支付=0（优惠390、应收0），
-        // 避免深大把货款+同额支付记成数量-1的红字退款单。
-        assertThat(requestCaptor.getValue().goodsInfo()).singleElement().satisfies(goods -> {
-            assertThat(goods.get("sellprice")).isEqualTo("390.00");
-            assertThat(goods.get("GoodsCount")).isEqualTo(1);
-            assertThat(goods.get("PaySum")).isEqualTo("0.00");
-        });
-        assertThat(requestCaptor.getValue().payInfo()).singleElement().satisfies(pay -> {
-            assertThat(pay.get("PaySum")).isEqualTo("0.00");
-        });
+        verifyNoInteractions(shendaMobileApiClient);
+        verify(orderRepository).saveOrder(any());
+        verify(promotionClient).confirm(any());
     }
 
     @Test
