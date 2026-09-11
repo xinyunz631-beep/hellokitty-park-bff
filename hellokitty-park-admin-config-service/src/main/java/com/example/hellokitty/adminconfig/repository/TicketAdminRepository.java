@@ -1085,7 +1085,7 @@ public class TicketAdminRepository {
         String inventoryNo = resolveBatchInventoryNo(item);
         TicketInventoryRow existing = ticketAdminMapper.findInventoryRowByNo(inventoryNo);
         if (existing == null) {
-            return false;
+            return createInventoryBatchDay(inventoryNo, item, defaultOperator);
         }
         int minimumStock = existing.soldStock() + existing.lockedStock();
         int totalStock = item.totalStock() == null
@@ -1102,6 +1102,44 @@ public class TicketAdminRepository {
                 item.publishStatus() == null ? existing.publishStatus() : normalizePublishStatus(item.publishStatus()),
                 item.saleStatus() == null ? existing.saleStatus() : normalizeSaleStatus(item.saleStatus()),
                 item.restrictionReason() == null ? existing.restrictionReason() : trimToNull(item.restrictionReason()),
+                normalizeOperator(firstText(item.operator(), defaultOperator)),
+                OffsetDateTime.now()
+        );
+        return affected > 0;
+    }
+
+    // 列表会把未落库日期合成展示行，批量更新遇到合成行时按列表展示的默认值落库，未填字段沿用合成值。
+    private boolean createInventoryBatchDay(String inventoryNo, TicketInventoryBatchUpdateRequest.Item item, String defaultOperator) {
+        InventoryIdentity identity = parseInventoryIdentity(inventoryNo);
+        TicketProductRow product = resolveProduct(identity.productCode());
+        TicketProductView.SkuRule skuRule = findSku(product, identity.skuId());
+        List<String> blackoutDates = readList(product.blackoutDates(), STRING_LIST_TYPE, List.of());
+        boolean blackout = blackoutDates.contains(identity.date().toString());
+        long defaultPrice = Math.max(skuRule.basePrice() > 0 ? skuRule.basePrice() : product.minPrice(), 0L);
+        long price = item.price() == null ? defaultPrice : Math.max(item.price(), 0L);
+        int totalStock = item.totalStock() == null ? 0 : Math.max(item.totalStock(), 0);
+        int safetyStock = item.safetyStock() == null ? 0 : Math.max(item.safetyStock(), 0);
+        String publishStatus = item.publishStatus() == null ? product.publishStatus() : normalizePublishStatus(item.publishStatus());
+        String saleStatus = item.saleStatus() == null
+                ? (blackout ? "restricted" : "published".equals(publishStatus) ? "onSale" : "closed")
+                : normalizeSaleStatus(item.saleStatus());
+        String restrictionReason = item.restrictionReason() != null
+                ? trimToNull(item.restrictionReason())
+                : (blackout ? "黑名单日期不可售" : null);
+        int affected = ticketAdminMapper.upsertInventoryDay(
+                inventoryNo,
+                product.productCode(),
+                skuRule.id(),
+                identity.date(),
+                identity.timeSlot(),
+                price,
+                totalStock,
+                0,
+                0,
+                safetyStock,
+                publishStatus,
+                saleStatus,
+                restrictionReason,
                 normalizeOperator(firstText(item.operator(), defaultOperator)),
                 OffsetDateTime.now()
         );
