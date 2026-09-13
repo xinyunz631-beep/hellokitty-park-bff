@@ -858,7 +858,10 @@ public class PosMobileApiService {
         Map<String, Object> payload = normalizeReturnQuantity
                 ? requestMapper.toTryCalcQuotePayload(form, member)
                 : requestMapper.toQuotePayload(form, member);
-        overlayCatalogUnitPrices(payload);
+        // 餐饮成交价由 POS 菜单确定；目录价可能不同，不能扫码后抬高折扣及券门槛的基数。
+        if (!"dinRoom".equalsIgnoreCase(first(form, "storeType"))) {
+            overlayCatalogUnitPrices(payload);
+        }
         return requireOk(promotionClient.quote(payload), "POS_PROMOTION_QUOTE_FAILED");
     }
 

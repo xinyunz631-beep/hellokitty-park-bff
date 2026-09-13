@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-09-13 | [餐饮 POS 保留传入价格](changes/2026-09-13-pos-dining-preserve-price.md) | 餐饮 POS | 金额修复 | `tryCalcOrder`、`confirmOrder` | 餐饮按 POS 单价计算会员折扣及优惠券，避免扫码后目录价抬高应收 | 待发生产 `thirdparty` |
 | 2026-09-13 | [后台人工调级在小程序保留](changes/2026-09-13-member-manual-level-floor.md) | 小程序、管理后台 | 行为修复 | `GET /api/bff/crm/profile`、`/center`、`/growth` | 最新有效人工等级作为下限，成长值不足不覆盖手调等级；下一等级按当前档位展示 | 待发生产 `member` |
 | 2026-09-09 | [管理端券码批次台账改为一次汇总](changes/2026-09-09-admin-coupon-code-batch-ledgers.md) | 后端管理平台、hkp-admin | 新增接口/分页上限 | `GET /api/admin-config/marketing/coupon-codes/batch-ledgers`、`GET /api/admin-config/marketing/coupon-codes` | 台账走汇总接口一次返回；券码列表 `size` 最大 5000；不要再按 200 分页扫全量券码 | 待发生产 `admin-config,hkp-admin` |
 | 2026-09-09 | [管理端券码单次生成上限调整为 10 万](changes/2026-09-09-admin-coupon-code-generate-limit.md) | 后端管理平台、hkp-admin | 行为调整 | `POST /api/admin-config/marketing/coupon-codes/generate`、`import` | 单次最多 10 万张；超过返回 `ADMIN_MARKETING_COUPON_CODE_BATCH_TOO_LARGE`；大批次响应数组可为空，以前端提交数量和批次台账为准 | 待发生产 `admin-config,hkp-admin` |
