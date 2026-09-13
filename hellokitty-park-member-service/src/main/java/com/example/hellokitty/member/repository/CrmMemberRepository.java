@@ -25,6 +25,7 @@ import com.example.hellokitty.common.crm.CrmLegacyMemberBindView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.id.BusinessNoGenerator;
 import com.example.hellokitty.common.redis.CrmRedisKeys;
+import com.example.hellokitty.member.mapper.CrmMemberLevelMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -103,10 +104,18 @@ public class CrmMemberRepository {
 
     private final ObjectMapper objectMapper;
 
-    public CrmMemberRepository(JdbcTemplate jdbcTemplate, StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
+    private final CrmMemberLevelMapper memberLevelMapper;
+
+    public CrmMemberRepository(
+            JdbcTemplate jdbcTemplate,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            CrmMemberLevelMapper memberLevelMapper
+    ) {
         this.jdbcTemplate = jdbcTemplate;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
+        this.memberLevelMapper = memberLevelMapper;
     }
 
     public CrmMemberProfileView findOrCreateProfile(CrmMemberIdentity identity) {
@@ -1134,6 +1143,10 @@ public class CrmMemberRepository {
     }
 
     private Optional<CrmMemberProfileView> loadProfileByMemberNo(String memberNo) {
+        return loadProfileByMemberNo(memberNo, 1);
+    }
+
+    private Optional<CrmMemberProfileView> loadProfileByMemberNo(String memberNo, int levelUpdateRetries) {
         try {
             CrmMemberProfileView base = jdbcTemplate.queryForObject(
                     """
@@ -1153,7 +1166,7 @@ public class CrmMemberRepository {
                     this::mapProfile,
                     memberNo
             );
-            return Optional.ofNullable(withLevelInfo(base));
+            return Optional.ofNullable(withLevelInfo(base, levelUpdateRetries));
         } catch (EmptyResultDataAccessException ex) {
             return Optional.empty();
         }
@@ -1194,6 +1207,10 @@ public class CrmMemberRepository {
     }
 
     private CrmMemberProfileView withLevelInfo(CrmMemberProfileView profile) {
+        return withLevelInfo(profile, 1);
+    }
+
+    private CrmMemberProfileView withLevelInfo(CrmMemberProfileView profile, int levelUpdateRetries) {
         List<CrmMemberLevelRuleView> levels = findActiveLevels(profile.memberSchemeId(), profile.levelCode());
         boolean legacyMember = isLegacyMemberNo(profile.memberNo());
         Optional<CrmMemberLevelRuleView> persistedLegacyLevel = legacyMember
@@ -1201,34 +1218,42 @@ public class CrmMemberRepository {
                         .filter(level -> level.levelCode().equalsIgnoreCase(profile.levelCode()))
                         .findFirst()
                 : Optional.empty();
-        CrmMemberLevelRuleView current = legacyMember
-                ? persistedLegacyLevel.orElseGet(() -> persistedLevelFallback(profile))
-                : levels.stream()
-                        .filter(level -> profile.growthValue() >= level.growthThreshold())
-                        .reduce((first, second) -> second)
-                        .orElseGet(() -> levels.isEmpty()
-                                ? new CrmMemberLevelRuleView("L1", "初级会员", 1, 0, "#FFC23D", "", 0, "ENABLED", "", null, null)
-                                : levels.get(0));
-        if (!legacyMember && !current.levelCode().equals(profile.levelCode())) {
-            jdbcTemplate.update(
-                    """
-                            UPDATE crm_member_profile
-                               SET level_code = ?,
-                                   updated_at = CURRENT_TIMESTAMP,
-                                   version = version + 1
-                             WHERE member_no = ?
-                               AND deleted = FALSE
-                            """,
-                    current.levelCode(),
-                    profile.memberNo()
-            );
+        CrmMemberLevelRuleView current;
+        if (legacyMember) {
+            current = persistedLegacyLevel.orElseGet(() -> persistedLevelFallback(profile));
+        } else {
+            CrmMemberLevelRuleView growthLevel = levels.stream()
+                    .filter(level -> profile.growthValue() >= level.growthThreshold())
+                    .reduce((first, second) -> second)
+                    .orElseGet(() -> levels.isEmpty()
+                            ? new CrmMemberLevelRuleView("L1", "初级会员", 1, 0, "#FFC23D", "", 0, "ENABLED", "", null, null)
+                            : levels.get(0));
+            // 最新人工调级作为等级下限，保留成长值正常升级和非人工会员的降级。
+            String manualLevelCode = memberLevelMapper.findLatestManualLevelCode(profile.memberNo());
+            current = levels.stream()
+                    .filter(level -> level.levelCode().equalsIgnoreCase(manualLevelCode))
+                    .filter(level -> level.levelNo() > growthLevel.levelNo())
+                    .findFirst()
+                    .orElse(growthLevel);
         }
-        Optional<CrmMemberLevelRuleView> next = legacyMember
-                ? persistedLegacyLevel.flatMap(ignored -> levels.stream()
-                        .filter(level -> level.levelNo() > current.levelNo())
-                        .findFirst())
+        if (!legacyMember && !current.levelCode().equals(profile.levelCode())) {
+            int updated = memberLevelMapper.updateLevelIfUnchanged(
+                    profile.memberNo(), current.levelCode(), profile.levelCode(),
+                    profile.growthValue(), profile.updatedAt()
+            );
+            if (updated == 0) {
+                // 避免旧查询覆盖同时发生的后台调级或成长值变更，也不缓存旧等级。
+                if (levelUpdateRetries <= 0) {
+                    throw new BizException("CRM_MEMBER_LEVEL_CONCURRENT_UPDATE", "会员等级正在更新，请重试");
+                }
+                return loadProfileByMemberNo(profile.memberNo(), levelUpdateRetries - 1)
+                        .orElseThrow(() -> new BizException("CRM_MEMBER_PROFILE_NOT_FOUND", "会员档案不存在"));
+            }
+        }
+        Optional<CrmMemberLevelRuleView> next = legacyMember && persistedLegacyLevel.isEmpty()
+                ? Optional.empty()
                 : levels.stream()
-                        .filter(level -> level.growthThreshold() > profile.growthValue())
+                        .filter(level -> level.levelNo() > current.levelNo())
                         .findFirst();
         return new CrmMemberProfileView(
                 profile.memberNo(),
@@ -1399,13 +1424,14 @@ public class CrmMemberRepository {
         List<String> intro = new ArrayList<>();
         intro.add("成长值达到对应等级门槛后立即升级，等级门槛以当前会员等级配置为准。");
         levels.stream()
+                .filter(level -> level.levelNo() > profile.levelNo())
                 .filter(level -> level.growthThreshold() > profile.growthValue())
                 .findFirst()
                 .ifPresentOrElse(
                         nextLevel -> intro.add("当前成长值 " + profile.growthValue()
                                 + "，距离" + nextLevel.levelName()
                                 + "还差 " + Math.max(0L, nextLevel.growthThreshold() - profile.growthValue()) + "。"),
-                        () -> intro.add("当前成长值已达到最高等级门槛。")
+                        () -> intro.add("当前已为最高会员等级。")
                 );
         return intro;
     }
