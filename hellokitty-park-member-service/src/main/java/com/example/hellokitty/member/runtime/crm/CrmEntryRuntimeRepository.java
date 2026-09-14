@@ -26,7 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * CRM 后台配置仓库，查询顺序固定为 Redis -> PostgreSQL。
+ * CRM 后台配置仓库；兑换列表和入口详情实时读取 PostgreSQL，其余配置沿用缓存。
  */
 @Repository
 public class CrmEntryRuntimeRepository {
@@ -304,9 +304,13 @@ public class CrmEntryRuntimeRepository {
         String redisKey = activeOnly
                 ? CrmRedisKeys.entryConfigActiveList(normalizedItemType)
                 : CrmRedisKeys.entryConfigAllList(normalizedItemType);
-        Optional<List<CrmEntryConfigItemView>> cached = readList(redisKey, ENTRY_CONFIG_LIST_TYPE);
-        if (cached.isPresent()) {
-            return cached.get();
+        // 兑换商品下架、库存及生效时间须在下一次查询立即体现。
+        boolean cacheEnabled = !"EXCHANGE".equals(normalizedItemType);
+        if (cacheEnabled) {
+            Optional<List<CrmEntryConfigItemView>> cached = readList(redisKey, ENTRY_CONFIG_LIST_TYPE);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
         }
         String sql = """
                 SELECT item_no, item_type, item_name, subtitle, image_url, link_type, link_target,
@@ -326,20 +330,16 @@ public class CrmEntryRuntimeRepository {
         }
         sql += " ORDER BY sort_order DESC, id DESC";
         List<CrmEntryConfigItemView> items = jdbcTemplate.query(sql, this::mapEntryConfigItem, normalizedItemType);
-        writeList(redisKey, items);
+        if (cacheEnabled) {
+            writeList(redisKey, items);
+        }
         return items;
     }
 
     public Optional<CrmEntryConfigItemView> findEntryConfigItem(String itemNo) {
         String normalizedItemNo = normalizeCode(itemNo, "itemNo");
-        String redisKey = CrmRedisKeys.entryConfigItem(normalizedItemNo);
-        Optional<CrmEntryConfigItemView> cached = readOne(redisKey, CrmEntryConfigItemView.class);
-        if (cached.isPresent()) {
-            return cached;
-        }
-        Optional<CrmEntryConfigItemView> loaded = loadEntryConfigItem(normalizedItemNo);
-        loaded.ifPresent(item -> writeOne(redisKey, item));
-        return loaded;
+        // 详情入口共用接口，直接读取当前类型和状态，避免旧详情绕过下架。
+        return loadEntryConfigItem(normalizedItemNo);
     }
 
     public CrmEntryConfigItemView upsertEntryConfigItem(
