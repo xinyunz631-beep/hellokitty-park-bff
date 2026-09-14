@@ -155,6 +155,8 @@ X-Body-Sha256
 
 ### CRM 会员功能入口
 
+兑换专区列表及共享入口详情直接读取数据库最新配置，不使用 Redis 缓存。下架和库存变动在下次查询体现，详见 [2026-09-14 变更记录](changes/2026-09-14-crm-exchange-no-cache.md)。
+
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
 | CRM 入口 | GET | `/api/bff/crm/entries/mall` | 登录 | 无 | `List<CrmEntryConfigItemView>` | 官方商城入口 |
