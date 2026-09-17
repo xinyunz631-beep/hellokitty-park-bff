@@ -8,6 +8,7 @@ import com.example.hellokitty.common.crm.CrmMemberProfileUpdateRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.redis.CrmRedisKeys;
+import com.example.hellokitty.member.mapper.CrmMemberLevelMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -30,16 +31,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class CrmMemberRepositoryTest {
+
+    private final CrmMemberLevelMapper memberLevelMapper = mock(CrmMemberLevelMapper.class);
 
     @Test
     void lockKcoinItemShouldOnlyAcceptExchangeItems() throws Exception {
@@ -48,7 +53,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 jdbcTemplate,
                 redisTemplate,
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
         when(jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq("ITEM_EXCHANGE_1")))
                 .thenThrow(new EmptyResultDataAccessException(1));
@@ -114,7 +120,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 jdbcTemplate,
                 redisTemplate,
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
 
         Map<String, Object> balance = repository.kcoinBalance(new CrmMemberIdentity("WECHAT", "wx-app", "openid-1"));
@@ -142,11 +149,7 @@ class CrmMemberRepositoryTest {
         assertThat(result.levelName()).isEqualTo("高级会员");
         assertThat(result.levelNo()).isEqualTo(3);
         assertThat(result.nextLevelCode()).isNull();
-        verify(jdbcTemplate, never()).update(
-                argThat(sql -> sql != null && sql.contains("UPDATE crm_member_profile") && sql.contains("SET level_code = ?")),
-                any(),
-                any()
-        );
+        verify(memberLevelMapper, never()).updateLevelIfUnchanged(any(), any(), any(), anyLong(), any());
     }
 
     @Test
@@ -163,11 +166,7 @@ class CrmMemberRepositoryTest {
         assertThat(result.nextLevelCode()).isEqualTo("L3");
         assertThat(result.nextLevelName()).isEqualTo("高级会员");
         assertThat(result.nextLevelGrowth()).isEqualTo(30000L);
-        verify(jdbcTemplate, never()).update(
-                argThat(sql -> sql != null && sql.contains("UPDATE crm_member_profile") && sql.contains("SET level_code = ?")),
-                any(),
-                any()
-        );
+        verify(memberLevelMapper, never()).updateLevelIfUnchanged(any(), any(), any(), anyLong(), any());
     }
 
     @Test
@@ -182,11 +181,183 @@ class CrmMemberRepositoryTest {
 
         assertThat(result.levelCode()).isEqualTo("L1");
         assertThat(result.nextLevelCode()).isEqualTo("L2");
-        verify(jdbcTemplate).update(
-                argThat(sql -> sql != null && sql.contains("UPDATE crm_member_profile") && sql.contains("SET level_code = ?")),
-                eq("L1"),
-                eq("MBR_HKP_REGULAR")
+        verify(memberLevelMapper).updateLevelIfUnchanged(
+                eq("MBR_HKP_REGULAR"), eq("L1"), eq("L3"), eq(0L), any()
         );
+    }
+
+    @Test
+    void withLevelInfoShouldPreserveManualL3WhenGrowthIsZero() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        when(memberLevelMapper.findLatestManualLevelCode("MBR_HKP_MANUAL")).thenReturn("L3");
+
+        CrmMemberProfileView result = invokeWithLevelInfo(
+                repository, profile("MBR_HKP_MANUAL", "L3", "高级会员", 3, 0)
+        );
+
+        assertThat(result.levelCode()).isEqualTo("L3");
+        assertThat(result.levelName()).isEqualTo("高级会员");
+        assertThat(result.growthValue()).isZero();
+        assertThat(result.nextLevelCode()).isNull();
+        verify(memberLevelMapper, never()).updateLevelIfUnchanged(any(), any(), any(), anyLong(), any());
+    }
+
+    @Test
+    void withLevelInfoShouldRestoreManualLevelAfterPreviousReadDowngrade() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        when(memberLevelMapper.findLatestManualLevelCode("MBR_HKP_RESTORE")).thenReturn("L3");
+        CrmMemberProfileView original = profile("MBR_HKP_RESTORE", "L1", "初级会员", 1, 0);
+
+        CrmMemberProfileView result = invokeWithLevelInfo(repository, original);
+
+        assertThat(result.levelCode()).isEqualTo("L3");
+        assertThat(result.nextLevelCode()).isNull();
+        verify(memberLevelMapper).updateLevelIfUnchanged("MBR_HKP_RESTORE", "L3", "L1", 0, original.updatedAt());
+    }
+
+    @Test
+    void withLevelInfoShouldUpgradeBeyondManualFloorWithGrowth() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        when(memberLevelMapper.findLatestManualLevelCode("MBR_HKP_GROWTH")).thenReturn("L2");
+
+        CrmMemberProfileView result = invokeWithLevelInfo(
+                repository, profile("MBR_HKP_GROWTH", "L2", "中级会员", 2, 30000)
+        );
+
+        assertThat(result.levelCode()).isEqualTo("L3");
+        assertThat(result.nextLevelCode()).isNull();
+        verify(memberLevelMapper).updateLevelIfUnchanged(eq("MBR_HKP_GROWTH"), eq("L3"), eq("L2"), eq(30000L), any());
+    }
+
+    @Test
+    void withLevelInfoShouldHonorLatestLowerManualLevel() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        when(memberLevelMapper.findLatestManualLevelCode("MBR_HKP_MANUAL_CHANGE")).thenReturn("L3", "L2");
+
+        CrmMemberProfileView before = invokeWithLevelInfo(
+                repository, profile("MBR_HKP_MANUAL_CHANGE", "L3", "高级会员", 3, 0)
+        );
+        CrmMemberProfileView after = invokeWithLevelInfo(
+                repository, profile("MBR_HKP_MANUAL_CHANGE", "L2", "中级会员", 2, 0)
+        );
+
+        assertThat(before.levelCode()).isEqualTo("L3");
+        assertThat(after.levelCode()).isEqualTo("L2");
+        assertThat(after.nextLevelCode()).isEqualTo("L3");
+        verify(memberLevelMapper, never()).updateLevelIfUnchanged(any(), any(), any(), anyLong(), any());
+    }
+
+    @Test
+    void withLevelInfoShouldIgnoreManualLevelOutsideActiveRules() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        when(memberLevelMapper.findLatestManualLevelCode("MBR_HKP_INACTIVE")).thenReturn("L4");
+
+        CrmMemberProfileView result = invokeWithLevelInfo(
+                repository, profile("MBR_HKP_INACTIVE", "L1", "初级会员", 1, 6000)
+        );
+
+        assertThat(result.levelCode()).isEqualTo("L2");
+        assertThat(result.nextLevelCode()).isEqualTo("L3");
+    }
+
+    @Test
+    void withLevelInfoShouldIgnoreManualLevelOutsideCurrentMemberScheme() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        when(memberLevelMapper.findLatestManualLevelCode("MBR_HKP_SCHEME")).thenReturn("L3");
+        when(jdbcTemplate.queryForList(anyString(), eq(String.class), eq("HKP_BASIC_SCHEME"), eq("HKP_BASIC_SCHEME")))
+                .thenReturn(List.of("L1", "L2"));
+
+        CrmMemberProfileView result = invokeWithLevelInfo(
+                repository, profile("MBR_HKP_SCHEME", "L1", "初级会员", 1, 0, "HKP_BASIC_SCHEME")
+        );
+
+        assertThat(result.levelCode()).isEqualTo("L1");
+        assertThat(result.nextLevelCode()).isEqualTo("L2");
+    }
+
+    @Test
+    void withLevelInfoShouldAllowRefundDowngradeOnlyToManualFloor() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        when(memberLevelMapper.findLatestManualLevelCode("MBR_HKP_REFUND")).thenReturn("L2");
+
+        CrmMemberProfileView result = invokeWithLevelInfo(
+                repository, profile("MBR_HKP_REFUND", "L3", "高级会员", 3, 0)
+        );
+
+        assertThat(result.levelCode()).isEqualTo("L2");
+        verify(memberLevelMapper).updateLevelIfUnchanged(eq("MBR_HKP_REFUND"), eq("L2"), eq("L3"), eq(0L), any());
+    }
+
+    @Test
+    void withLevelInfoShouldUpgradeRegularMemberWithGrowth() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+
+        CrmMemberProfileView result = invokeWithLevelInfo(
+                repository, profile("MBR_HKP_AUTO", "L1", "初级会员", 1, 6000)
+        );
+
+        assertThat(result.levelCode()).isEqualTo("L2");
+        verify(memberLevelMapper).updateLevelIfUnchanged(eq("MBR_HKP_AUTO"), eq("L2"), eq("L1"), eq(6000L), any());
+    }
+
+    @Test
+    void withLevelInfoShouldReloadInsteadOfOverwritingConcurrentManualChange() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        when(memberLevelMapper.findLatestManualLevelCode("MBR_HKP_CONCURRENT")).thenReturn(null, "L3");
+        CrmMemberProfileView original = profile("MBR_HKP_CONCURRENT", "L2", "中级会员", 2, 0);
+        when(memberLevelMapper.updateLevelIfUnchanged("MBR_HKP_CONCURRENT", "L1", "L2", 0, original.updatedAt()))
+                .thenReturn(0);
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.member_no = ?")), any(RowMapper.class), eq("MBR_HKP_CONCURRENT")
+        )).thenReturn(profile("MBR_HKP_CONCURRENT", "L3", "高级会员", 3, 0));
+
+        CrmMemberProfileView result = invokeWithLevelInfo(repository, original);
+
+        assertThat(result.levelCode()).isEqualTo("L3");
+        verify(memberLevelMapper, times(1)).updateLevelIfUnchanged(any(), any(), any(), anyLong(), any());
+    }
+
+    @Test
+    void withLevelInfoShouldStopAfterOneConcurrentRetry() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        CrmMemberProfileView original = profile("MBR_HKP_RETRY", "L2", "中级会员", 2, 0);
+        when(memberLevelMapper.updateLevelIfUnchanged("MBR_HKP_RETRY", "L1", "L2", 0, original.updatedAt()))
+                .thenReturn(0);
+        when(jdbcTemplate.queryForObject(
+                argThat(sql -> sql != null && sql.contains("p.member_no = ?")), any(RowMapper.class), eq("MBR_HKP_RETRY")
+        )).thenReturn(original);
+
+        assertThatThrownBy(() -> invokeWithLevelInfo(repository, original))
+                .isInstanceOf(InvocationTargetException.class)
+                .hasCauseInstanceOf(BizException.class)
+                .satisfies(exception -> assertThat(((BizException) exception.getCause()).code())
+                        .isEqualTo("CRM_MEMBER_LEVEL_CONCURRENT_UPDATE"));
+        verify(memberLevelMapper, times(2)).updateLevelIfUnchanged(any(), any(), any(), anyLong(), any());
+    }
+
+    @Test
+    void buildGrowthRuleIntroShouldNotShowLowerLevelAfterManualUpgrade() throws Exception {
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        CrmMemberRepository repository = repositoryWithStandardLevels(jdbcTemplate);
+        Method method = CrmMemberRepository.class.getDeclaredMethod("buildGrowthRuleIntro", CrmMemberProfileView.class, List.class);
+        method.setAccessible(true);
+
+        @SuppressWarnings("unchecked")
+        List<String> intro = (List<String>) method.invoke(repository,
+                profile("MBR_HKP_MANUAL", "L3", "高级会员", 3, 0), repository.findActiveLevels());
+
+        assertThat(intro).contains("当前已为最高会员等级。");
+        assertThat(intro).noneMatch(line -> line.contains("距离中级会员"));
     }
 
     @Test
@@ -194,7 +365,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 mock(JdbcTemplate.class),
                 mock(StringRedisTemplate.class),
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
         Method method = CrmMemberRepository.class.getDeclaredMethod(
                 "buildGrowthRuleIntro",
@@ -220,7 +392,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 mock(JdbcTemplate.class),
                 mock(StringRedisTemplate.class),
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
         Method method = CrmMemberRepository.class.getDeclaredMethod("buildGrowthRuleSections", List.class);
         method.setAccessible(true);
@@ -242,7 +415,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 mock(JdbcTemplate.class),
                 mock(StringRedisTemplate.class),
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
         Method slotMethod = CrmMemberRepository.class.getDeclaredMethod("resolveMemberCodeSlotStart", OffsetDateTime.class);
         slotMethod.setAccessible(true);
@@ -272,7 +446,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 mock(JdbcTemplate.class),
                 mock(StringRedisTemplate.class),
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
         Method slotMethod = CrmMemberRepository.class.getDeclaredMethod("resolveMemberCodeSlotStart", OffsetDateTime.class);
         slotMethod.setAccessible(true);
@@ -304,7 +479,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 mock(JdbcTemplate.class),
                 redisTemplate,
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
         String canonicalToken = "H:7K3M9P2X5Q";
         CrmMemberCodeResolveView view = new CrmMemberCodeResolveView(
@@ -341,7 +517,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 mock(JdbcTemplate.class),
                 redisTemplate,
-                objectMapper
+                objectMapper,
+                memberLevelMapper
         );
         String token = "MEMBER_CODE_TOKEN:7f8d9a";
         CrmMemberCodeResolveView cached = new CrmMemberCodeResolveView(
@@ -429,7 +606,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 jdbcTemplate,
                 redisTemplate,
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
         CrmMemberProfileView result = repository.updateProfile(
                 identity,
@@ -524,7 +702,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 jdbcTemplate,
                 redisTemplate,
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
         CrmMemberProfileView result = repository.updateProfile(
                 identity,
@@ -611,7 +790,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 jdbcTemplate,
                 redisTemplate,
-                objectMapper
+                objectMapper,
+                memberLevelMapper
         );
         CrmMemberProfileView result = repository.updateProfile(
                 identity,
@@ -646,7 +826,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 jdbcTemplate,
                 redisTemplate,
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
 
         assertThatThrownBy(() -> repository.bindLegacyMember(new CrmLegacyMemberBindRequest(identity, "15618789180")))
@@ -702,7 +883,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 jdbcTemplate,
                 redisTemplate,
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
 
         var result = repository.bindLegacyMember(new CrmLegacyMemberBindRequest(identity, "15618789180"));
@@ -798,7 +980,8 @@ class CrmMemberRepositoryTest {
         CrmMemberRepository repository = new CrmMemberRepository(
                 jdbcTemplate,
                 redisTemplate,
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
         var result = repository.bindLegacyMember(new CrmLegacyMemberBindRequest(identity, "15618789180"));
 
@@ -892,6 +1075,17 @@ class CrmMemberRepositoryTest {
             int levelNo,
             long growthValue
     ) {
+        return profile(memberNo, levelCode, levelName, levelNo, growthValue, null);
+    }
+
+    private CrmMemberProfileView profile(
+            String memberNo,
+            String levelCode,
+            String levelName,
+            int levelNo,
+            long growthValue,
+            String memberSchemeId
+    ) {
         OffsetDateTime now = OffsetDateTime.parse("2026-06-22T10:20:00+08:00");
         return new CrmMemberProfileView(
                 memberNo,
@@ -908,7 +1102,7 @@ class CrmMemberRepositoryTest {
                 null,
                 null,
                 null,
-                null,
+                memberSchemeId,
                 null,
                 levelCode,
                 levelName,
@@ -939,6 +1133,8 @@ class CrmMemberRepositoryTest {
     }
 
     private CrmMemberRepository repositoryWithStandardLevels(JdbcTemplate jdbcTemplate) {
+        when(memberLevelMapper.updateLevelIfUnchanged(anyString(), anyString(), anyString(), anyLong(), any()))
+                .thenReturn(1);
         StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
         @SuppressWarnings("unchecked")
         ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
@@ -955,7 +1151,8 @@ class CrmMemberRepositoryTest {
         return new CrmMemberRepository(
                 jdbcTemplate,
                 redisTemplate,
-                JsonMapper.builder().findAndAddModules().build()
+                JsonMapper.builder().findAndAddModules().build(),
+                memberLevelMapper
         );
     }
 

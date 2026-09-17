@@ -132,6 +132,8 @@ X-Body-Sha256
 
 ### 会员 CRM
 
+等级展示采用成长值等级与最近有效人工调级的较高等级；注册初始化不构成人工等级下限。无人工调级时仍按成长值升降级。详见 [2026-09-13 等级修复记录](changes/2026-09-13-member-manual-level-floor.md)。
+
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
 | CRM | GET | `/api/bff/crm/center` | 登录 | 无 | `BffCrmMemberCenterView` | 会员中心顶部资料、等级、权益；BFF 从 token 获取当前会员；`LEGACY_` 迁移会员以已入库的老系统等级为准，不会因迁移成长值低于新门槛被查询降级；`profile.favoriteCount` 优先覆盖成当前 token 用户真实收藏列表 `FavoritesData.totalCount`，来源为 member-service 收藏事实链路而不是 CRM 旧统计值；`profile` 新增 `memberSchemeId/memberSchemeName/pointsBalance`，`levels/benefits` 会按当前会员方案范围收窄 |
@@ -152,6 +154,8 @@ X-Body-Sha256
 | 会员券 | POST | `/api/bff/member/new-user-gift/{activityId}/confirm` | 登录+签名 | `{ "recordId": "...", "action": "shown\|confirmed\|closed" }` | `{ popupStatus, confirmedAt? }` | 回写新人礼弹窗状态；当前用户身份由 token 推导，不接收 `memberNo` |
 
 ### CRM 会员功能入口
+
+兑换专区列表及共享入口详情直接读取数据库最新配置，不使用 Redis 缓存。下架和库存变动在下次查询体现，详见 [2026-09-14 变更记录](changes/2026-09-14-crm-exchange-no-cache.md)。
 
 | 模块 | 方法 | Path | 鉴权 | 请求 | 响应 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |

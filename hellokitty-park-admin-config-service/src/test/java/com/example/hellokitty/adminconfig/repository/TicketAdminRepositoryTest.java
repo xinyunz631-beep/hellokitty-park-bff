@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Answers.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -788,6 +789,137 @@ class TicketAdminRepositoryTest {
                 "操作原因",
                 "操作备注",
                 OffsetDateTime.parse("2026-06-12T10:10:00+08:00")
+        );
+    }
+
+    @Test
+    void updateInventoryBatchShouldCreateMissingDayInsteadOfSkipping() {
+        when(mapper.findProductRowByIdentity("TICKET_001"))
+                .thenReturn(productRow("TICKET_001", skuRulesJson("TICKET_001", 6800L)));
+        when(mapper.findInventoryRowByNo("TICKET_001~adult~2026-06-21~default")).thenReturn(null);
+        when(mapper.upsertInventoryDay(
+                eq("TICKET_001~adult~2026-06-21~default"),
+                eq("TICKET_001"),
+                eq("adult"),
+                eq(LocalDate.parse("2026-06-21")),
+                isNull(),
+                eq(7000L),
+                eq(50),
+                eq(0),
+                eq(0),
+                eq(5),
+                eq("published"),
+                eq("onSale"),
+                isNull(),
+                eq("运营A"),
+                any(OffsetDateTime.class)
+        )).thenReturn(1);
+
+        TicketInventoryBatchUpdateResponse response = repository.updateInventoryBatch(new TicketInventoryBatchUpdateRequest(
+                List.of(new TicketInventoryBatchUpdateRequest.Item(
+                        "TICKET_001~adult~2026-06-21~default",
+                        null,
+                        "TICKET_001",
+                        "TICKET_001",
+                        "adult",
+                        "2026-06-21",
+                        "2026-06-21",
+                        null,
+                        7000L,
+                        50,
+                        5,
+                        "published",
+                        "onSale",
+                        null,
+                        "运营A"
+                )),
+                "运营A"
+        ));
+
+        assertThat(response.updatedCount()).isEqualTo(1);
+        assertThat(response.skippedCount()).isZero();
+        assertThat(response.failedItems()).isEmpty();
+        verify(mapper).upsertInventoryDay(
+                eq("TICKET_001~adult~2026-06-21~default"),
+                eq("TICKET_001"),
+                eq("adult"),
+                eq(LocalDate.parse("2026-06-21")),
+                isNull(),
+                eq(7000L),
+                eq(50),
+                eq(0),
+                eq(0),
+                eq(5),
+                eq("published"),
+                eq("onSale"),
+                isNull(),
+                eq("运营A"),
+                any(OffsetDateTime.class)
+        );
+    }
+
+    @Test
+    void updateInventoryBatchCreateShouldFallBackToSynthesizedDefaults() {
+        when(mapper.findProductRowByIdentity("TICKET_001"))
+                .thenReturn(productRow("TICKET_001", skuRulesJson("TICKET_001", 6800L)));
+        when(mapper.findInventoryRowByNo("TICKET_001~adult~2026-06-21~default")).thenReturn(null);
+        when(mapper.upsertInventoryDay(
+                eq("TICKET_001~adult~2026-06-21~default"),
+                eq("TICKET_001"),
+                eq("adult"),
+                eq(LocalDate.parse("2026-06-21")),
+                isNull(),
+                eq(6800L),
+                eq(30),
+                eq(0),
+                eq(0),
+                eq(0),
+                eq("published"),
+                eq("onSale"),
+                isNull(),
+                eq("运营A"),
+                any(OffsetDateTime.class)
+        )).thenReturn(1);
+
+        TicketInventoryBatchUpdateResponse response = repository.updateInventoryBatch(new TicketInventoryBatchUpdateRequest(
+                List.of(new TicketInventoryBatchUpdateRequest.Item(
+                        "TICKET_001~adult~2026-06-21~default",
+                        null,
+                        "TICKET_001",
+                        "TICKET_001",
+                        "adult",
+                        "2026-06-21",
+                        "2026-06-21",
+                        null,
+                        null,
+                        30,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null
+                )),
+                "运营A"
+        ));
+
+        assertThat(response.updatedCount()).isEqualTo(1);
+        assertThat(response.skippedCount()).isZero();
+        verify(mapper).upsertInventoryDay(
+                eq("TICKET_001~adult~2026-06-21~default"),
+                eq("TICKET_001"),
+                eq("adult"),
+                eq(LocalDate.parse("2026-06-21")),
+                isNull(),
+                eq(6800L),
+                eq(30),
+                eq(0),
+                eq(0),
+                eq(0),
+                eq("published"),
+                eq("onSale"),
+                isNull(),
+                eq("运营A"),
+                any(OffsetDateTime.class)
         );
     }
 
