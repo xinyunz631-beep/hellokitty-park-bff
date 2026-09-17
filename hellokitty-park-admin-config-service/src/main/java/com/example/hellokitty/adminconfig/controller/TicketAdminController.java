@@ -193,7 +193,7 @@ public class TicketAdminController {
     }
 
     @GetMapping("/inventory")
-    @Operation(summary = "分页查询票务库存和价格日历", description = "按商品、票种、日期、发布状态和售卖状态查询。")
+    @Operation(summary = "查询票务库存和价格日历", description = "按商品、票种、日期、发布状态和售卖状态查询；忽略 page/current/size/pageSize，按 startDate/endDate 返回整段日历。")
     @RateLimited(resource = "admin-config-http-ticket-inventory-list")
     public ApiResponse<PageResult<TicketInventoryDayView>> inventoryDays(
             @RequestParam(required = false) String productId,
@@ -209,7 +209,7 @@ public class TicketAdminController {
     ) {
         int resolvedPage = current == null ? page : current;
         int resolvedSize = pageSize == null ? size : pageSize;
-        log.info("查询票务库存日历 productId={} skuId={} startDate={} endDate={} page={} size={}",
+        log.info("查询票务库存日历 productId={} skuId={} startDate={} endDate={} ignorePage={} ignoreSize={}",
                 productId, skuId, startDate, endDate, resolvedPage, resolvedSize);
         return ApiResponse.ok(ticketAdminService.inventoryDays(
                 productId,
@@ -235,12 +235,19 @@ public class TicketAdminController {
     }
 
     @PostMapping("/inventory/batch")
-    @Operation(summary = "批量更新票务库存和价格", description = "仅更新已存在库存日历记录，返回成功、跳过和失败明细。")
+    @Operation(
+            summary = "批量更新票务库存和价格",
+            description = "优先按 productId + startDate/endDate 覆盖整段已生成库存，不使用列表分页；未传日期范围时仍按 items[] 逐条更新。"
+    )
     @RateLimited(resource = "admin-config-http-ticket-inventory-batch-update")
     public ApiResponse<TicketInventoryBatchUpdateResponse> updateInventoryBatch(
             @Valid @RequestBody TicketInventoryBatchUpdateRequest request
     ) {
-        log.info("批量更新票务库存 itemCount={}", request == null ? 0 : request.safeItems().size());
+        log.info("批量更新票务库存 productId={} startDate={} endDate={} itemCount={}",
+                request == null ? null : (request.productId() != null ? request.productId() : request.productCode()),
+                request == null ? null : request.startDate(),
+                request == null ? null : request.endDate(),
+                request == null ? 0 : request.safeItems().size());
         return ApiResponse.ok(ticketAdminService.updateInventoryBatch(request));
     }
 
