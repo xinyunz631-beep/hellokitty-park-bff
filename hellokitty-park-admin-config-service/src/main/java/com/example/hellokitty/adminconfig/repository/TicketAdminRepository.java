@@ -561,10 +561,8 @@ public class TicketAdminRepository {
         result.sort(Comparator.comparing(TicketInventoryDayView::date)
                 .thenComparing(TicketInventoryDayView::productId)
                 .thenComparing(TicketInventoryDayView::skuId));
-        PageWindow window = pageWindow(page, size);
-        int from = Math.min(window.offset(), result.size());
-        int to = Math.min(from + window.limit(), result.size());
-        return new PageResult<>(result.size(), result.subList(from, to));
+        // 价格库存按 startDate/endDate 返回整段日历，忽略 page/current/pageSize/size，避免批量改库存只落到当前页。
+        return new PageResult<>(result.size(), result);
     }
 
     public TicketCalendarBatchResponse findInventoryCalendarBatch(TicketCalendarBatchRequest request) {
@@ -644,29 +642,13 @@ public class TicketAdminRepository {
     }
 
     public TicketInventoryBatchUpdateResponse updateInventoryBatch(TicketInventoryBatchUpdateRequest request) {
-        if (request == null || request.safeItems().isEmpty()) {
+        if (request == null) {
             return new TicketInventoryBatchUpdateResponse(0, 0, List.of());
         }
-        int updatedCount = 0;
-        int skippedCount = 0;
-        List<TicketInventoryBatchUpdateResponse.FailedItem> failedItems = new ArrayList<>();
-        List<TicketInventoryBatchUpdateRequest.Item> items = request.safeItems();
-        for (int index = 0; index < items.size(); index++) {
-            TicketInventoryBatchUpdateRequest.Item item = items.get(index);
-            try {
-                boolean updated = updateInventoryBatchItem(item, request.operator());
-                if (updated) {
-                    updatedCount++;
-                } else {
-                    skippedCount++;
-                }
-            } catch (BizException exception) {
-                failedItems.add(failedItem(index, item, exception.code(), exception.getMessage()));
-            } catch (RuntimeException exception) {
-                failedItems.add(failedItem(index, item, "ADMIN_TICKET_INVENTORY_BATCH_ITEM_FAILED", exception.getMessage()));
-            }
+        if (hasInventoryBatchDateRange(request)) {
+            return updateInventoryBatchByDateRange(request);
         }
-        return new TicketInventoryBatchUpdateResponse(updatedCount, skippedCount, failedItems);
+        return updateInventoryBatchItems(request.safeItems(), request.operator());
     }
 
     public PageResult<Map<String, Object>> instances(
@@ -1073,6 +1055,121 @@ public class TicketAdminRepository {
                 orderTransition.fulfillmentStatus(),
                 now
         );
+    }
+
+    private TicketInventoryBatchUpdateResponse updateInventoryBatchByDateRange(TicketInventoryBatchUpdateRequest request) {
+        TicketProductRow product = resolveProduct(firstText(request.productId(), request.productCode()));
+        LocalDate start = parseDate(requireText(request.startDate(), "startDate"));
+        LocalDate end = parseDate(requireText(request.endDate(), "endDate"));
+        if (end.isBefore(start)) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_DATE_INVALID", "endDate 不能早于 startDate");
+        }
+        if (end.isAfter(start.plusDays(370))) {
+            end = start.plusDays(370);
+        }
+        validateInventoryBatchWeekdays(request.weekdays());
+        if (!hasInventoryBatchRequestUpdates(request)) {
+            throw new BizException("ADMIN_TICKET_INVENTORY_BATCH_EMPTY", "请至少填写一个要更新的价格库存字段");
+        }
+        String skuId = trimToNull(request.skuId());
+        if (skuId != null) {
+            findSku(product, skuId);
+        }
+        List<TicketInventoryRow> rows = ticketAdminMapper.findInventoryRows(
+                product.productCode(),
+                skuId,
+                start,
+                end,
+                null,
+                null
+        );
+        List<TicketInventoryBatchUpdateRequest.Item> items = new ArrayList<>();
+        for (TicketInventoryRow row : rows) {
+            if (!matchesInventoryBatchWeekday(row.inventoryDate(), request.weekdays())) {
+                continue;
+            }
+            items.add(new TicketInventoryBatchUpdateRequest.Item(
+                    row.inventoryNo(),
+                    row.inventoryNo(),
+                    row.productCode(),
+                    row.productCode(),
+                    row.skuId(),
+                    row.inventoryDate().toString(),
+                    row.inventoryDate().toString(),
+                    row.timeSlot(),
+                    request.price(),
+                    request.totalStock(),
+                    request.safetyStock(),
+                    request.publishStatus(),
+                    request.saleStatus(),
+                    request.restrictionReason(),
+                    request.operator()
+            ));
+        }
+        return updateInventoryBatchItems(items, request.operator());
+    }
+
+    private TicketInventoryBatchUpdateResponse updateInventoryBatchItems(
+            List<TicketInventoryBatchUpdateRequest.Item> items,
+            String operator
+    ) {
+        if (items == null || items.isEmpty()) {
+            return new TicketInventoryBatchUpdateResponse(0, 0, List.of());
+        }
+        int updatedCount = 0;
+        int skippedCount = 0;
+        List<TicketInventoryBatchUpdateResponse.FailedItem> failedItems = new ArrayList<>();
+        for (int index = 0; index < items.size(); index++) {
+            TicketInventoryBatchUpdateRequest.Item item = items.get(index);
+            try {
+                boolean updated = updateInventoryBatchItem(item, operator);
+                if (updated) {
+                    updatedCount++;
+                } else {
+                    skippedCount++;
+                }
+            } catch (BizException exception) {
+                failedItems.add(failedItem(index, item, exception.code(), exception.getMessage()));
+            } catch (RuntimeException exception) {
+                failedItems.add(failedItem(index, item, "ADMIN_TICKET_INVENTORY_BATCH_ITEM_FAILED", exception.getMessage()));
+            }
+        }
+        return new TicketInventoryBatchUpdateResponse(updatedCount, skippedCount, failedItems);
+    }
+
+    private boolean hasInventoryBatchDateRange(TicketInventoryBatchUpdateRequest request) {
+        return StringUtils.hasText(firstText(request.productId(), request.productCode()))
+                && StringUtils.hasText(request.startDate())
+                && StringUtils.hasText(request.endDate());
+    }
+
+    private boolean hasInventoryBatchRequestUpdates(TicketInventoryBatchUpdateRequest request) {
+        return request.price() != null
+                || request.totalStock() != null
+                || request.safetyStock() != null
+                || request.publishStatus() != null
+                || request.saleStatus() != null
+                || request.restrictionReason() != null;
+    }
+
+    private void validateInventoryBatchWeekdays(List<Integer> weekdays) {
+        if (weekdays == null || weekdays.isEmpty()) {
+            return;
+        }
+        for (Integer weekday : weekdays) {
+            if (weekday == null || weekday < 0 || weekday > 7) {
+                throw new BizException("ADMIN_TICKET_PARAM_INVALID", "weekdays 只能使用 0-7，0/7 为周日，1 为周一");
+            }
+        }
+    }
+
+    private boolean matchesInventoryBatchWeekday(LocalDate date, List<Integer> weekdays) {
+        if (weekdays == null || weekdays.isEmpty() || date == null) {
+            return true;
+        }
+        int isoWeekday = date.getDayOfWeek().getValue();
+        int jsWeekday = isoWeekday % 7;
+        return weekdays.contains(isoWeekday) || weekdays.contains(jsWeekday);
     }
 
     private boolean updateInventoryBatchItem(TicketInventoryBatchUpdateRequest.Item item, String defaultOperator) {

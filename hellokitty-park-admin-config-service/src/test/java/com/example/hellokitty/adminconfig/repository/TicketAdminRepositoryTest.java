@@ -1,6 +1,9 @@
 package com.example.hellokitty.adminconfig.repository;
 
 import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper;
@@ -562,6 +565,174 @@ class TicketAdminRepositoryTest {
                     assertThat(check.status()).isEqualTo("failed");
                     assertThat(check.message()).isEqualTo("存在票种缺少智游宝商品编码");
                 });
+    }
+
+    @Test
+    void updateInventoryBatchByDateRangeShouldIgnorePagedItems() {
+        String productCode = "HKP-PKG-FAMILY-1088";
+        TicketInventoryRow firstPage = inventoryRow(productCode, "adult", "2026-11-16", 108800L, 10, "onSale", null);
+        TicketInventoryRow afterPage = inventoryRow(productCode, "adult", "2026-11-26", 108800L, 10, "onSale", null);
+        TicketInventoryRow rangeEnd = inventoryRow(productCode, "adult", "2026-12-31", 108800L, 10, "onSale", null);
+        when(mapper.findProductRowByIdentity(productCode))
+                .thenReturn(productRow(productCode, skuRulesJson(productCode, 108800L)));
+        when(mapper.findInventoryRows(
+                eq(productCode),
+                eq(null),
+                eq(LocalDate.parse("2026-11-16")),
+                eq(LocalDate.parse("2026-12-31")),
+                eq(null),
+                eq(null)
+        )).thenReturn(List.of(firstPage, afterPage, rangeEnd));
+        when(mapper.findInventoryRowByNo(firstPage.inventoryNo())).thenReturn(firstPage);
+        when(mapper.findInventoryRowByNo(afterPage.inventoryNo())).thenReturn(afterPage);
+        when(mapper.findInventoryRowByNo(rangeEnd.inventoryNo())).thenReturn(rangeEnd);
+        when(mapper.updateExistingInventoryDay(anyString(), eq(99800L), eq(10), eq(0), eq("published"), eq("onSale"), eq(null), eq("admin"), any()))
+                .thenReturn(1);
+
+        TicketInventoryBatchUpdateResponse response = repository.updateInventoryBatch(new TicketInventoryBatchUpdateRequest(
+                productCode,
+                productCode,
+                null,
+                "2026-11-16",
+                "2026-12-31",
+                null,
+                99800L,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(new TicketInventoryBatchUpdateRequest.Item(
+                        firstPage.inventoryNo(),
+                        firstPage.inventoryNo(),
+                        productCode,
+                        productCode,
+                        "adult",
+                        "2026-11-16",
+                        "2026-11-16",
+                        null,
+                        99800L,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "admin"
+                )),
+                "admin"
+        ));
+
+        assertThat(response.updatedCount()).isEqualTo(3);
+        assertThat(response.skippedCount()).isZero();
+        assertThat(response.failedItems()).isEmpty();
+        verify(mapper).updateExistingInventoryDay(eq(firstPage.inventoryNo()), eq(99800L), eq(10), eq(0), eq("published"), eq("onSale"), eq(null), eq("admin"), any());
+        verify(mapper).updateExistingInventoryDay(eq(afterPage.inventoryNo()), eq(99800L), eq(10), eq(0), eq("published"), eq("onSale"), eq(null), eq("admin"), any());
+        verify(mapper).updateExistingInventoryDay(eq(rangeEnd.inventoryNo()), eq(99800L), eq(10), eq(0), eq("published"), eq("onSale"), eq(null), eq("admin"), any());
+    }
+
+    @Test
+    void updateInventoryBatchByDateRangeShouldFilterWeekdays() {
+        String productCode = "HKP-PKG-FAMILY-1088";
+        TicketInventoryRow monday = inventoryRow(productCode, "adult", "2026-11-16", 108800L, 10, "onSale", null);
+        TicketInventoryRow sunday = inventoryRow(productCode, "adult", "2026-11-22", 108800L, 10, "onSale", null);
+        when(mapper.findProductRowByIdentity(productCode))
+                .thenReturn(productRow(productCode, skuRulesJson(productCode, 108800L)));
+        when(mapper.findInventoryRows(
+                eq(productCode),
+                eq(null),
+                eq(LocalDate.parse("2026-11-16")),
+                eq(LocalDate.parse("2026-11-22")),
+                eq(null),
+                eq(null)
+        )).thenReturn(List.of(monday, sunday));
+        when(mapper.findInventoryRowByNo(sunday.inventoryNo())).thenReturn(sunday);
+        when(mapper.updateExistingInventoryDay(eq(sunday.inventoryNo()), eq(8800L), eq(10), eq(0), eq("published"), eq("onSale"), eq(null), eq("admin"), any()))
+                .thenReturn(1);
+
+        TicketInventoryBatchUpdateResponse response = repository.updateInventoryBatch(new TicketInventoryBatchUpdateRequest(
+                productCode,
+                null,
+                null,
+                "2026-11-16",
+                "2026-11-22",
+                List.of(0),
+                8800L,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                "admin"
+        ));
+
+        assertThat(response.updatedCount()).isEqualTo(1);
+        verify(mapper).updateExistingInventoryDay(eq(sunday.inventoryNo()), eq(8800L), eq(10), eq(0), eq("published"), eq("onSale"), eq(null), eq("admin"), any());
+        verify(mapper, never()).findInventoryRowByNo(monday.inventoryNo());
+    }
+
+    @Test
+    void updateInventoryBatchItemsShouldKeepLegacyPath() {
+        TicketInventoryRow existing = inventoryRow("TICKET_001", "adult", "2026-11-16", 6800L, 20, "onSale", null);
+        when(mapper.findInventoryRowByNo(existing.inventoryNo())).thenReturn(existing);
+        when(mapper.updateExistingInventoryDay(eq(existing.inventoryNo()), eq(7000L), eq(20), eq(0), eq("published"), eq("onSale"), eq(null), eq("运营A"), any()))
+                .thenReturn(1);
+
+        TicketInventoryBatchUpdateResponse response = repository.updateInventoryBatch(new TicketInventoryBatchUpdateRequest(
+                List.of(new TicketInventoryBatchUpdateRequest.Item(
+                        existing.inventoryNo(),
+                        existing.inventoryNo(),
+                        "TICKET_001",
+                        "TICKET_001",
+                        "adult",
+                        "2026-11-16",
+                        "2026-11-16",
+                        null,
+                        7000L,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "运营A"
+                )),
+                "运营A"
+        ));
+
+        assertThat(response.updatedCount()).isEqualTo(1);
+        verify(mapper, never()).findInventoryRows(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void findInventoryDaysShouldIgnorePageSizeAndReturnFullDateRange() {
+        String productCode = "HKP-PKG-FAMILY-1088";
+        when(mapper.findProductsForInventory(productCode))
+                .thenReturn(List.of(productRow(productCode, skuRulesJson(productCode, 108800L))));
+        when(mapper.findInventoryRows(
+                eq(productCode),
+                eq(null),
+                eq(LocalDate.parse("2026-11-16")),
+                eq(LocalDate.parse("2026-11-30")),
+                eq(null),
+                eq(null)
+        )).thenReturn(List.of());
+
+        var response = repository.findInventoryDays(
+                productCode,
+                null,
+                "2026-11-16",
+                "2026-11-30",
+                null,
+                null,
+                1,
+                10
+        );
+
+        assertThat(response.total()).isEqualTo(15);
+        assertThat(response.list()).hasSize(15);
+        assertThat(response.list())
+                .extracting(TicketInventoryDayView::date)
+                .contains("2026-11-16", "2026-11-26", "2026-11-30");
     }
 
     private TicketInstanceRow ticketRow(String status) {

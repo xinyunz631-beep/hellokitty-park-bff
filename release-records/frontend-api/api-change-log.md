@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-09-17 | [票务库存查询忽略分页按日期范围返回](changes/2026-09-17-ticket-inventory-batch-by-date-range.md) | 后端管理平台 | 行为纠正 | `GET /api/admin-config/ticket/inventory`、`POST /api/admin-config/ticket/inventory/batch` | 列表 GET 忽略 page/pageSize，按 startDate/endDate 返回整段；前端无需改 | 待发生产 `admin-config` |
 | 2026-09-09 | [管理端券码批次台账改为一次汇总](changes/2026-09-09-admin-coupon-code-batch-ledgers.md) | 后端管理平台、hkp-admin | 新增接口/分页上限 | `GET /api/admin-config/marketing/coupon-codes/batch-ledgers`、`GET /api/admin-config/marketing/coupon-codes` | 台账走汇总接口一次返回；券码列表 `size` 最大 5000；不要再按 200 分页扫全量券码 | 待发生产 `admin-config,hkp-admin` |
 | 2026-09-09 | [管理端券码单次生成上限调整为 10 万](changes/2026-09-09-admin-coupon-code-generate-limit.md) | 后端管理平台、hkp-admin | 行为调整 | `POST /api/admin-config/marketing/coupon-codes/generate`、`import` | 单次最多 10 万张；超过返回 `ADMIN_MARKETING_COUPON_CODE_BATCH_TOO_LARGE`；大批次响应数组可为空，以前端提交数量和批次台账为准 | 待发生产 `admin-config,hkp-admin` |
 | 2026-09-09 | [管理后台会员详情支持调整等级](changes/2026-09-09-admin-member-adjust-level.md) | 后端管理平台、hkp-admin、小程序 | 行为补齐 | `PATCH /api/admin-config/members/profiles/{memberNo}/operation`、`GET .../level-changes` | 详情可调级；异动表显示变更前后；同级提交返回 `ADMIN_MEMBER_LEVEL_UNCHANGED`；调级后清会员资料 Redis，小程序不再读 15 分钟旧等级 | 待发生产 `admin-config,hkp-admin` |
