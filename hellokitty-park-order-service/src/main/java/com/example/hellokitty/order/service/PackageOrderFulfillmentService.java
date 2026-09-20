@@ -124,7 +124,11 @@ public class PackageOrderFulfillmentService {
             return;
         }
         LocalDate today = LocalDate.now(DEFAULT_ZONE);
-        if (!visitDate.isAfter(today)) {
+        // sku.dayMode=sameDay 的套餐放开当日购买（与列表/日历的 isPackageSameDaySaleable 同一配置口径）。
+        boolean sameDaySaleable = product.skuRules() != null && product.skuRules().stream()
+                .filter(rule -> rule != null)
+                .anyMatch(rule -> "sameDay".equalsIgnoreCase(rule.dayMode()));
+        if (!sameDaySaleable && !visitDate.isAfter(today)) {
             throw new BizException("ORDER_PACKAGE_ADVANCE_PURCHASE_REQUIRED", "套餐需提前一天购买");
         }
         if (StringUtils.hasText(product.saleEndAt()) && product.saleEndAt().length() >= 10) {
