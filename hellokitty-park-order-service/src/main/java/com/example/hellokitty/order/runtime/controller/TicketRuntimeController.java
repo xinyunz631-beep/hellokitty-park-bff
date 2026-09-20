@@ -205,7 +205,9 @@ public class TicketRuntimeController {
         List<TicketProductView> visibleProducts = result.list().stream()
                 .filter(this::currentlyInProductSalePeriod)
                 .filter(product -> !currentDay || currentlyInDailySaleWindow(product))
-                .filter(product -> !"package".equalsIgnoreCase(product.productType()) || targetDate.isAfter(LocalDate.now(clock)))
+                .filter(product -> !"package".equalsIgnoreCase(product.productType())
+                        || isPackageSameDaySaleable(product)
+                        || targetDate.isAfter(LocalDate.now(clock)))
                 .toList();
         return new PageResult<>(
                 visibleProducts.size(),
@@ -357,7 +359,10 @@ public class TicketRuntimeController {
         } catch (RuntimeException exception) {
             return day;
         }
-        if (product == null || !"package".equalsIgnoreCase(product.productType()) || isAfterToday(day.date(), today)) {
+        if (product == null
+                || !"package".equalsIgnoreCase(product.productType())
+                || isPackageSameDaySaleable(product)
+                || isAfterToday(day.date(), today)) {
             return day;
         }
         return new TicketCalendarBatchResponse.CalendarDayView(
@@ -379,6 +384,13 @@ public class TicketRuntimeController {
         } catch (DateTimeParseException exception) {
             return false;
         }
+    }
+
+    // 套餐默认需提前一天购买；sku.dayMode=sameDay 表示该套餐放开当日购买（运营按商品配置）。
+    private boolean isPackageSameDaySaleable(TicketProductView product) {
+        return product.skuRules() != null && product.skuRules().stream()
+                .filter(rule -> rule != null)
+                .anyMatch(rule -> "sameDay".equalsIgnoreCase(rule.dayMode()));
     }
 
     private TicketInventoryDayView markPastInventoryDay(TicketInventoryDayView day, LocalDate today) {
