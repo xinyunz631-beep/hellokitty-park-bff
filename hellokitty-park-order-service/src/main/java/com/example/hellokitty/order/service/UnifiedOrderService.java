@@ -167,10 +167,16 @@ public class UnifiedOrderService {
             "REFUNDING"
     );
 
-    /** 跨业态套餐 2 大 1 小门票子项：按生产成人/儿童票智游宝编码出票 */
+    /** 跨业态套餐 2 大 1 小门票子项：按生产成人/儿童票智游宝编码出票；当日购买切换当日票商品编码 */
     private static final String PACKAGE_ADULT_TICKET_PRODUCT_CODE = "10940";
 
     private static final String PACKAGE_CHILD_TICKET_PRODUCT_CODE = "10941";
+
+    /** 当日成人票（1日升级2日），智游宝当日编码 PST202607091174328 */
+    private static final String PACKAGE_ADULT_TICKET_SAMEDAY_PRODUCT_CODE = "10943";
+
+    /** 当日儿童票（1日升级2日），智游宝当日编码 PST202607091174329 */
+    private static final String PACKAGE_CHILD_TICKET_SAMEDAY_PRODUCT_CODE = "10944";
 
     private static final List<String> MALL_SHENDA_FAILURE_ACTIVE_STATUSES = List.of(
             "PAID",
@@ -4907,7 +4913,12 @@ public class UnifiedOrderService {
 
     private OrderCatalogMapper.CatalogItemRow resolvePackageTicketCatalog(String role, LocalDate visitDate) {
         boolean child = isPackageChildRole(role);
-        String productCode = child ? PACKAGE_CHILD_TICKET_PRODUCT_CODE : PACKAGE_ADULT_TICKET_PRODUCT_CODE;
+        // 套餐当天购买时预售票商品在当日不可售，子票必须切到当日票商品（智游宝当日/预售编码不同）。
+        // 仅游玩日=当天时切换；早前购买、今日入园的补履约仍走预售编码，与原出票口径一致。
+        boolean sameDay = visitDate.isEqual(LocalDate.now(DEFAULT_ZONE));
+        String productCode = child
+                ? (sameDay ? PACKAGE_CHILD_TICKET_SAMEDAY_PRODUCT_CODE : PACKAGE_CHILD_TICKET_PRODUCT_CODE)
+                : (sameDay ? PACKAGE_ADULT_TICKET_SAMEDAY_PRODUCT_CODE : PACKAGE_ADULT_TICKET_PRODUCT_CODE);
         String skuId = productCode + "_standard";
         OrderCatalogMapper.CatalogItemRow catalogItem = catalogMapper.findTicketItem(productCode, skuId, visitDate);
         if (catalogItem == null) {

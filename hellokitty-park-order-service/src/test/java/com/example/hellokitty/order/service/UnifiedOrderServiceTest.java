@@ -4416,6 +4416,77 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void fulfillTicketShouldIssuePackageTicketsWithSameDayProductionCodesWhenVisitDateIsToday() {
+        OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = new UnifiedOrderService(
+                catalogMapper,
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                mock(OrderPayClient.class),
+                thirdPartyService,
+                JsonMapper.builder().findAndAddModules().build(),
+                "",
+                true,
+                "PARK",
+                "PARK"
+        );
+        LocalDate visitDate = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        when(catalogMapper.findTicketItem("10943", "10943_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow(
+                        "10943",
+                        "当日成人票（1日升级2日）",
+                        29000L,
+                        "PST202607091174328"
+                ));
+        when(catalogMapper.findTicketItem("10944", "10944_standard", visitDate))
+                .thenReturn(packageTicketCatalogRow(
+                        "10944",
+                        "当日儿童票（1日升级2日）",
+                        18000L,
+                        "PST202607091174329"
+                ));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PAID", "FULFILLING", "NONE", OffsetDateTime.now());
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1",
+                "HKP-PKG-FAMILY-1088",
+                "TICKET",
+                "家庭套餐1088元",
+                "package",
+                "brand",
+                108800L,
+                1,
+                108800L,
+                "{\"visitDate\":\"" + visitDate + "\",\"productType\":\"package\",\"productCode\":\"HKP-PKG-FAMILY-1088\","
+                        + "\"travelers\":["
+                        + "{\"name\":\"成人一\",\"idCard\":\"310101199001011234\",\"role\":\"adult\"},"
+                        + "{\"name\":\"成人二\",\"idCard\":\"310101199002021234\",\"role\":\"adult\"},"
+                        + "{\"name\":\"儿童一\",\"idCard\":\"310101201501011234\",\"role\":\"child\"}"
+                        + "]}"
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(thirdPartyService.sendZhiyoubaoCode(any())).thenReturn(new ZhiyoubaoGatewayResponse(
+                "sendCode",
+                "0",
+                "success",
+                "",
+                Map.of("orderCode", "TKT202606220001")
+        ));
+        when(thirdPartyService.sendZhiyoubaoSms("TKT202606220001", null))
+                .thenReturn(new ZhiyoubaoGatewayResponse("sendSms", "0", "success", "", Map.of()));
+
+        service.fulfillPaidOrder("TKT202606220001", "TICKET");
+
+        verify(thirdPartyService).sendZhiyoubaoCode(argThat(request ->
+                request.ticketOrders().size() == 3
+                        && request.ticketOrders().stream().filter(order -> "PST202607091174328".equals(order.goodsCode())).count() == 2
+                        && request.ticketOrders().stream().filter(order -> "PST202607091174329".equals(order.goodsCode())).count() == 1
+        ));
+    }
+
+    @Test
     void fulfillTicketShouldIssueThreeTicketsFromPackageAudienceWhenOnlyOneTravelerSubmitted() {
         OrderCatalogMapper catalogMapper = mock(OrderCatalogMapper.class);
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
