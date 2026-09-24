@@ -203,7 +203,7 @@ public class TicketRuntimeController {
         }
         boolean currentDay = targetDate.isEqual(LocalDate.now(clock));
         List<TicketProductView> visibleProducts = result.list().stream()
-                .filter(this::currentlyInProductSalePeriod)
+                .filter(product -> salePeriodCovers(product, targetDate))
                 .filter(product -> !currentDay || currentlyInDailySaleWindow(product))
                 .filter(product -> !"package".equalsIgnoreCase(product.productType())
                         || isPackageSameDaySaleable(product)
@@ -229,12 +229,19 @@ public class TicketRuntimeController {
         }
     }
 
-    private boolean currentlyInProductSalePeriod(TicketProductView product) {
-        LocalDateTime now = LocalDateTime.now(clock);
+    private boolean salePeriodCovers(TicketProductView product, LocalDate targetDate) {
         LocalDateTime start = parseApiTime(product.saleStartAt());
         LocalDateTime end = parseApiTime(product.saleEndAt());
+        LocalDate startDate = start == null ? null : start.toLocalDate();
+        LocalDate endDate = end == null ? null : end.toLocalDate();
+        boolean dateCovered = (startDate == null || !targetDate.isBefore(startDate))
+                && (endDate == null || !targetDate.isAfter(endDate));
+        if (!dateCovered || !targetDate.isEqual(LocalDate.now(clock))) {
+            return dateCovered;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
         return (start == null || !now.isBefore(start))
-                && (end == null || now.isBefore(end) || now.isEqual(end));
+                && (end == null || !now.isAfter(end));
     }
 
     private LocalDateTime parseApiTime(String value) {
