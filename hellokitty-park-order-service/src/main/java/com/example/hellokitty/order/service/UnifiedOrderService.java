@@ -8401,10 +8401,11 @@ public class UnifiedOrderService {
      * 履约已 FULFILLED 时按已核销展示，避免小程序入园凭证一直未核销。
      */
     private String shortLinkTicketStatus(String checkStatus, String fulfillmentStatus) {
-        if (isShortLinkChecked(checkStatus) || isUsedTicketStatus(fulfillmentStatus)) {
+        if (isUsedTicketStatus(fulfillmentStatus)) {
             return "USED";
         }
-        if (isShortLinkUnchecked(checkStatus)) {
+        // 同一份短链挂在每张子票上。某一张被标成 checked 时，不能把尚未核销的子票收掉。
+        if (isShortLinkChecked(checkStatus) || isShortLinkUnchecked(checkStatus)) {
             return "WAIT_USE";
         }
         return fulfillmentStatus;
@@ -8448,15 +8449,31 @@ public class UnifiedOrderService {
         addIfText(needles, firstField(callbackFields, "oAssistCheckNo", "assistCheckNo", "checkNo"));
         addIfText(needles, firstField(callbackFields, "ticketCode", "voucherCode", "localTicketCode", "scenicThirdCode"));
         addIfText(needles, voucherCode);
+        String goodsName = firstField(callbackFields, "goodsName");
         int ticketIndex = parseNonNegativeInt(firstField(callbackFields, "ticketIndex"), 0);
         List<Map<String, Object>> updated = new ArrayList<>();
+        List<Integer> sameTitle = new ArrayList<>();
         int matchedIndex = -1;
         for (int i = 0; i < itemList.size(); i++) {
             Object item = itemList.get(i);
             Map<String, Object> mapped = copyObjectMap(item);
             updated.add(mapped);
-            if (matchedIndex < 0 && shortLinkItemMatches(mapped, needles, ticketIndex, i)) {
-                matchedIndex = i;
+            String title = firstNonBlank(stringValue(mapped.get("title")));
+            if (StringUtils.hasText(goodsName) && goodsName.equals(title)) {
+                sameTitle.add(i);
+            }
+        }
+        if (sameTitle.size() == 1) {
+            matchedIndex = sameTitle.get(0);
+        } else {
+            List<Integer> candidates = sameTitle.isEmpty() ? null : sameTitle;
+            for (int i = 0; i < updated.size(); i++) {
+                if (candidates != null && !candidates.contains(i)) {
+                    continue;
+                }
+                if (matchedIndex < 0 && shortLinkItemMatches(updated.get(i), needles, ticketIndex, i)) {
+                    matchedIndex = i;
+                }
             }
         }
         if (matchedIndex < 0 && updated.size() == 1 && !needles.isEmpty()) {
