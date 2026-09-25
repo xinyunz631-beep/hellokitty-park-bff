@@ -1138,7 +1138,7 @@ public class PackageOrderFulfillmentService {
                 continue;
             }
             Map<String, Object> payload = readObjectMap(row.voucherPayload());
-            List<Map<String, Object>> shortLinkItems = shortLinkCodeItems(payload);
+            List<Map<String, Object>> shortLinkItems = shortLinkItemsForFulfillment(row, rows, payload);
             if (!shortLinkItems.isEmpty()) {
                 for (Map<String, Object> shortLinkItem : shortLinkItems) {
                     String assistCheckNo = firstText(
@@ -1289,6 +1289,50 @@ public class PackageOrderFulfillmentService {
         return tickets;
     }
 
+    private List<Map<String, Object>> shortLinkItemsForFulfillment(
+            OrderLifecycleMapper.FulfillmentRow row,
+            List<OrderLifecycleMapper.FulfillmentRow> rows,
+            Map<String, Object> payload
+    ) {
+        List<Map<String, Object>> shortLinkItems = shortLinkCodeItems(payload);
+        if (shortLinkItems.size() <= 1 || rows == null) {
+            return shortLinkItems;
+        }
+        List<OrderLifecycleMapper.FulfillmentRow> siblings = new ArrayList<>();
+        for (OrderLifecycleMapper.FulfillmentRow candidate : rows) {
+            if (candidate == null || !"ZHIYOUBAO".equalsIgnoreCase(defaultText(candidate.vendor(), ""))) {
+                continue;
+            }
+            if ("FAILED".equalsIgnoreCase(defaultText(candidate.fulfillmentStatus(), ""))) {
+                continue;
+            }
+            if (Objects.equals(defaultText(candidate.lineNo(), ""), defaultText(row.lineNo(), ""))) {
+                siblings.add(candidate);
+            }
+        }
+        if (siblings.size() <= 1) {
+            return shortLinkItems;
+        }
+        Map<String, Object> fields = readObjectMap(stringValue(payload.get("fields")));
+        String goodsName = firstText(stringValue(fields.get("goodsName")), stringValue(payload.get("goodsName")));
+        if (StringUtils.hasText(goodsName)) {
+            List<Map<String, Object>> titled = new ArrayList<>();
+            for (Map<String, Object> item : shortLinkItems) {
+                if (goodsName.equals(firstText(stringValue(item.get("title"))))) {
+                    titled.add(item);
+                }
+            }
+            if (titled.size() == 1) {
+                return List.of(titled.get(0));
+            }
+        }
+        int siblingIndex = Math.max(0, siblings.indexOf(row));
+        if (siblingIndex < shortLinkItems.size()) {
+            return List.of(shortLinkItems.get(siblingIndex));
+        }
+        return List.of();
+    }
+
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> shortLinkCodeItems(Map<String, Object> payload) {
         if (payload == null || payload.isEmpty()) {
@@ -1385,14 +1429,13 @@ public class PackageOrderFulfillmentService {
      */
     private String normalizeZhiyoubaoShortLinkTicketStatus(String checkStatus, String fulfillmentStatus) {
         String normalized = defaultText(checkStatus, "").trim().toLowerCase(Locale.ROOT).replace("-", "_");
-        if ("checked".equals(normalized) || "check".equals(normalized) || "used".equals(normalized)) {
-            return "USED";
-        }
         String fulfillment = defaultText(fulfillmentStatus, "").trim().toUpperCase(Locale.ROOT).replace("-", "_");
         if ("USED".equals(fulfillment) || "FULFILLED".equals(fulfillment)) {
             return "USED";
         }
-        if ("un_check".equals(normalized) || "uncheck".equals(normalized) || "unchecked".equals(normalized)) {
+        // 短链 checked 只代表这份列表里有人核过，不能覆盖尚未核销的那张子票。
+        if ("checked".equals(normalized) || "check".equals(normalized) || "used".equals(normalized)
+                || "un_check".equals(normalized) || "uncheck".equals(normalized) || "unchecked".equals(normalized)) {
             return "WAIT_USE";
         }
         return normalizeLocalTicketStatus(fulfillmentStatus);

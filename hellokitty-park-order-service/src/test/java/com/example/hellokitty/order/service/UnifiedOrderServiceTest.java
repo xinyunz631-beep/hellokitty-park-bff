@@ -2206,9 +2206,9 @@ class UnifiedOrderServiceTest {
                 "{\"visitDate\":\"2026-09-25\",\"productCode\":\"HKP-PKG-SUMMER-FAM-2D\",\"productType\":\"package\",\"packageComposition\":\"成人×2,儿童×1\"}"
         );
         String shortLinks = "{\"shortLinkCodes\":{\"items\":["
-                + "{\"title\":\"当日成人票（2日票）\",\"assistCheckNo\":\"8257378092118\",\"checkStatus\":\"checked\",\"codeImage\":\"/9j/QTE=\"},"
-                + "{\"title\":\"当日成人票（2日票）\",\"assistCheckNo\":\"8257310150718\",\"checkStatus\":\"checked\",\"codeImage\":\"/9j/QTI=\"},"
-                + "{\"title\":\"当日儿童票（2日票）\",\"assistCheckNo\":\"8257426744618\",\"checkStatus\":\"un_check\"}"
+                + "{\"title\":\"当日成人票（2日票）\",\"assistCheckNo\":\"8257378092118\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTE=\"},"
+                + "{\"title\":\"当日成人票（2日票）\",\"assistCheckNo\":\"8257310150718\",\"checkStatus\":\"un_check\",\"codeImage\":\"/9j/QTI=\"},"
+                + "{\"title\":\"当日儿童票（2日票）\",\"assistCheckNo\":\"8257426744618\",\"checkStatus\":\"checked\",\"codeImage\":\"/9j/QzE=\"}"
                 + "]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"goodsName\":\"%s\",\"subOrderCode\":\"%s\"}}";
         OrderLifecycleMapper.FulfillmentRow adultOne = new OrderLifecycleMapper.FulfillmentRow(
                 "FF-1", "TKT202606220001", "1", "TICKET", "TICKET_CODE", "FULFILLED", "ZHIYOUBAO",
@@ -2219,7 +2219,7 @@ class UnifiedOrderServiceTest {
                 "TKT202606220001-1-2", "TKT202606220001-1-2",
                 shortLinks.formatted("当日成人票（2日票）", "TKT202606220001-1-2"), null);
         OrderLifecycleMapper.FulfillmentRow child = new OrderLifecycleMapper.FulfillmentRow(
-                "FF-3", "TKT202606220001", "1", "TICKET", "TICKET_CODE", "FULFILLED", "ZHIYOUBAO",
+                "FF-3", "TKT202606220001", "1", "TICKET", "TICKET_CODE", "WAIT_USE", "ZHIYOUBAO",
                 "TKT202606220001-1-3", "TKT202606220001-1-3",
                 shortLinks.formatted("当日儿童票（2日票）", "TKT202606220001-1-3"), null);
 
@@ -2234,7 +2234,9 @@ class UnifiedOrderServiceTest {
         assertThat(view.ticketVouchers())
                 .extracting(voucher -> String.valueOf(((Map<?, ?>) voucher.get("rawFields")).get("assistCheckNo")))
                 .containsExactly("8257378092118", "8257310150718", "8257426744618");
-        assertThat(view.ticketVouchers().get(2).get("codeImage")).isEqualTo("");
+        assertThat(view.ticketVouchers())
+                .extracting(voucher -> String.valueOf(voucher.get("ticketStatus")))
+                .containsExactly("USED", "USED", "WAIT_USE");
     }
 
     @Test
