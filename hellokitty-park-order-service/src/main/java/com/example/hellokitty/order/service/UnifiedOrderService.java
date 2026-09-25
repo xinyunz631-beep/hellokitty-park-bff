@@ -7615,9 +7615,9 @@ public class UnifiedOrderService {
                 if (!shortLinkItems.isEmpty()) {
                     OrderLifecycleMapper.OrderItemRow linkedItem = findOrderItemByLineNo(items, fulfillment.lineNo());
                     String baseLineNo = firstNonBlank(fulfillment.lineNo(), "1");
-                    // 同行多履约（同商品买多张）：按履约下标一对一取码；单履约套餐：展开全部短链码。
+                    // 同行多张各自对应一张短链。没有二维码的儿童票也要留在列表里，不能挤到最后一张成人票上。
                     List<Map<String, Object>> assignedItems = siblingCount > 1
-                            ? List.of(shortLinkItems.get(Math.min(siblingIndex, shortLinkItems.size() - 1)))
+                            ? assignedShortLinkItems(fulfillment, fields, shortLinkItems, siblingIndex)
                             : shortLinkItems;
                     int added = 0;
                     for (int index = 0; index < assignedItems.size(); index++) {
@@ -8128,9 +8128,7 @@ public class UnifiedOrderService {
             }
             Map<String, Object> mapped = new LinkedHashMap<>();
             rawItem.forEach((key, value) -> mapped.put(String.valueOf(key), value));
-            if (StringUtils.hasText(stringValue(mapped.get("codeImage")))) {
-                result.add(mapped);
-            }
+            result.add(mapped);
         }
         return result;
     }
@@ -8173,7 +8171,7 @@ public class UnifiedOrderService {
         Set<String> locallyChecked = existingCheckedShortLinkAssistNos(payload);
         List<Map<String, Object>> items = new ArrayList<>();
         for (ZhiyoubaoCodeImageItem item : response.items()) {
-            if (item == null || !StringUtils.hasText(item.codeImage())) {
+            if (item == null) {
                 continue;
             }
             String assistCheckNo = firstNonBlank(item.assistCheckNo());
@@ -8185,7 +8183,7 @@ public class UnifiedOrderService {
             mapped.put("assistCheckNo", assistCheckNo);
             mapped.put("checkStatus", keepChecked ? "checked" : firstNonBlank(item.checkStatus()));
             mapped.put("checkStatusStr", keepChecked ? "已核销" : firstNonBlank(item.checkStatusStr()));
-            mapped.put("codeImage", item.codeImage());
+            mapped.put("codeImage", firstNonBlank(item.codeImage()));
             items.add(mapped);
         }
         if (items.isEmpty()) {
@@ -8211,6 +8209,39 @@ public class UnifiedOrderService {
                 null
         );
         return items;
+    }
+
+    private List<Map<String, Object>> assignedShortLinkItems(
+            OrderLifecycleMapper.FulfillmentRow fulfillment,
+            Map<String, String> fields,
+            List<Map<String, Object>> shortLinkItems,
+            int siblingIndex
+    ) {
+        if (shortLinkItems == null || shortLinkItems.isEmpty()) {
+            return List.of();
+        }
+        Set<String> needles = new LinkedHashSet<>();
+        addIfText(needles, fulfillment.vendorOrderNo());
+        addIfText(needles, fulfillment.voucherCode());
+        addIfText(needles, firstField(fields, "subOrderCode", "scenicThirdCode", "voucherCode", "ticketCode", "localTicketCode"));
+        for (Map<String, Object> item : shortLinkItems) {
+            if (shortLinkItemMatches(item, needles, 0, -1)) {
+                return List.of(item);
+            }
+        }
+        String goodsName = firstField(fields, "goodsName");
+        if (StringUtils.hasText(goodsName)) {
+            List<Map<String, Object>> titled = shortLinkItems.stream()
+                    .filter(item -> goodsName.equals(firstNonBlank(stringValue(item.get("title")))))
+                    .toList();
+            if (titled.size() == 1) {
+                return List.of(titled.get(0));
+            }
+        }
+        if (siblingIndex >= 0 && siblingIndex < shortLinkItems.size()) {
+            return List.of(shortLinkItems.get(siblingIndex));
+        }
+        return List.of();
     }
 
     private Map<String, Object> ticketVoucherFromShortLinkItem(
