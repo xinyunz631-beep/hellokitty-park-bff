@@ -2187,6 +2187,57 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void detailShouldKeepImagelessChildTicketAfterAdultCodesAreUsed() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), thirdPartyService);
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 9, 25, 12, 13, 53, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("PART_USED", "PART_USED", "NONE", updatedAt);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "HKP-PKG-SUMMER-FAM-2D",
+                "TICKET",
+                "暑期家庭票",
+                "package",
+                "brand",
+                108800L,
+                1,
+                108800L,
+                "{\"visitDate\":\"2026-09-25\",\"productCode\":\"HKP-PKG-SUMMER-FAM-2D\",\"productType\":\"package\",\"packageComposition\":\"成人×2,儿童×1\"}"
+        );
+        String shortLinks = "{\"shortLinkCodes\":{\"items\":["
+                + "{\"title\":\"当日成人票（2日票）\",\"assistCheckNo\":\"8257378092118\",\"checkStatus\":\"checked\",\"codeImage\":\"/9j/QTE=\"},"
+                + "{\"title\":\"当日成人票（2日票）\",\"assistCheckNo\":\"8257310150718\",\"checkStatus\":\"checked\",\"codeImage\":\"/9j/QTI=\"},"
+                + "{\"title\":\"当日儿童票（2日票）\",\"assistCheckNo\":\"8257426744618\",\"checkStatus\":\"un_check\"}"
+                + "]},\"fields\":{\"orderCode\":\"TKT202606220001\",\"goodsName\":\"%s\",\"subOrderCode\":\"%s\"}}";
+        OrderLifecycleMapper.FulfillmentRow adultOne = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-1", "TKT202606220001", "1", "TICKET", "TICKET_CODE", "FULFILLED", "ZHIYOUBAO",
+                "TKT202606220001-1-1", "TKT202606220001-1-1",
+                shortLinks.formatted("当日成人票（2日票）", "TKT202606220001-1-1"), null);
+        OrderLifecycleMapper.FulfillmentRow adultTwo = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-2", "TKT202606220001", "1", "TICKET", "TICKET_CODE", "FULFILLED", "ZHIYOUBAO",
+                "TKT202606220001-1-2", "TKT202606220001-1-2",
+                shortLinks.formatted("当日成人票（2日票）", "TKT202606220001-1-2"), null);
+        OrderLifecycleMapper.FulfillmentRow child = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-3", "TKT202606220001", "1", "TICKET", "TICKET_CODE", "FULFILLED", "ZHIYOUBAO",
+                "TKT202606220001-1-3", "TKT202606220001-1-3",
+                shortLinks.formatted("当日儿童票（2日票）", "TKT202606220001-1-3"), null);
+
+        when(lifecycleMapper.findOrder("external-user-1", "TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null))
+                .thenReturn(List.of(adultOne, adultTwo, child));
+
+        OrderView view = service.detail("external-user-1", "TKT202606220001");
+
+        assertThat(view.ticketVouchers()).hasSize(3);
+        assertThat(view.ticketVouchers())
+                .extracting(voucher -> String.valueOf(((Map<?, ?>) voucher.get("rawFields")).get("assistCheckNo")))
+                .containsExactly("8257378092118", "8257310150718", "8257426744618");
+        assertThat(view.ticketVouchers().get(2).get("codeImage")).isEqualTo("");
+    }
+
+    @Test
     void detailShouldHideTicketCodeImageWhenRefundedWithoutBackfill() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
