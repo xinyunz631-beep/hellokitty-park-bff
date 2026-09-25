@@ -166,6 +166,23 @@ class TicketRuntimeControllerPastVisitDateTest {
     }
 
     @Test
+    void productsShouldHideTodayAfterDailySaleEndAndKeepTomorrow() {
+        Clock clock = Clock.fixed(Instant.parse("2026-09-24T08:13:00Z"), ZoneId.of("Asia/Shanghai"));
+        TicketRuntimeService ticketRuntimeService = mock(TicketRuntimeService.class);
+        TicketRuntimeController controller = new TicketRuntimeController(ticketRuntimeService, clock);
+        TicketProductView product = fastPassOnSale("2026-09-24 00:00", "2026-09-27 23:59");
+        when(ticketRuntimeService.products(
+                isNull(), anyList(), isNull(), isNull(), eq("miniProgram"), eq(LocalDate.parse("2026-09-24")), eq(1), eq(20)
+        )).thenReturn(new PageResult<>(1, List.of(product), 1, 1, 20));
+        when(ticketRuntimeService.products(
+                isNull(), anyList(), isNull(), isNull(), eq("miniProgram"), eq(LocalDate.parse("2026-09-25")), eq(1), eq(20)
+        )).thenReturn(new PageResult<>(1, List.of(product), 1, 1, 20));
+
+        assertThat(controller.products(null, null, null, "2026-09-24", 1, 20).data().list()).isEmpty();
+        assertThat(controller.products(null, null, null, "2026-09-25", 1, 20).data().list()).containsExactly(product);
+    }
+
+    @Test
     void productsShouldHideDateOutsideSaleRange() {
         Clock clock = Clock.fixed(Instant.parse("2026-09-24T08:13:00Z"), ZoneId.of("Asia/Shanghai"));
         TicketRuntimeService ticketRuntimeService = mock(TicketRuntimeService.class);

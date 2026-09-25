@@ -3304,20 +3304,13 @@ class UnifiedOrderServiceTest {
         assertThat(request.payInfo()).singleElement().satisfies(pay ->
                 assertThat(pay.get("PaySum")).isEqualTo("87.42")
         );
-        assertThat(request.goodsInfo()).satisfiesExactly(
-                product -> {
-                    assertThat(product.get("goodscode")).isEqualTo("10707067103");
-                    assertThat(product.get("goodsname")).isEqualTo("测试商品");
-                    assertThat(product.get("PaySum")).isEqualTo("79.00");
-                    assertThat(product.get("rebate")).isEqualTo(new java.math.BigDecimal("1.58"));
-                },
-                freight -> {
-                    assertThat(freight.get("goodscode")).isEqualTo("HKP_MALL_FREIGHT");
-                    assertThat(freight.get("goodsname")).isEqualTo("线上快递费");
-                    assertThat(freight.get("PaySum")).isEqualTo("10.00");
-                    assertThat(freight.get("GoodsCount")).isEqualTo(1L);
-                }
-        );
+        assertThat(request.goodsInfo()).singleElement().satisfies(product -> {
+            assertThat(product.get("goodscode")).isEqualTo("10707067103");
+            assertThat(product.get("goodsname")).isEqualTo("测试商品");
+            assertThat(product.get("PaySum")).isEqualTo("89.00");
+            assertThat(product.get("freight")).isEqualTo("10.00");
+            assertThat(product.get("rebate")).isEqualTo(new java.math.BigDecimal("1.58"));
+        });
     }
 
     @Test
@@ -3382,18 +3375,11 @@ class UnifiedOrderServiceTest {
 
         ArgumentCaptor<ShendaBillUploadRequest> shendaRequestCaptor = ArgumentCaptor.forClass(ShendaBillUploadRequest.class);
         verify(thirdPartyService).uploadShendaBill(shendaRequestCaptor.capture());
-        assertThat(shendaRequestCaptor.getValue().goodsInfo()).satisfiesExactly(
-                product -> {
-                    assertThat(product.get("goodscode")).isEqualTo("10707067103");
-                    assertThat(product.get("PaySum")).isEqualTo("79.00");
-                },
-                freight -> {
-                    assertThat(freight.get("goodscode")).isEqualTo("HKP_MALL_FREIGHT");
-                    assertThat(freight.get("goodsname")).isEqualTo("线上快递费");
-                    assertThat(freight.get("PaySum")).isEqualTo("10.00");
-                    assertThat(freight.get("GoodsCount")).isEqualTo(1L);
-                }
-        );
+        assertThat(shendaRequestCaptor.getValue().goodsInfo()).singleElement().satisfies(product -> {
+            assertThat(product.get("goodscode")).isEqualTo("10707067103");
+            assertThat(product.get("PaySum")).isEqualTo("89.00");
+            assertThat(product.get("freight")).isEqualTo("10.00");
+        });
     }
 
     @Test

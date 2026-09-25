@@ -7252,9 +7252,8 @@ public class UnifiedOrderService {
     }
 
     /**
-     * 深大结转核对收款（PayInfo）与商品实收（GoodsInfo PaySum-rebate）。
-     * 本地商城满 200 以下收 10 元运费时，净运费必须单独成行，名称固定为「线上快递费」，
-     * 不能并进商品金额，否则必辉明细没有快递费名称、商品金额多 10 元。
+     * 运费是订单金额字段，不是深大商品编码。净运费加进最后一行商品实收，
+     * 让收款和商品实收对齐，不再另造 HKP_MALL_FREIGHT 商品行。
      */
     private void appendShendaNetFreight(
             OrderLifecycleMapper.OrderRow row,
@@ -7268,18 +7267,11 @@ public class UnifiedOrderService {
         if (netFreightCent <= 0L) {
             return;
         }
+        Map<String, Object> last = goods.get(goods.size() - 1);
         long signedFreightCent = refund ? -netFreightCent : netFreightCent;
-        String freightCode = StringUtils.hasText(shendaFreightGoodsCode)
-                ? shendaFreightGoodsCode
-                : DEFAULT_SHENDA_FREIGHT_GOODS_CODE;
-        Map<String, Object> freightLine = new LinkedHashMap<>();
-        freightLine.put("goodscode", normalizeShendaGoodsCode(freightCode));
-        freightLine.put("goodsname", SHENDA_FREIGHT_GOODS_NAME);
-        freightLine.put("GoodsCount", refund ? -1L : 1L);
-        freightLine.put("sellprice", yuan(netFreightCent));
-        freightLine.put("rebate", yuan(0L));
-        freightLine.put("PaySum", yuan(signedFreightCent).toPlainString());
-        goods.add(freightLine);
+        java.math.BigDecimal paySum = new java.math.BigDecimal(String.valueOf(last.get("PaySum")));
+        last.put("PaySum", paySum.add(yuan(signedFreightCent)).toPlainString());
+        last.put("freight", yuan(signedFreightCent).toPlainString());
     }
 
     private List<Map<String, Object>> shendaPayInfo(
