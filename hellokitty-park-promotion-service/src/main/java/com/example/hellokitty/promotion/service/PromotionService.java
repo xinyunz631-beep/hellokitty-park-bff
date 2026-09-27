@@ -550,7 +550,7 @@ public class PromotionService {
 
     /**
      * 套餐支付成功后按模板发放会员券，供 POS 核销。
-     * 有效期=游玩日当天 00:00~23:59（与门票/快速通一致，次日即失效）。
+     * 有效期=游玩日当天 00:00 至次日 23:59（与套餐快速通一致）。
      */
     @Transactional
     public Map<String, Object> issuePackageCoupons(Map<String, Object> request) {
@@ -571,7 +571,7 @@ public class PromotionService {
         }
         OffsetDateTime bizTime = OffsetDateTime.now();
         OffsetDateTime validStartAt = visitDate.atTime(LocalTime.MIN).atZone(DEFAULT_ZONE).toOffsetDateTime();
-        OffsetDateTime validEndAt = visitDate.atTime(23, 59, 59).atZone(DEFAULT_ZONE).toOffsetDateTime();
+        OffsetDateTime validEndAt = visitDate.plusDays(1).atTime(23, 59, 59).atZone(DEFAULT_ZONE).toOffsetDateTime();
         List<String> couponNos = new ArrayList<>();
         for (Map<String, Object> item : items) {
             String templateNo = firstNonBlank(textValue(item.get("templateNo")), textValue(item.get("templateId")));
