@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -623,6 +625,7 @@ class PackageOrderFulfillmentServiceTest {
                 any(),
                 isNull()
         );
+        ArgumentCaptor<OffsetDateTime> validEndAt = ArgumentCaptor.forClass(OffsetDateTime.class);
         verify(lifecycleMapper, times(3)).insertTicketInstance(
                 any(),
                 eq(row.orderNo()),
@@ -638,10 +641,10 @@ class PackageOrderFulfillmentServiceTest {
                 any(),
                 any(),
                 any(),
-                any(),
-                any(),
-                any(),
-                any(),
+                eq(LocalDate.parse("2026-08-26")),
+                eq(OffsetDateTime.parse("2026-08-26T00:00:00+08:00")),
+                validEndAt.capture(),
+                eq("unused"),
                 any(),
                 eq(1),
                 eq(1),
@@ -653,6 +656,7 @@ class PackageOrderFulfillmentServiceTest {
                 any(),
                 any()
         );
+        assertThat(validEndAt.getAllValues()).containsOnly(OffsetDateTime.parse("2026-08-27T23:59:59+08:00"));
         verify(lifecycleMapper, never()).updatePackageFulfillmentPayload(eq(row.orderNo()), eq("FAST_PASS"), any(), any());
     }
 

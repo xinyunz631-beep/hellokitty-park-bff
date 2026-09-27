@@ -2018,7 +2018,7 @@ public class PackageOrderFulfillmentService {
                     )),
                     visitDate,
                     visitDate.atTime(LocalTime.MIN).atOffset(DEFAULT_ZONE_OFFSET),
-                    visitDate.atTime(LocalTime.MAX).withNano(0).atOffset(DEFAULT_ZONE_OFFSET),
+                    visitDate.plusDays(1).atTime(LocalTime.MAX).withNano(0).atOffset(DEFAULT_ZONE_OFFSET),
                     "unused",
                     qrCodePayload,
                     1,

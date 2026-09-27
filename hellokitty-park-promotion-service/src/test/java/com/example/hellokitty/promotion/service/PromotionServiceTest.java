@@ -1704,7 +1704,7 @@ class PromotionServiceTest {
     }
 
     @Test
-    void issuePackageCouponsShouldBindValidityToVisitDayOnly() {
+    void issuePackageCouponsShouldStayValidThroughVisitDayAndNextDay() {
         TrackingPromotionDataRepository repository = new TrackingPromotionDataRepository();
         PromotionCouponTemplateRecord template = new PromotionCouponTemplateRecord();
         template.setTemplateNo("HKP-PKG-1088-MALL-60");
@@ -1740,7 +1740,7 @@ class PromotionServiceTest {
         assertThat(((List<?>) response.get("couponNos"))).hasSize(1);
         assertThat(repository.issueCount).isEqualTo(1);
         assertThat(repository.lastIssuedValidStartAt).isEqualTo(OffsetDateTime.parse("2026-08-28T00:00:00+08:00"));
-        assertThat(repository.lastIssuedValidEndAt).isEqualTo(OffsetDateTime.parse("2026-08-28T23:59:59+08:00"));
+        assertThat(repository.lastIssuedValidEndAt).isEqualTo(OffsetDateTime.parse("2026-08-29T23:59:59+08:00"));
     }
 
     private static class TrackingPromotionDataRepository implements PromotionDataRepository {
