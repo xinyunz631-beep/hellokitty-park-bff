@@ -8981,13 +8981,15 @@ public class UnifiedOrderService {
         OrderLifecycleMapper.OrderItemRow primaryItem = items.isEmpty() ? null : items.get(0);
         Map<String, String> attributes = primaryItem == null ? Map.of() : attributesOf(primaryItem.attributes());
         LocalDate visitDate = resolveZhiyoubaoVisitDate(row, items, fields);
+        String productName = resolveZhiyoubaoProductName(items);
+        LocalDate validEndDate = visitDate == null ? null : twoDayTicketEndDate(productName, visitDate);
         lifecycleMapper.insertTicketInstance(
                 ticketNo,
                 row.orderNo(),
                 primaryItem == null ? "" : primaryItem.lineNo(),
                 firstNonBlank(primaryItem == null ? "" : primaryItem.itemId(), attributes.get("productId"), attributes.get("productCode")),
                 firstNonBlank(attributes.get("productCode"), primaryItem == null ? "" : primaryItem.itemId()),
-                resolveZhiyoubaoProductName(items),
+                productName,
                 firstNonBlank(attributes.get("skuId"), ""),
                 firstNonBlank(attributes.get("skuName"), attributes.get("skuText"), ""),
                 valueFromContext(row, "memberNo", ""),
@@ -9005,7 +9007,7 @@ public class UnifiedOrderService {
                 toJson(localTicketTravelerSnapshot(row, attributes)),
                 visitDate,
                 visitDate == null ? null : visitDate.atTime(LocalTime.MIN).atOffset(DEFAULT_ZONE_OFFSET),
-                visitDate == null ? null : visitDate.atTime(LocalTime.MAX).withNano(0).atOffset(DEFAULT_ZONE_OFFSET),
+                validEndDate == null ? null : validEndDate.atTime(LocalTime.MAX).withNano(0).atOffset(DEFAULT_ZONE_OFFSET),
                 status,
                 ticketNo,
                 totalUseTimes,
@@ -9067,6 +9069,14 @@ public class UnifiedOrderService {
             return items.get(0).itemName();
         }
         return items.get(0).itemName() + "等";
+    }
+
+    /** 二日票本地有效期覆盖游玩日和次日，与套餐券、快速通一致。 */
+    private LocalDate twoDayTicketEndDate(String productName, LocalDate visitDate) {
+        if (productName != null && productName.contains("2日票")) {
+            return visitDate.plusDays(1);
+        }
+        return visitDate;
     }
 
     private String resolveTicketInstanceChannel(String orderChannel) {

@@ -124,7 +124,8 @@ public final class BffOrderViews {
             return "";
         }
         LocalDate visit = LocalDate.parse(visitDate.substring(0, 10));
-        if (!visit.isBefore(LocalDate.now(SHANGHAI))) {
+        // 游玩日当天和次日都有效，与套餐券、本地快速通一致；次日结束后才显示已失效。
+        if (!LocalDate.now(SHANGHAI).isAfter(visit.plusDays(1))) {
             return "";
         }
         return "已失效";

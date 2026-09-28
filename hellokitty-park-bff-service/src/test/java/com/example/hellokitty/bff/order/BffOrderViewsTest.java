@@ -4,7 +4,9 @@ import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderView;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -197,6 +199,34 @@ class BffOrderViewsTest {
                 "TKT20260826131928000S7222P",
                 "PART_USED",
                 Map.of("visitDate", "2026-08-25")
+        );
+
+        BffOrderView view = BffOrderViews.order(order);
+
+        assertThat(view.orderStatus()).isEqualTo("已失效");
+    }
+
+    @Test
+    void orderShouldStayUsableOnTheDayAfterVisitDate() {
+        LocalDate visit = LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1);
+        OrderView order = order(
+                "TKT20260928110000001J2227",
+                "WAIT_USE",
+                Map.of("visitDate", visit.toString())
+        );
+
+        BffOrderView view = BffOrderViews.order(order);
+
+        assertThat(view.orderStatus()).isEqualTo("WAIT_USE");
+    }
+
+    @Test
+    void orderShouldExpireAfterTheDayFollowingVisitDate() {
+        LocalDate visit = LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(2);
+        OrderView order = order(
+                "TKT2026092511580133785222M",
+                "WAIT_USE",
+                Map.of("visitDate", visit.toString())
         );
 
         BffOrderView view = BffOrderViews.order(order);
