@@ -167,16 +167,28 @@ public class UnifiedOrderService {
             "REFUNDING"
     );
 
-    /** 跨业态套餐 2 大 1 小门票子项：按生产成人/儿童票智游宝编码出票；当日购买切换当日票商品编码 */
+    /** 跨业态套餐 2 大 1 小门票子项：目录仍按成人/儿童票查找，传智游宝时统一用会员1088套餐编码。 */
     private static final String PACKAGE_ADULT_TICKET_PRODUCT_CODE = "10940";
 
     private static final String PACKAGE_CHILD_TICKET_PRODUCT_CODE = "10941";
 
-    /** 当日成人票（1日升级2日），智游宝当日编码 PST202607091174328 */
+    /** 当日成人票目录，仅用于当天可售校验；传智游宝编码不再使用该商品自己的编码。 */
     private static final String PACKAGE_ADULT_TICKET_SAMEDAY_PRODUCT_CODE = "10943";
 
-    /** 当日儿童票（1日升级2日），智游宝当日编码 PST202607091174329 */
+    /** 当日儿童票目录，仅用于当天可售校验；传智游宝编码不再使用该商品自己的编码。 */
     private static final String PACKAGE_CHILD_TICKET_SAMEDAY_PRODUCT_CODE = "10944";
+
+    private static final String PACKAGE_MEMBER_ADULT_GOODS_CODE = "PST202606241171824";
+
+    private static final String PACKAGE_MEMBER_CHILD_GOODS_CODE = "PST202606241171826";
+
+    private static final String PACKAGE_MEMBER_ADULT_GOODS_NAME = "会员1088套餐成人票";
+
+    private static final String PACKAGE_MEMBER_CHILD_GOODS_NAME = "会员1088套餐儿童票";
+
+    private static final long PACKAGE_MEMBER_ADULT_PRICE_CENT = 15000L;
+
+    private static final long PACKAGE_MEMBER_CHILD_PRICE_CENT = 10000L;
 
     private static final List<String> MALL_SHENDA_FAILURE_ACTIVE_STATUSES = List.of(
             "PAID",
@@ -4827,6 +4839,10 @@ public class UnifiedOrderService {
                         "套餐门票子项未配置智游宝商品编码：" + catalogItem.itemName()
                 );
             }
+            boolean child = isPackageChildRole(role);
+            String memberGoodsCode = child ? PACKAGE_MEMBER_CHILD_GOODS_CODE : PACKAGE_MEMBER_ADULT_GOODS_CODE;
+            String memberGoodsName = child ? PACKAGE_MEMBER_CHILD_GOODS_NAME : PACKAGE_MEMBER_ADULT_GOODS_NAME;
+            long memberPriceCent = child ? PACKAGE_MEMBER_CHILD_PRICE_CENT : PACKAGE_MEMBER_ADULT_PRICE_CENT;
             int sequence = index + 1;
             String subOrderCode = zhiyoubaoLocalTicketCode(lineSubOrderCode, issueQuantity, sequence);
             OrderLifecycleMapper.OrderItemRow issueItem = syntheticPackageTicketItem(
@@ -4835,9 +4851,12 @@ public class UnifiedOrderService {
                     catalogAttributes,
                     travelerFields.get(index),
                     role,
-                    visitDate
+                    visitDate,
+                    memberGoodsCode,
+                    memberGoodsName,
+                    memberPriceCent
             );
-            BigDecimal issueUnitPrice = yuan(catalogItem.unitPriceCent());
+            BigDecimal issueUnitPrice = yuan(memberPriceCent);
             units.add(new ZhiyoubaoTicketIssueUnit(
                     nextBusinessNo("FF"),
                     issueItem,
@@ -4848,7 +4867,7 @@ public class UnifiedOrderService {
                     issueUnitPrice,
                     issueUnitPrice,
                     visitDate,
-                    goodsCode
+                    memberGoodsCode
             ));
         }
         return units;
@@ -4933,7 +4952,10 @@ public class UnifiedOrderService {
             Map<String, String> catalogAttributes,
             Map<String, String> travelerFields,
             String roleLabel,
-            LocalDate visitDate
+            LocalDate visitDate,
+            String zhiyoubaoGoodsCode,
+            String goodsName,
+            long unitPriceCent
     ) {
         Map<String, Object> traveler = new LinkedHashMap<>();
         if (travelerFields != null) {
@@ -4951,23 +4973,19 @@ public class UnifiedOrderService {
         attrs.put("productCode", catalogItem.itemId());
         attrs.put("skuId", catalogItem.skuId());
         attrs.put("skuName", firstNonBlank(catalogAttributes.get("skuName"), "标准票"));
-        attrs.put("zhiyoubaoGoodsCode", firstNonBlank(
-                catalogAttributes.get("zhiyoubaoGoodsCode"),
-                catalogAttributes.get("goodsCode"),
-                catalogAttributes.get("externalGoodsCode")
-        ));
+        attrs.put("zhiyoubaoGoodsCode", zhiyoubaoGoodsCode);
         attrs.put("comboDisplayRoleTitle", roleLabel);
         attrs.put("travelers", toJson(List.of(traveler)));
         return new OrderLifecycleMapper.OrderItemRow(
                 source.lineNo(),
                 catalogItem.itemId(),
                 source.itemType(),
-                catalogItem.itemName(),
+                goodsName,
                 firstNonBlank(catalogAttributes.get("productType"), catalogItem.categoryId(), source.categoryId()),
                 source.brandId(),
-                catalogItem.unitPriceCent(),
+                unitPriceCent,
                 1,
-                catalogItem.unitPriceCent(),
+                unitPriceCent,
                 toJson(attrs)
         );
     }
@@ -9073,7 +9091,7 @@ public class UnifiedOrderService {
 
     /** 二日票本地有效期覆盖游玩日和次日，与套餐券、快速通一致。 */
     private LocalDate twoDayTicketEndDate(String productName, LocalDate visitDate) {
-        if (productName != null && productName.contains("2日票")) {
+        if (productName != null && (productName.contains("2日票") || productName.contains("会员1088套餐"))) {
             return visitDate.plusDays(1);
         }
         return visitDate;
