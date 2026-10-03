@@ -8017,6 +8017,89 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void zhiyoubaoAuditFailureCallbackShouldRejectApplicationWithoutRefund() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        UnifiedOrderService service = service(
+                lifecycleMapper,
+                mock(OrderPromotionClient.class),
+                payClient,
+                mock(OrderThirdPartyService.class)
+        );
+        OffsetDateTime updatedAt = OffsetDateTime.of(2026, 10, 3, 15, 51, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "WAIT_USE", "NONE", updatedAt);
+        OrderLifecycleMapper.FulfillmentRow fulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF2026092009272128285222V",
+                "TKT202606220001",
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "WAIT_USE",
+                "ZHIYOUBAO",
+                "TKT202606220001",
+                "TKT202606220001-1",
+                "{\"fields\":{\"orderCode\":\"TKT202606220001\"}}",
+                null
+        );
+        OrderLifecycleMapper.AftersaleApplicationRow application = new OrderLifecycleMapper.AftersaleApplicationRow(
+                "RF20261003155100001HKP",
+                "pendingReview",
+                "{\"requestedAmount\":12900,\"aftersaleStatus\":\"pendingReview\",\"refundSource\":\"MINI_PROGRAM\"}",
+                updatedAt,
+                updatedAt
+        );
+        when(lifecycleMapper.findTicketFulfillmentForCallback("TKT202606220001", "TKT202606220001-1", "TKT202606220001-1"))
+                .thenReturn(fulfillment);
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findLatestRefundApplication("TKT202606220001")).thenReturn(application);
+        when(lifecycleMapper.findTicketInstancesByOrderNo("TKT202606220001")).thenReturn(List.of());
+        when(lifecycleMapper.updateAftersaleApplication(
+                eq("RF20261003155100001HKP"),
+                eq("rejected"),
+                any(String.class),
+                eq("zhiyoubao-callback"),
+                any(OffsetDateTime.class)
+        )).thenReturn(1);
+
+        OrderOperationResponse response = service.handleZhiyoubaoOrderStatusCallback(
+                new ZhiyoubaoOrderStatusCallbackRequest(
+                        "TKT202606220001",
+                        "TKT202606220001-1",
+                        "",
+                        "TKT202606220001-1",
+                        "AUDIT_FAILURE",
+                        "AUDIT_FAILURE",
+                        "AUDIT_FAILURE",
+                        0,
+                        1,
+                        1,
+                        ZhiyoubaoCallbackBusinessType.TICKET_RETURN,
+                        Map.of(
+                                "auditStatus", "failure",
+                                "status", "AUDIT_FAILURE",
+                                "orderStatus", "AUDIT_FAILURE",
+                                "ticketStatus", "AUDIT_FAILURE",
+                                "returnNum", "1"
+                        )
+                )
+        );
+
+        assertThat(response.status()).isEqualTo("WAIT_USE");
+        assertThat(response.message()).isEqualTo("智游宝退票审核驳回，未退款");
+        verify(payClient, never()).refund(any());
+        verify(lifecycleMapper, never()).updateFulfillmentFromCallback(
+                any(), any(), any(), any(), any()
+        );
+        verify(lifecycleMapper).updateAftersaleApplication(
+                eq("RF20261003155100001HKP"),
+                eq("rejected"),
+                argThat(payload -> payload.contains("智游宝退票审核驳回")),
+                eq("zhiyoubao-callback"),
+                any(OffsetDateTime.class)
+        );
+    }
+
+    @Test
     void zhiyoubaoReturnCallbackShouldRefundPackageOrderWithRefundingItems() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);

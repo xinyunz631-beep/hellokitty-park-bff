@@ -32,6 +32,10 @@ public enum ZhiyoubaoCallbackBusinessType {
             Integer usedNum,
             String... statuses
     ) {
+        // 退票审核驳回也会带 returnNum（申请张数）。驳回不能当成退票成功。
+        if (auditRejected(statuses)) {
+            return STATUS_SYNC;
+        }
         if (returnNum != null && returnNum > 0) {
             return TICKET_RETURN;
         }
@@ -49,6 +53,26 @@ public enum ZhiyoubaoCallbackBusinessType {
             return TICKET_VERIFY;
         }
         return STATUS_SYNC;
+    }
+
+    public static boolean auditRejected(String... statuses) {
+        String combined = combinedStatuses(statuses);
+        if (combined.isBlank()) {
+            return false;
+        }
+        if (combined.contains("驳回") || combined.contains("失败")) {
+            return true;
+        }
+        for (String token : combined.trim().split("\\s+")) {
+            if (token.equals("AUDIT_FAILURE")
+                    || token.equals("FAILURE")
+                    || token.equals("FAILED")
+                    || token.equals("REJECT")
+                    || token.equals("REJECTED")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean statusEqualsAny(String combinedStatus, String... candidates) {

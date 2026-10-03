@@ -2195,6 +2195,17 @@ public class UnifiedOrderService {
                         request.orderStatus()
                 )
                 : request.callbackType();
+        if (ZhiyoubaoCallbackBusinessType.auditRejected(
+                request.status(),
+                request.ticketStatus(),
+                request.orderStatus(),
+                callbackFields.get("status"),
+                callbackFields.get("ticketStatus"),
+                callbackFields.get("orderStatus"),
+                callbackFields.get("auditStatus")
+        )) {
+            return rejectZhiyoubaoAuditCallback(row, callbackFields);
+        }
         int[] effectiveReturn = effectiveZhiyoubaoReturnCounts(row, returnNum, totalNum);
         int effectiveReturnNum = effectiveReturn[0];
         int effectiveTotalNum = effectiveReturn[1];
@@ -2868,6 +2879,147 @@ public class UnifiedOrderService {
     private void putProcessedCheckBatchNo(Set<String> target, String batchNo) {
         if (StringUtils.hasText(batchNo)) {
             target.add(batchNo.trim());
+        }
+    }
+
+    /**
+     * 智游宝退票审核驳回：不退款，待审申请改为驳回，并恢复申请时冻结的票码和套餐子项。
+     */
+    private OrderOperationResponse rejectZhiyoubaoAuditCallback(
+            OrderLifecycleMapper.OrderRow row,
+            Map<String, String> callbackFields
+    ) {
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        if ("REFUNDED".equalsIgnoreCase(firstNonBlank(row.orderStatus()))
+                || "REFUNDED".equalsIgnoreCase(firstNonBlank(row.refundStatus()))) {
+            lifecycleMapper.insertStatusEvent(
+                    row.orderNo(),
+                    "ZHIYOUBAO_REFUND_AUDIT_REJECTED_IGNORED",
+                    row.orderStatus(),
+                    row.orderStatus(),
+                    "THIRDPARTY",
+                    "zhiyoubao",
+                    toJson(jsonPayload(
+                            "eventName", "智游宝退票审核驳回",
+                            "ignored", true,
+                            "reason", "订单已退款",
+                            "auditStatus", callbackFields.get("auditStatus"),
+                            "status", firstNonBlank(callbackFields.get("status"), callbackFields.get("orderStatus"))
+                    ))
+            );
+            return new OrderOperationResponse(
+                    row.orderNo(),
+                    "ZHIYOUBAO_REFUND_AUDIT_REJECTED",
+                    row.orderStatus(),
+                    "智游宝退票审核驳回，订单已退款不再处理",
+                    jsonPayload("ignored", true),
+                    now
+            );
+        }
+        OrderLifecycleMapper.AftersaleApplicationRow application =
+                lifecycleMapper.findLatestRefundApplication(row.orderNo());
+        String recordId = null;
+        if (application != null && isOpenRefundApplication(application.aftersaleStatus())) {
+            recordId = application.recordId();
+            Map<String, Object> payload = payloadMapOf(application.payload());
+            Set<String> itemNos = packageRefundItemNosFromPayload(payload);
+            if (itemNos.isEmpty() && packageOrderFulfillmentService != null) {
+                itemNos = packageOrderFulfillmentService.refundingItemNos(row.orderNo());
+            } else if (packageOrderFulfillmentService != null && !itemNos.isEmpty()) {
+                Set<String> refunding = packageOrderFulfillmentService.refundingItemNos(row.orderNo());
+                for (String giftItemNo : packageOrderFulfillmentService.giftItemNos(row.orderNo())) {
+                    if (refunding.contains(giftItemNo)) {
+                        itemNos.add(giftItemNo);
+                    }
+                }
+            }
+            if (packageOrderFulfillmentService != null && !itemNos.isEmpty()) {
+                packageOrderFulfillmentService.markItemsStatus(row.orderNo(), itemNos, "UNUSED");
+                restoreSelectedPackageCouponsQuietly(row.userId(), row.orderNo(), recordId, itemNos);
+            }
+            restoreVoidedTicketsAfterAuditReject(row.orderNo(), recordId);
+            payload.put("aftersaleStatus", "rejected");
+            payload.put("rejectRemark", "智游宝退票审核驳回");
+            payload.put("reviewedAt", now.toString());
+            payload.put("reviewedBy", "zhiyoubao-callback");
+            payload.put("updatedAt", now.toString());
+            payload.put("callback", callbackFields);
+            lifecycleMapper.updateAftersaleApplication(
+                    recordId,
+                    "rejected",
+                    toJson(payload),
+                    "zhiyoubao-callback",
+                    now
+            );
+        }
+        lifecycleMapper.insertStatusEvent(
+                row.orderNo(),
+                "ZHIYOUBAO_REFUND_AUDIT_REJECTED",
+                row.orderStatus(),
+                row.orderStatus(),
+                "THIRDPARTY",
+                "zhiyoubao",
+                toJson(jsonPayload(
+                        "recordId", recordId,
+                        "eventName", "智游宝退票审核驳回",
+                        "aftersaleStatus", "rejected",
+                        "auditStatus", callbackFields.get("auditStatus"),
+                        "status", firstNonBlank(callbackFields.get("status"), callbackFields.get("orderStatus"))
+                ))
+        );
+        return new OrderOperationResponse(
+                row.orderNo(),
+                "ZHIYOUBAO_REFUND_AUDIT_REJECTED",
+                row.orderStatus(),
+                "智游宝退票审核驳回，未退款",
+                jsonPayload("recordId", recordId, "aftersaleStatus", recordId == null ? null : "rejected"),
+                now
+        );
+    }
+
+    private boolean isOpenRefundApplication(String aftersaleStatus) {
+        String normalized = firstNonBlank(aftersaleStatus).toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
+        return List.of("pendingreview", "processing").contains(normalized);
+    }
+
+    private void restoreVoidedTicketsAfterAuditReject(String orderNo, String recordId) {
+        List<OrderLifecycleMapper.TicketInstanceRow> instances = lifecycleMapper.findTicketInstancesByOrderNo(orderNo);
+        if (instances == null || instances.isEmpty()) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now(DEFAULT_ZONE);
+        for (OrderLifecycleMapper.TicketInstanceRow instance : instances) {
+            if (instance == null || !StringUtils.hasText(instance.ticketNo())) {
+                continue;
+            }
+            if (!"voided".equalsIgnoreCase(firstNonBlank(instance.status()))) {
+                continue;
+            }
+            int affected = lifecycleMapper.restoreTicketInstanceAfterRefundReject(
+                    instance.ticketNo(),
+                    "order-service",
+                    now
+            );
+            if (affected <= 0) {
+                continue;
+            }
+            lifecycleMapper.insertTicketInstanceOperationLog(
+                    nextBusinessNo("TL"),
+                    instance.ticketNo(),
+                    orderNo,
+                    "restore",
+                    "success",
+                    "system",
+                    "order-service",
+                    "",
+                    "voided",
+                    "unused",
+                    "REFUND_REJECT",
+                    "智游宝退票审核驳回恢复票码",
+                    toJson(jsonPayload("orderNo", orderNo, "ticketNo", instance.ticketNo(), "recordId", recordId)),
+                    toJson(jsonPayload("status", "unused", "refundStatus", "none")),
+                    now
+            );
         }
     }
 
