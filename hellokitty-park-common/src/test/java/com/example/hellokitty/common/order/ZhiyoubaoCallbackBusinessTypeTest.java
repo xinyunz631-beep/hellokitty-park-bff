@@ -34,5 +34,14 @@ class ZhiyoubaoCallbackBusinessTypeTest {
                 .isEqualTo(ZhiyoubaoCallbackBusinessType.TICKET_RETURN);
         assertThat(ZhiyoubaoCallbackBusinessType.resolve(0, 0, "RETREAT_SUCCESS"))
                 .isEqualTo(ZhiyoubaoCallbackBusinessType.TICKET_RETURN);
+        assertThat(ZhiyoubaoCallbackBusinessType.resolve(1, 0, "RETREAT_SUCCESS", "success"))
+                .isEqualTo(ZhiyoubaoCallbackBusinessType.TICKET_RETURN);
+    }
+
+    @Test
+    void resolveShouldNotTreatAuditFailureAsReturn() {
+        assertThat(ZhiyoubaoCallbackBusinessType.resolve(1, 0, "AUDIT_FAILURE", "failure"))
+                .isEqualTo(ZhiyoubaoCallbackBusinessType.STATUS_SYNC);
+        assertThat(ZhiyoubaoCallbackBusinessType.auditRejected("AUDIT_FAILURE", "failure")).isTrue();
     }
 }
