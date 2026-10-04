@@ -1134,8 +1134,9 @@ public class OrderAdminRepository {
 
 
     /** @return int[]{refundedQuantity, refundableQuantity} */
-    private int[] refundQuantityCountsForLine(String orderNo, String lineNo, int itemQuantity) {
+    private int[] refundQuantityCountsForLine(OrderRow order, String lineNo, int itemQuantity) {
         int safeQuantity = Math.max(itemQuantity, 0);
+        String orderNo = order.orderNo();
         if (!StringUtils.hasText(orderNo) || !StringUtils.hasText(lineNo)) {
             return new int[]{0, safeQuantity};
         }
@@ -1143,6 +1144,15 @@ public class OrderAdminRepository {
         int refundedCount = orderAdminMapper.countRefundedFulfillmentsByLine(orderNo, lineNo);
         if (openCount + refundedCount <= 0) {
             return new int[]{0, safeQuantity};
+        }
+        // 票已全部退给智游宝、资金尚未退款时，人工退款仍需可选择原商品行。
+        // 仅恢复资金补退数量，不改变真实退票履约；部分退票、套餐和本地快速通不适用。
+        if (openCount == 0 && refundedCount > 0
+                && "ticket".equalsIgnoreCase(order.businessType())
+                && order.refundAmountCent() == 0
+                && order.payableAmountCent() > 0
+                && orderAdminMapper.isFullyReturnedZhiyoubaoOrderAwaitingMoney(orderNo)) {
+            return new int[]{Math.min(safeQuantity, refundedCount), safeQuantity};
         }
         return new int[]{
                 Math.min(safeQuantity, Math.max(refundedCount, 0)),
@@ -2254,7 +2264,7 @@ public class OrderAdminRepository {
         view.put("skuName", sanitizeSensitiveText(firstText(text(attributes.get("skuName")), text(attributes.get("specName")), row.itemType())));
         view.put("imageUrl", sanitizeSensitiveText(text(attributes.get("imageUrl"))));
         view.put("quantity", row.quantity());
-        int[] refundCounts = refundQuantityCountsForLine(order.orderNo(), row.lineNo(), row.quantity());
+        int[] refundCounts = refundQuantityCountsForLine(order, row.lineNo(), row.quantity());
         view.put("refundedQuantity", refundCounts[0]);
         view.put("refundableQuantity", refundCounts[1]);
         int refundableQuantity = refundCounts[1];

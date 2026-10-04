@@ -191,6 +191,8 @@ public interface OrderLifecycleMapper {
 
     List<OrderItemRow> findOrderItems(@Param("orderNo") String orderNo);
 
+    boolean isFullyReturnedZhiyoubaoOrderAwaitingMoney(@Param("orderNo") String orderNo);
+
     int updatePaymentStarted(
             @Param("orderNo") String orderNo,
             @Param("userId") String userId,

@@ -67,6 +67,8 @@ public interface OrderAdminMapper {
             @Param("lineNo") String lineNo
     );
 
+    boolean isFullyReturnedZhiyoubaoOrderAwaitingMoney(@Param("orderNo") String orderNo);
+
     String findOrderAnnualCardIdCard(@Param("orderNo") String orderNo);
 
     String findOrderMemberIdCard(@Param("orderNo") String orderNo);

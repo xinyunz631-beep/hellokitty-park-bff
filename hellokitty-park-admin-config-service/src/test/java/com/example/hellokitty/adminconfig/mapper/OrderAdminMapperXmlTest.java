@@ -153,4 +153,29 @@ class OrderAdminMapperXmlTest {
             assertThat(cte).contains("-refund_amount_cent AS net_amount_cent");
         }
     }
+
+    @Test
+    void returnedTicketMoneyCompensationShouldCheckBothRefundLedgersAndExcludeOtherAssets() throws IOException {
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/OrderAdminMapper.xml")) {
+            assertThat(stream).isNotNull();
+            String xml = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            int start = xml.indexOf("<select id=\"isFullyReturnedZhiyoubaoOrderAwaitingMoney\"");
+            int end = xml.indexOf("</select>", start);
+            assertThat(start).isGreaterThanOrEqualTo(0);
+            String query = xml.substring(start, end);
+
+            assertThat(query).contains("o.scene_type = 'TICKET'", "o.paid_at IS NOT NULL", "o.payable_amount_cent &gt; 0");
+            assertThat(query).contains("UPPER(COALESCE(o.refund_status, 'NONE')) IN ('NONE', 'FAILED', 'REJECTED', '')");
+            assertThat(query).contains("FROM park_order_refund r", "FROM pay_payment_refund_record pr");
+            assertThat(query).contains("NOT IN ('FAILED', 'REJECTED')");
+            assertThat(query).contains("NOT IN ('FAILED', 'FAIL', 'REJECTED', 'CLOSED', 'CANCELED', 'CANCELLED')");
+            assertThat(query).doesNotContain("'ABNORMAL'");
+            assertThat(query).contains("FROM park_package_fulfillment pf", "FROM member_annual_card ac");
+            assertThat(query).contains("UPPER(COALESCE(f.vendor, '')) &lt;&gt; 'ZHIYOUBAO'");
+            assertThat(query).contains("UPPER(COALESCE(f.fulfillment_status, '')) &lt;&gt; 'REFUNDED'");
+            assertThat(query).contains("'ANNUAL_CARD_ASSET'", "'LOCAL_FAST_PASS_VOUCHER'", "oi.attributes -&gt;&gt; 'productType'");
+            assertThat(query).contains("'annual_pass'", "'annual-pass'", "COALESCE(oi.quantity, 0) &lt;= 0");
+            assertThat(query).contains("AND f.line_no = oi.line_no", ") &lt; oi.quantity");
+        }
+    }
 }

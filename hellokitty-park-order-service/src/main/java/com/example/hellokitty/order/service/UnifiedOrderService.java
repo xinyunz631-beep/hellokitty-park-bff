@@ -1094,7 +1094,7 @@ public class UnifiedOrderService {
             throw new BizException("ORDER_ANNUAL_CARD_REFUND_NOT_SUPPORTED", "年卡类订单暂不支持在线退款，请联系客服");
         }
         Map<String, Integer> packageRefundItems = packageRefundItemsOf(row.orderNo(), request);
-        Map<String, Integer> refundLineQty = validateAndNormalizeRefundItems(row, items, request, false);
+        Map<String, Integer> refundLineQty = validateAndNormalizeRefundItems(row, items, request, operatorType);
         long refundableAmount = Math.max(row.payableAmountCent() - Math.max(alreadyRefundedAmountCent(row), 0L), 0L);
         long amountCent = refundApplicationAmount(row, request, null, items);
         if (!packageRefundItems.isEmpty()
@@ -1398,7 +1398,7 @@ public class UnifiedOrderService {
                 row,
                 items,
                 request,
-                OrderRefundSource.ZHIYOUBAO.code().equalsIgnoreCase(operatorType)
+                operatorType
         );
         long refundableAmount = Math.max(row.payableAmountCent() - Math.max(alreadyRefundedAmountCent(row), 0L), 0L);
         long refundAmount = request.refundAmountCent() == null || request.refundAmountCent() == 0
@@ -11432,9 +11432,18 @@ public class UnifiedOrderService {
             OrderLifecycleMapper.OrderRow row,
             List<OrderLifecycleMapper.OrderItemRow> items,
             OrderRefundRequest request,
-            boolean allowAlreadyRefundedZhiyoubaoLines
+            String operatorType
     ) {
         Map<String, Integer> requested = refundLineQuantities(request, null);
+        if (requested.isEmpty()
+                && "TICKET".equals(row.sceneType())
+                && "REFUNDED".equalsIgnoreCase(row.fulfillmentStatus())
+                && !OrderRefundSource.ZHIYOUBAO.code().equalsIgnoreCase(operatorType)) {
+            // 整单选择也按行检查，不能绕过已退票但尚未退资金的后台专用资格。
+            for (OrderLifecycleMapper.OrderItemRow item : items) {
+                requested.put(item.lineNo(), Integer.MAX_VALUE);
+            }
+        }
         if (requested.isEmpty()) {
             return Map.of();
         }
@@ -11445,6 +11454,11 @@ public class UnifiedOrderService {
         if (requested.isEmpty()) {
             return Map.of();
         }
+        boolean adminReturnedTicketRefund = "ADMIN".equalsIgnoreCase(operatorType)
+                && "TICKET".equals(row.sceneType())
+                && lifecycleMapper.isFullyReturnedZhiyoubaoOrderAwaitingMoney(row.orderNo());
+        boolean allowAlreadyRefundedZhiyoubaoLines = adminReturnedTicketRefund
+                || OrderRefundSource.ZHIYOUBAO.code().equalsIgnoreCase(operatorType);
         Map<String, Integer> refundableByLine = refundableQuantityByLine(row.orderNo(), items);
         Map<String, Integer> normalized = new LinkedHashMap<>();
         for (Map.Entry<String, Integer> entry : requested.entrySet()) {
@@ -11461,7 +11475,16 @@ public class UnifiedOrderService {
                     && !isLocalFastPassItem(item)
                     && hasRefundedZhiyoubaoFulfillment(row.orderNo(), lineNo)) {
                 // 主动查询已先把智游宝履约标退时，仍允许按门票行补退资金。
-                int catchUpQty = quantity == Integer.MAX_VALUE ? Math.max(item.quantity(), 1) : quantity;
+                boolean explicitRefundItemQuantity = request != null
+                        && request.refundItems() != null
+                        && request.refundItems().stream().anyMatch(refundItem -> refundItem != null
+                            && lineNo.equals(firstNonBlank(refundItem.lineNo())));
+                int catchUpQty = quantity == Integer.MAX_VALUE
+                        && !(adminReturnedTicketRefund && explicitRefundItemQuantity)
+                        ? Math.max(item.quantity(), 1) : quantity;
+                if (adminReturnedTicketRefund && catchUpQty > item.quantity()) {
+                    throw new BizException("ORDER_REFUND_ITEM_INVALID", "商品行 " + lineNo + " 退款数量超过可退数量");
+                }
                 normalized.put(lineNo, Math.min(catchUpQty, Math.max(item.quantity(), 1)));
                 continue;
             }
