@@ -6480,6 +6480,185 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void returnedTicketAdminApplicationShouldAllowSelectedQuantityWithoutRefundingMoney() {
+        ReturnedTicketRefundFixture fixture = returnedTicketRefundFixture(true, "NONE", "{}");
+
+        OrderOperationResponse response = fixture.service().createRefundApplication(
+                "external-user-1", "TKT202606220001", returnedTicketRefundRequest(1), "admin-manual-refund-HKP"
+        );
+
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(fixture.lifecycleMapper()).insertAftersaleApplication(
+                any(), eq("TKT202606220001"), eq("ticket"), eq("refund"), eq("pendingReview"),
+                argThat(payload -> payload.contains("\"quantity\":1")), eq("admin"), any()
+        );
+        verify(fixture.payClient(), never()).refund(any());
+        verify(fixture.thirdPartyService(), never()).returnZhiyoubaoTicket(any());
+        verify(fixture.thirdPartyService(), never()).batchReturnZhiyoubaoTickets(any());
+        verify(fixture.lifecycleMapper(), never()).updateStatus(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void returnedTicketAdminLineSelectionShouldResolveOriginalQuantity() {
+        ReturnedTicketRefundFixture fixture = returnedTicketRefundFixture(true, "NONE", "{}");
+        OrderOperationResponse response = fixture.service().createRefundApplication(
+                "external-user-1", "TKT202606220001",
+                new OrderRefundRequest(null, List.of("LINE-1"), "HKP returned ticket whole line refund"),
+                "admin-manual-refund-HKP"
+        );
+
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+        verify(fixture.lifecycleMapper()).insertAftersaleApplication(
+                any(), eq("TKT202606220001"), eq("ticket"), eq("refund"), eq("pendingReview"),
+                argThat(payload -> payload.contains("\"quantity\":1")), eq("admin"), any()
+        );
+        verify(fixture.payClient(), never()).refund(any());
+    }
+
+    @Test
+    void returnedTicketAdminExecutionShouldCheckEligibilityAndSkipDuplicateVendorReturn() {
+        ReturnedTicketRefundFixture fixture = returnedTicketRefundFixture(true, "NONE", "{}");
+        when(fixture.payClient().refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "HKP-PAY-RETURNED-TICKET-REFUND", "status", "SUCCESS"
+        )));
+
+        OrderOperationResponse response = fixture.service().refund(
+                "external-user-1", "TKT202606220001", returnedTicketRefundRequest(1), "ADMIN", "HKP-admin"
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        verify(fixture.lifecycleMapper()).isFullyReturnedZhiyoubaoOrderAwaitingMoney("TKT202606220001");
+        verify(fixture.payClient()).refund(any());
+        verify(fixture.thirdPartyService()).queryZhiyoubaoOrder("TKT202606220001");
+        verify(fixture.thirdPartyService(), never()).returnZhiyoubaoTicket(any());
+        verify(fixture.thirdPartyService(), never()).batchReturnZhiyoubaoTickets(any());
+        verify(fixture.lifecycleMapper()).insertRefund(
+                any(), eq("TKT202606220001"), eq("PAY202606220001"), eq("TICKET"), eq(13600L),
+                eq("PROCESSING"), any(), any(), argThat(payload -> payload.contains("ALREADY_RETURNED"))
+        );
+    }
+
+    @Test
+    void returnedTicketAdminApplicationAndExecutionShouldRejectExcessQuantity() {
+        ReturnedTicketRefundFixture fixture = returnedTicketRefundFixture(true, "NONE", "{}");
+        for (int quantity : List.of(2, Integer.MAX_VALUE)) {
+            assertThatThrownBy(() -> fixture.service().createRefundApplication(
+                    "external-user-1", "TKT202606220001", returnedTicketRefundRequest(quantity), "admin-manual-refund-HKP"
+            )).isInstanceOf(BizException.class).hasMessageContaining("退款数量超过可退数量");
+            assertThatThrownBy(() -> fixture.service().refund(
+                    "external-user-1", "TKT202606220001", returnedTicketRefundRequest(quantity), "ADMIN", "HKP-admin"
+            )).isInstanceOf(BizException.class).hasMessageContaining("退款数量超过可退数量");
+        }
+        verify(fixture.payClient(), never()).refund(any());
+        verify(fixture.lifecycleMapper(), never()).insertAftersaleApplication(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void returnedTicketUserApplicationAndExecutionShouldRemainBlocked() {
+        ReturnedTicketRefundFixture fixture = returnedTicketRefundFixture(true, "NONE", "{}");
+
+        assertThatThrownBy(() -> fixture.service().createRefundApplication(
+                "external-user-1", "TKT202606220001", returnedTicketRefundRequest(1), "mini-program-order-refund"
+        )).isInstanceOf(BizException.class).hasMessageContaining("无可退数量");
+        assertThatThrownBy(() -> fixture.service().refund(
+                "external-user-1", "TKT202606220001", returnedTicketRefundRequest(1)
+        )).isInstanceOf(BizException.class).hasMessageContaining("无可退数量");
+        verify(fixture.lifecycleMapper(), never()).isFullyReturnedZhiyoubaoOrderAwaitingMoney(any());
+        verify(fixture.payClient(), never()).refund(any());
+    }
+
+    @Test
+    void returnedTicketWholeOrderSelectionShouldNotBypassUserEligibility() {
+        ReturnedTicketRefundFixture fixture = returnedTicketRefundFixture(true, "NONE", "{}");
+        OrderRefundRequest wholeOrder = new OrderRefundRequest(null, List.of(), "HKP whole order refund");
+
+        assertThatThrownBy(() -> fixture.service().createRefundApplication(
+                "external-user-1", "TKT202606220001", wholeOrder, "mini-program-order-refund"
+        )).isInstanceOf(BizException.class).hasMessageContaining("无可退数量");
+        assertThatThrownBy(() -> fixture.service().refund("external-user-1", "TKT202606220001", wholeOrder))
+                .isInstanceOf(BizException.class).hasMessageContaining("无可退数量");
+        verify(fixture.payClient(), never()).refund(any());
+    }
+
+    @Test
+    void returnedTicketAdminShouldNotReopenWhenEligibilityQueryRejectsRefundLedgersOrAssets() {
+        // SQL 同时检查资金退款、套餐、年卡和履约覆盖；任一不符合时两条入口均不能补退。
+        ReturnedTicketRefundFixture fixture = returnedTicketRefundFixture(false, "NONE", "{}");
+
+        assertThatThrownBy(() -> fixture.service().createRefundApplication(
+                "external-user-1", "TKT202606220001", returnedTicketRefundRequest(1), "admin-manual-refund-HKP"
+        )).isInstanceOf(BizException.class).hasMessageContaining("无可退数量");
+        assertThatThrownBy(() -> fixture.service().refund(
+                "external-user-1", "TKT202606220001", returnedTicketRefundRequest(1), "ADMIN", "HKP-admin"
+        )).isInstanceOf(BizException.class).hasMessageContaining("无可退数量");
+        verify(fixture.payClient(), never()).refund(any());
+    }
+
+    @Test
+    void returnedTicketAdminShouldRejectProcessingAndUnknownRefundStates() {
+        for (String status : List.of("PROCESSING", "REFUNDED", "PART_REFUNDED", "HKP_UNKNOWN_STATE")) {
+            ReturnedTicketRefundFixture fixture = returnedTicketRefundFixture(false, status, "{}");
+
+            assertThatThrownBy(() -> fixture.service().createRefundApplication(
+                    "external-user-1", "TKT202606220001", returnedTicketRefundRequest(1), "admin-manual-refund-HKP"
+            )).isInstanceOf(BizException.class);
+            assertThatThrownBy(() -> fixture.service().refund(
+                    "external-user-1", "TKT202606220001", returnedTicketRefundRequest(1), "ADMIN", "HKP-admin"
+            )).isInstanceOf(BizException.class);
+            verify(fixture.payClient(), never()).refund(any());
+        }
+    }
+
+    @Test
+    void returnedTicketAdminShouldNeverTreatLocalFastPassAsVendorCatchUp() {
+        ReturnedTicketRefundFixture fixture = returnedTicketRefundFixture(false, "NONE",
+                "{\"fulfillmentType\":\"LOCAL_FAST_PASS_VOUCHER\"}");
+
+        assertThatThrownBy(() -> fixture.service().refund(
+                "external-user-1", "TKT202606220001", returnedTicketRefundRequest(1), "ADMIN", "HKP-admin"
+        )).isInstanceOf(BizException.class).hasMessageContaining("无可退数量");
+        verify(fixture.payClient(), never()).refund(any());
+    }
+
+    private OrderRefundRequest returnedTicketRefundRequest(int quantity) {
+        return new OrderRefundRequest(null, List.of("LINE-1"), "HKP returned ticket refund",
+                List.of(new OrderRefundItemRequest("LINE-1", quantity)));
+    }
+
+    private ReturnedTicketRefundFixture returnedTicketRefundFixture(boolean eligible, String refundStatus, String attributes) {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, mock(OrderPromotionClient.class), payClient, thirdPartyService);
+        OffsetDateTime now = OffsetDateTime.of(2026, 10, 4, 14, 9, 0, 0, ZoneOffset.ofHours(8));
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow("WAIT_USE", "REFUNDED", refundStatus, now);
+        OrderLifecycleMapper.OrderItemRow item = new OrderLifecycleMapper.OrderItemRow(
+                "LINE-1", "HKP-TICKET-RETURNED-001", "TICKET", "HKP 已退票门票", "ticket", "HKP",
+                13600L, 1, 13600L, attributes
+        );
+        OrderLifecycleMapper.FulfillmentRow ticket = new OrderLifecycleMapper.FulfillmentRow(
+                "HKP-FF-RETURNED-001", "TKT202606220001", "LINE-1", "TICKET", "TICKET_CODE", "REFUNDED",
+                "ZHIYOUBAO", "HKP-ZYB-RETURNED-001", "HKP-VOUCHER-RETURNED-001", "{}", null
+        );
+        when(lifecycleMapper.findOrderForUpdate("TKT202606220001")).thenReturn(row);
+        when(lifecycleMapper.findOrderItems("TKT202606220001")).thenReturn(List.of(item));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", null)).thenReturn(List.of(ticket));
+        when(lifecycleMapper.findFulfillments("TKT202606220001", "TICKET", "ZHIYOUBAO")).thenReturn(List.of(ticket));
+        when(lifecycleMapper.isFullyReturnedZhiyoubaoOrderAwaitingMoney("TKT202606220001")).thenReturn(eligible);
+        when(thirdPartyService.queryZhiyoubaoOrder("TKT202606220001")).thenReturn(new ZhiyoubaoGatewayResponse(
+                "queryOrder", "0", "成功", "", Map.of("quantity", "1", "returnNum", "1", "alreadyCheckNum", "0")
+        ));
+        return new ReturnedTicketRefundFixture(service, lifecycleMapper, payClient, thirdPartyService);
+    }
+
+    private record ReturnedTicketRefundFixture(
+            UnifiedOrderService service,
+            OrderLifecycleMapper lifecycleMapper,
+            OrderPayClient payClient,
+            OrderThirdPartyService thirdPartyService
+    ) {}
+
+    @Test
     void refundShouldPreferZhiyoubaoSubOrderCodeWhenPayloadOrderCodeIsParent() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);

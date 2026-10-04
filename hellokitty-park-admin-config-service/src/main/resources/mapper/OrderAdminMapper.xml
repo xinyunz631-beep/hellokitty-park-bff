@@ -852,6 +852,88 @@
            AND COALESCE(fulfillment_type, '') &lt;&gt; 'ANNUAL_CARD_ASSET'
     </select>
 
+    <!-- 仅整单普通智游宝票已退、资金未成功或在途退款时开放人工补退。未知资金状态保守阻断。 -->
+    <select id="isFullyReturnedZhiyoubaoOrderAwaitingMoney" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+              FROM park_order o
+             WHERE o.order_no = #{orderNo}
+               AND o.deleted = FALSE
+               AND o.scene_type = 'TICKET'
+               AND o.paid_at IS NOT NULL
+               AND o.payable_amount_cent &gt; 0
+               AND UPPER(COALESCE(o.refund_status, 'NONE')) IN ('NONE', 'FAILED', 'REJECTED', '')
+               AND EXISTS (
+                   SELECT 1 FROM park_order_item oi
+                    WHERE oi.order_no = o.order_no
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM park_order_item oi
+                    WHERE oi.order_no = o.order_no
+                      AND (
+                          COALESCE(oi.quantity, 0) &lt;= 0
+                          OR COALESCE(TRIM(oi.line_no), '') = ''
+                          OR (
+                              SELECT COUNT(1) FROM park_order_fulfillment f
+                               WHERE f.order_no = o.order_no
+                                 AND f.line_no = oi.line_no
+                                 AND UPPER(COALESCE(f.vendor, '')) = 'ZHIYOUBAO'
+                                 AND UPPER(COALESCE(f.fulfillment_status, '')) = 'REFUNDED'
+                          ) &lt; oi.quantity
+                      )
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM park_package_fulfillment pf
+                    WHERE pf.parent_order_no = o.order_no
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM member_annual_card ac
+                    WHERE ac.order_no = o.order_no
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM park_order_item oi
+                    WHERE oi.order_no = o.order_no
+                      AND (
+                          UPPER(TRIM(COALESCE(oi.attributes -&gt;&gt; 'fulfillmentType', '')))
+                              IN ('ANNUAL_CARD_ASSET', 'LOCAL_FAST_PASS_VOUCHER')
+                          OR LOWER(TRIM(COALESCE(oi.category_id, '')))
+                              IN ('package', 'annualpass', 'annual_pass', 'annual-pass', 'monthpass', 'multiusecard', 'fastpass', 'fast_pass', 'fast-pass')
+                          OR LOWER(TRIM(COALESCE(oi.attributes -&gt;&gt; 'productType', '')))
+                              IN ('package', 'annualpass', 'annual_pass', 'annual-pass', 'monthpass', 'multiusecard', 'fastpass', 'fast_pass', 'fast-pass')
+                          OR LOWER(TRIM(COALESCE(oi.attributes -&gt;&gt; 'categorySection', '')))
+                              IN ('package', 'annualpass', 'annual_pass', 'annual-pass', 'monthpass', 'multiusecard', 'fastpass', 'fast_pass', 'fast-pass')
+                      )
+               )
+               AND EXISTS (
+                   SELECT 1 FROM park_order_fulfillment f
+                    WHERE f.order_no = o.order_no
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM park_order_fulfillment f
+                    WHERE f.order_no = o.order_no
+                      AND (
+                          UPPER(COALESCE(f.scene_type, '')) &lt;&gt; 'TICKET'
+                          OR UPPER(COALESCE(f.vendor, '')) &lt;&gt; 'ZHIYOUBAO'
+                          OR UPPER(COALESCE(f.fulfillment_status, '')) &lt;&gt; 'REFUNDED'
+                          OR UPPER(COALESCE(f.fulfillment_type, ''))
+                              IN ('ANNUAL_CARD_ASSET', 'LOCAL_FAST_PASS_VOUCHER')
+                      )
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM park_order_refund r
+                    WHERE r.order_no = o.order_no
+                      AND UPPER(COALESCE(r.refund_status, ''))
+                          NOT IN ('FAILED', 'REJECTED')
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM pay_payment_refund_record pr
+                    WHERE pr.order_no = o.order_no
+                      AND UPPER(COALESCE(pr.refund_status, ''))
+                          NOT IN ('FAILED', 'FAIL', 'REJECTED', 'CLOSED', 'CANCELED', 'CANCELLED')
+               )
+        )
+    </select>
+
     <select id="findOrderItems" resultMap="OrderItemRowMap">
         SELECT id::text AS id,
                line_no,

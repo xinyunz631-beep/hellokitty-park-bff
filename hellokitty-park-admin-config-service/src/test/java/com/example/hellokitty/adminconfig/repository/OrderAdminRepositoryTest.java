@@ -2036,6 +2036,78 @@ class OrderAdminRepositoryTest {
         assertThat(packageItems.get(1).get("refundableQuantity")).isEqualTo(0);
     }
 
+    @Test
+    void fullyReturnedZhiyoubaoTicketWithoutMoneyRefundShouldBeSelectableForManualRefund() {
+        String orderNo = "HKP-TKT-RETURNED-AWAITING-MONEY";
+        stubFullyReturnedTicket(orderNo, true);
+
+        Map<String, Object> item = firstOrderItem(repository.order(orderNo));
+
+        assertThat(item.get("refundedQuantity")).isEqualTo(1);
+        assertThat(item.get("refundableQuantity")).isEqualTo(1);
+        assertThat(item.get("canRefund")).isEqualTo(true);
+        assertThat(item.get("canAfterSale")).isEqualTo(true);
+        verify(orderClient, never()).createRefundApplication(anyString(), anyString(), anyString(), any());
+        verify(orderClient, never()).refund(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void returnedTicketBlockedByMoneyRefundOrUnsupportedAssetShouldRemainUnavailable() {
+        String orderNo = "HKP-TKT-RETURNED-REFUND-BLOCKED";
+        stubFullyReturnedTicket(orderNo, false);
+
+        Map<String, Object> item = firstOrderItem(repository.order(orderNo));
+
+        assertThat(item.get("refundedQuantity")).isEqualTo(1);
+        assertThat(item.get("refundableQuantity")).isEqualTo(0);
+        assertThat(item.get("canRefund")).isEqualTo(false);
+    }
+
+    @Test
+    void partiallyReturnedTicketShouldKeepRemainingTicketQuantity() {
+        String orderNo = "HKP-TKT-PARTLY-RETURNED";
+        when(mapper.findOrderByIdentity(orderNo)).thenReturn(ticketOrderRow(orderNo, "{}", "", "", ""));
+        when(mapper.findOrderItems(orderNo)).thenReturn(List.of(new OrderItemRow(
+                "HKP-LINE-PART", "1", "HKP-TKT-SKU", "ticket", "普通门票", "singleDay", "HKP",
+                10000L, 2, 20000L, "{}"
+        )));
+        when(mapper.countOpenFulfillmentsByLine(orderNo, "1")).thenReturn(1);
+        when(mapper.countRefundedFulfillmentsByLine(orderNo, "1")).thenReturn(1);
+
+        Map<String, Object> item = firstOrderItem(repository.order(orderNo));
+
+        assertThat(item.get("refundedQuantity")).isEqualTo(1);
+        assertThat(item.get("refundableQuantity")).isEqualTo(1);
+        verify(mapper, never()).isFullyReturnedZhiyoubaoOrderAwaitingMoney(orderNo);
+    }
+
+    @Test
+    void returnedNonTicketItemShouldNotBeOpenedForTicketMoneyCompensation() {
+        when(mapper.findOrderByIdentity("HKP-MALL-RETURNED")).thenReturn(orderRow(
+                "PAID", "paid", "paid", "NONE", 0L, null, null
+        ));
+        when(mapper.findOrderItems("ORD-1")).thenReturn(List.of(ticketItem("HKP-MALL-LINE", "商城商品", "{}")));
+        when(mapper.countRefundedFulfillmentsByLine("ORD-1", "1")).thenReturn(1);
+
+        Map<String, Object> item = firstOrderItem(repository.order("HKP-MALL-RETURNED"));
+
+        assertThat(item.get("refundableQuantity")).isEqualTo(0);
+        verify(mapper, never()).isFullyReturnedZhiyoubaoOrderAwaitingMoney(anyString());
+    }
+
+    private void stubFullyReturnedTicket(String orderNo, boolean moneyCompensationAllowed) {
+        when(mapper.findOrderByIdentity(orderNo)).thenReturn(ticketOrderRow(orderNo, "{}", "", "", ""));
+        when(mapper.findOrderItems(orderNo)).thenReturn(List.of(ticketItem("HKP-LINE-RETURNED", "普通门票", "{}")));
+        when(mapper.countOpenFulfillmentsByLine(orderNo, "1")).thenReturn(0);
+        when(mapper.countRefundedFulfillmentsByLine(orderNo, "1")).thenReturn(1);
+        when(mapper.isFullyReturnedZhiyoubaoOrderAwaitingMoney(orderNo)).thenReturn(moneyCompensationAllowed);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> firstOrderItem(Map<String, Object> detail) {
+        return ((List<Map<String, Object>>) detail.get("items")).get(0);
+    }
+
     private OrderRow orderRow(
             String orderStatus,
             String frontendOrderStatus,
