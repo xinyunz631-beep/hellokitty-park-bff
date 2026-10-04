@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-10-04 | [智游宝普通单码展示页解析兼容](changes/2026-10-04-zhiyoubao-single-code-image.md) | 小程序 | 图片解析修复 | `GET /api/bff/orders/{orderNo}`、`GET /api/bff/orders/{orderNo}/detail`；内部 `GET /api/thirdparty/order/zhiyoubao/orders/{orderCode}/code-images` | 普通展示页直接引用二维码图片时可返回 1 张真实码图，保留多码流程；前端无需改 | 待发生产 `thirdparty` |
 | 2026-10-04 | [智游宝已退票未退资金开放人工退款商品](changes/2026-10-04-admin-returned-ticket-refundable-items.md) | 后端管理平台 | 可退资格修复 | `GET /api/admin-config/orders/{id}`、`POST .../manual-refund`、`PATCH .../aftersales/{id}/audit` | 普通票全部已退但未资金退款时可选择原商品行；申请和审核复核资金状态，前端无需改 | 待发生产 `admin-config,order` |
 | 2026-09-17 | [票务库存查询忽略分页按日期范围返回](changes/2026-09-17-ticket-inventory-batch-by-date-range.md) | 后端管理平台 | 行为纠正 | `GET /api/admin-config/ticket/inventory`、`POST /api/admin-config/ticket/inventory/batch` | 列表 GET 忽略 page/pageSize，按 startDate/endDate 返回整段；前端无需改 | 待发生产 `admin-config` |
 | 2026-09-14 | [兑换列表和入口详情取消缓存](changes/2026-09-14-crm-exchange-no-cache.md) | 小程序 | 缓存一致性修复 | `GET /api/bff/crm/entries/exchanges`、`/items/{itemNo}` | 查询直接读取当前配置，下架后刷新列表不再展示 | 待发生产 `member` |
