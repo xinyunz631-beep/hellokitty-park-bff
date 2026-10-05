@@ -164,7 +164,7 @@ public class TicketRuntimeController {
                 page,
                 size
         );
-        return ApiResponse.ok(applyDailySaleWindow(product, applyPastVisitDateRestriction(pageResult)));
+        return ApiResponse.ok(applyDailySaleWindow(product, applyVisitDateRestrictions(product, pageResult)));
     }
 
     @PostMapping("/products/calendar-batch")
@@ -272,8 +272,10 @@ public class TicketRuntimeController {
                     if (calendar.days() == null || calendar.days().isEmpty()) {
                         return calendar;
                     }
+                    TicketProductView product = ticketRuntimeService.product(calendar.productCode());
                     List<TicketCalendarBatchResponse.CalendarDayView> days = calendar.days().stream()
                             .map(day -> markPastCalendarDay(day, today))
+                            .map(day -> markTicketPurchaseDateCalendarDay(product, day, today))
                             .map(day -> markPackageAdvanceCalendarDay(calendar.productCode(), day, today))
                             .toList();
                     boolean allPastUnsaleable = days.stream().allMatch(day -> "NOT_SALEABLE".equals(day.saleStatus())
@@ -297,7 +299,8 @@ public class TicketRuntimeController {
         return new TicketCalendarBatchResponse(response.traceId(), calendars);
     }
 
-    private PageResult<TicketInventoryDayView> applyPastVisitDateRestriction(
+    private PageResult<TicketInventoryDayView> applyVisitDateRestrictions(
+            TicketProductView product,
             PageResult<TicketInventoryDayView> pageResult
     ) {
         if (pageResult == null || pageResult.list() == null || pageResult.list().isEmpty()) {
@@ -307,6 +310,7 @@ public class TicketRuntimeController {
         List<TicketInventoryDayView> days = pageResult.list().stream()
                 .map(day -> markPastInventoryDay(day, today))
                 .filter(day -> ON_SALE.equals(day.saleStatus()))
+                .filter(day -> ticketPurchaseDateRestrictionReason(product, day.date(), today).isEmpty())
                 .toList();
         return new PageResult<>(
                 days.size(),
@@ -324,6 +328,14 @@ public class TicketRuntimeController {
         if (day == null || !isBeforeToday(day.date(), today)) {
             return day;
         }
+        return markUnavailableCalendarDay(day, PAST_VISIT_DATE_REASON, 0L);
+    }
+
+    private TicketCalendarBatchResponse.CalendarDayView markUnavailableCalendarDay(
+            TicketCalendarBatchResponse.CalendarDayView day,
+            String reason,
+            long minPriceCent
+    ) {
         List<TicketCalendarBatchResponse.SkuInventoryView> skuInventories = null;
         if (day.skuInventories() != null) {
             skuInventories = day.skuInventories().stream()
@@ -337,19 +349,60 @@ public class TicketRuntimeController {
                             0,
                             sku.publishStatus(),
                             "closed",
-                            PAST_VISIT_DATE_REASON,
+                            reason,
                             sku.timeSlot()
                     ))
                     .toList();
         }
         return new TicketCalendarBatchResponse.CalendarDayView(
                 day.date(),
-                0L,
+                minPriceCent,
                 0,
                 "NOT_SALEABLE",
-                PAST_VISIT_DATE_REASON,
+                reason,
                 skuInventories
         );
+    }
+
+    private TicketCalendarBatchResponse.CalendarDayView markTicketPurchaseDateCalendarDay(
+            TicketProductView product,
+            TicketCalendarBatchResponse.CalendarDayView day,
+            LocalDate today
+    ) {
+        if (day == null || isBeforeToday(day.date(), today)) {
+            return day;
+        }
+        String reason = ticketPurchaseDateRestrictionReason(product, day.date(), today);
+        return reason.isEmpty() ? day : markUnavailableCalendarDay(day, reason, day.minPriceCent());
+    }
+
+    // 与 TicketRuntimeMapper/OrderCatalogMapper 的日期分流一致，当日票标记优先于票种。
+    private String ticketPurchaseDateRestrictionReason(TicketProductView product, String date, LocalDate today) {
+        if (product == null || date == null || date.isBlank()) {
+            return "";
+        }
+        LocalDate visitDate;
+        try {
+            visitDate = LocalDate.parse(date.trim());
+        } catch (DateTimeParseException exception) {
+            return "";
+        }
+        boolean sameDayOnly = "sameDay".equals(product.productType())
+                || "当日票".equals(product.badgeText())
+                || ("combo".equals(product.productType()) && hasComboDayMode(product, "sameDay"));
+        if (sameDayOnly) {
+            return visitDate.isEqual(today) ? "" : "仅限当天购买";
+        }
+        boolean advanceOnly = "doubleDay".equals(product.productType())
+                || "night".equals(product.productType())
+                || ("combo".equals(product.productType()) && hasComboDayMode(product, "doubleDay"));
+        return advanceOnly && visitDate.isEqual(today) ? "需提前一天购买" : "";
+    }
+
+    private boolean hasComboDayMode(TicketProductView product, String dayMode) {
+        return product.skuRules() != null && product.skuRules().stream()
+                .filter(rule -> rule != null)
+                .anyMatch(rule -> dayMode.equals(rule.dayMode()));
     }
 
     private TicketCalendarBatchResponse.CalendarDayView markPackageAdvanceCalendarDay(

@@ -302,7 +302,7 @@
                    AND (
                        #{visitDate} &lt;&gt; CURRENT_DATE
                        OR (
-                           p.product_type NOT IN ('doubleDay')
+                           p.product_type NOT IN ('doubleDay', 'night')
                            AND NOT (
                                p.product_type = 'combo'
                                AND EXISTS (
