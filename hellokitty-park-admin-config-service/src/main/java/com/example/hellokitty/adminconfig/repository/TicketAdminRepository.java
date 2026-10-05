@@ -523,7 +523,7 @@ public class TicketAdminRepository {
         String normalizedSku = trimToNull(skuId);
         String normalizedPublishStatus = normalizeOptionalPublishStatus(publishStatus);
         String normalizedSaleStatus = normalizeOptionalSaleStatus(saleStatus);
-        List<TicketInventoryRow> persistedRows = ticketAdminMapper.findInventoryRows(
+        List<TicketInventoryRow> persistedRows = ticketAdminMapper.findInventoryDisplayRows(
                 normalizedProduct,
                 normalizedSku,
                 start,
@@ -578,7 +578,7 @@ public class TicketAdminRepository {
             productMap.putIfAbsent(productRow.productCode(), productRow);
         }
 
-        List<TicketInventoryRow> persistedRows = ticketAdminMapper.findInventoryRowsByProductCodes(
+        List<TicketInventoryRow> persistedRows = ticketAdminMapper.findInventoryDisplayRowsByProductCodes(
                 productCodes,
                 null,
                 start,
@@ -612,7 +612,9 @@ public class TicketAdminRepository {
         TicketInventoryRow existing = ticketAdminMapper.findInventoryRowByNo(identity);
         int soldStock = existing == null ? 0 : existing.soldStock();
         int lockedStock = existing == null ? 0 : existing.lockedStock();
-        int totalStock = Math.max(value(request.totalStock()), soldStock + lockedStock);
+        TicketInventoryRow display = ticketAdminMapper.findInventoryDisplayRowByNo(identity);
+        int minimumStock = display == null ? soldStock + lockedStock : display.soldStock() + display.lockedStock();
+        int totalStock = Math.max(value(request.totalStock()), minimumStock);
         int safetyStock = Math.max(value(request.safetyStock()), 0);
         int affected = ticketAdminMapper.upsertInventoryDay(
                 identity,
@@ -634,7 +636,7 @@ public class TicketAdminRepository {
         if (affected <= 0) {
             throw new IllegalStateException("保存票务库存日历失败");
         }
-        TicketInventoryRow row = ticketAdminMapper.findInventoryRowByNo(identity);
+        TicketInventoryRow row = ticketAdminMapper.findInventoryDisplayRowByNo(identity);
         if (row == null) {
             throw new IllegalStateException("保存票务库存日历后无法读取");
         }
@@ -1184,7 +1186,10 @@ public class TicketAdminRepository {
         if (existing == null) {
             return createInventoryBatchDay(inventoryNo, item, defaultOperator);
         }
-        int minimumStock = existing.soldStock() + existing.lockedStock();
+        TicketInventoryRow display = ticketAdminMapper.findInventoryDisplayRowByNo(inventoryNo);
+        int minimumStock = display == null
+                ? existing.soldStock() + existing.lockedStock()
+                : display.soldStock() + display.lockedStock();
         int totalStock = item.totalStock() == null
                 ? existing.totalStock()
                 : Math.max(item.totalStock(), minimumStock);

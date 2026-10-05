@@ -560,10 +560,12 @@ public class TicketRuntimeRepository {
         InventoryIdentity inventoryIdentity = parseInventoryIdentity(identity);
         TicketProductRow product = resolveProduct(inventoryIdentity.productCode());
         TicketProductView.SkuRule skuRule = findSku(product, inventoryIdentity.skuId());
-        TicketInventoryRow existing = ticketAdminMapper.findInventoryRowByNo(identity);
+        TicketInventoryRow existing = ticketAdminMapper.findStoredInventoryRowByNo(identity);
+        TicketInventoryRow displayed = ticketAdminMapper.findInventoryRowByNo(identity);
         int soldStock = existing == null ? 0 : existing.soldStock();
         int lockedStock = existing == null ? 0 : existing.lockedStock();
-        int totalStock = Math.max(value(request.totalStock()), soldStock + lockedStock);
+        int consumedStock = displayed == null ? soldStock + lockedStock : displayed.soldStock() + displayed.lockedStock();
+        int totalStock = Math.max(value(request.totalStock()), consumedStock);
         int safetyStock = Math.max(value(request.safetyStock()), 0);
         int affected = ticketAdminMapper.upsertInventoryDay(
                 identity,

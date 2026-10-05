@@ -46,6 +46,7 @@
                             SELECT SUM(l.quantity)
                               FROM park_order_inventory_lock l
                              WHERE l.inventory_key = i.inventory_no
+                               AND l.scene_type = 'TICKET'
                                AND l.lock_status IN ('LOCKED', 'CONFIRMED')
                         ), 0),
                         0

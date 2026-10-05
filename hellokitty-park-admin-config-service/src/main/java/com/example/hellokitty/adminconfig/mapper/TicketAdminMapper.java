@@ -131,6 +131,26 @@ public interface TicketAdminMapper {
 
     TicketInventoryRow findInventoryRowByNo(@Param("inventoryNo") String inventoryNo);
 
+    List<TicketInventoryRow> findInventoryDisplayRows(
+            @Param("productCode") String productCode,
+            @Param("skuId") String skuId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("publishStatus") String publishStatus,
+            @Param("saleStatus") String saleStatus
+    );
+
+    List<TicketInventoryRow> findInventoryDisplayRowsByProductCodes(
+            @Param("productCodes") List<String> productCodes,
+            @Param("skuId") String skuId,
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate,
+            @Param("publishStatus") String publishStatus,
+            @Param("saleStatus") String saleStatus
+    );
+
+    TicketInventoryRow findInventoryDisplayRowByNo(@Param("inventoryNo") String inventoryNo);
+
     int upsertInventoryDay(
             @Param("inventoryNo") String inventoryNo,
             @Param("productCode") String productCode,
