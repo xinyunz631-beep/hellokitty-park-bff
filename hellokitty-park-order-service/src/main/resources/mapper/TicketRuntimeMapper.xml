@@ -318,6 +318,7 @@
            AND EXISTS (
                SELECT 1
                  FROM admin_ticket_inventory_day i
+                <include refid="TicketInventoryUsageJoin"/>
                 WHERE i.deleted = FALSE
                   AND i.product_code = p.product_code
                   AND i.inventory_date = #{visitDate}
@@ -326,7 +327,9 @@
                   AND COALESCE(i.total_stock, 0)
                       - COALESCE(i.sold_stock, 0)
                       - COALESCE(i.locked_stock, 0)
-                      - COALESCE(i.safety_stock, 0) &gt; 0
+                      - COALESCE(i.safety_stock, 0)
+                      - inventory_usage.confirmed_quantity
+                      - inventory_usage.locked_quantity &gt; 0
            )
         </if>
     </sql>
@@ -557,7 +560,7 @@
            AND deleted = FALSE
     </update>
 
-    <sql id="TicketInventoryColumns">
+    <sql id="TicketInventoryStoredColumns">
         i.id::text AS id,
         i.inventory_no,
         i.product_code,
@@ -576,9 +579,40 @@
         i.updated_at
     </sql>
 
+    <sql id="TicketInventoryColumns">
+        i.id::text AS id,
+        i.inventory_no,
+        i.product_code,
+        i.sku_id,
+        i.inventory_date,
+        i.time_slot,
+        i.price,
+        i.total_stock,
+        (i.sold_stock + inventory_usage.confirmed_quantity)::int AS sold_stock,
+        (i.locked_stock + inventory_usage.locked_quantity)::int AS locked_stock,
+        i.safety_stock,
+        i.publish_status,
+        i.sale_status,
+        i.restriction_reason,
+        i.operator_name AS operator,
+        i.updated_at
+    </sql>
+
+    <sql id="TicketInventoryUsageJoin">
+        LEFT JOIN LATERAL (
+            SELECT COALESCE(SUM(l.quantity) FILTER (WHERE l.lock_status = 'CONFIRMED'), 0)::int AS confirmed_quantity,
+                   COALESCE(SUM(l.quantity) FILTER (WHERE l.lock_status = 'LOCKED'), 0)::int AS locked_quantity
+              FROM park_order_inventory_lock l
+             WHERE l.inventory_key = i.inventory_no
+               AND l.scene_type = 'TICKET'
+               AND l.lock_status IN ('LOCKED', 'CONFIRMED')
+        ) inventory_usage ON TRUE
+    </sql>
+
     <select id="findInventoryRows" resultMap="TicketInventoryRowMap">
         SELECT <include refid="TicketInventoryColumns"/>
           FROM admin_ticket_inventory_day i
+        <include refid="TicketInventoryUsageJoin"/>
          WHERE i.deleted = FALSE
         <if test="productCode != null">
            AND i.product_code = #{productCode}
@@ -604,6 +638,7 @@
     <select id="findInventoryRowsByProductCodes" resultMap="TicketInventoryRowMap">
         SELECT <include refid="TicketInventoryColumns"/>
           FROM admin_ticket_inventory_day i
+        <include refid="TicketInventoryUsageJoin"/>
          WHERE i.deleted = FALSE
            AND i.product_code IN
            <foreach collection="productCodes" item="productCode" open="(" separator="," close=")">
@@ -629,6 +664,14 @@
 
     <select id="findInventoryRowByNo" resultMap="TicketInventoryRowMap">
         SELECT <include refid="TicketInventoryColumns"/>
+          FROM admin_ticket_inventory_day i
+        <include refid="TicketInventoryUsageJoin"/>
+         WHERE i.inventory_no = #{inventoryNo}
+           AND i.deleted = FALSE
+    </select>
+
+    <select id="findStoredInventoryRowByNo" resultMap="TicketInventoryRowMap">
+        SELECT <include refid="TicketInventoryStoredColumns"/>
           FROM admin_ticket_inventory_day i
          WHERE i.inventory_no = #{inventoryNo}
            AND i.deleted = FALSE

@@ -4,6 +4,7 @@ import com.example.hellokitty.adminconfig.dto.ticket.TicketCalendarBatchRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryBatchUpdateResponse;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayView;
+import com.example.hellokitty.adminconfig.dto.ticket.TicketInventoryDayUpdateRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductUpsertRequest;
 import com.example.hellokitty.adminconfig.dto.ticket.TicketProductStatusUpdateRequest;
 import com.example.hellokitty.adminconfig.mapper.TicketAdminMapper;
@@ -27,6 +28,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Answers.RETURNS_DEFAULTS;
@@ -34,6 +37,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
 
 class TicketAdminRepositoryTest {
 
@@ -385,7 +389,7 @@ class TicketAdminRepositoryTest {
                         productRow("TICKET_001", skuRulesJson("TICKET_001", 6800L, 5800L)),
                         productRow("TICKET_002", skuRulesJson("TICKET_002", 7800L))
                 ));
-        when(mapper.findInventoryRowsByProductCodes(
+        when(mapper.findInventoryDisplayRowsByProductCodes(
                 eq(List.of("TICKET_001", "TICKET_002")),
                 eq(null),
                 eq(LocalDate.parse("2026-06-21")),
@@ -428,7 +432,7 @@ class TicketAdminRepositoryTest {
                     assertThat(day.saleStatus()).isEqualTo("NOT_SALEABLE");
                     assertThat(day.restrictionReason()).isEqualTo("当前日期停售");
                 });
-        verify(mapper).findInventoryRowsByProductCodes(
+        verify(mapper).findInventoryDisplayRowsByProductCodes(
                 eq(List.of("TICKET_001", "TICKET_002")),
                 eq(null),
                 eq(LocalDate.parse("2026-06-21")),
@@ -709,7 +713,7 @@ class TicketAdminRepositoryTest {
         String productCode = "HKP-PKG-FAMILY-1088";
         when(mapper.findProductsForInventory(productCode))
                 .thenReturn(List.of(productRow(productCode, skuRulesJson(productCode, 108800L))));
-        when(mapper.findInventoryRows(
+        when(mapper.findInventoryDisplayRows(
                 eq(productCode),
                 eq(null),
                 eq(LocalDate.parse("2026-11-16")),
@@ -734,6 +738,137 @@ class TicketAdminRepositoryTest {
         assertThat(response.list())
                 .extracting(TicketInventoryDayView::date)
                 .contains("2026-11-16", "2026-11-26", "2026-11-30");
+    }
+
+    @Test
+    void inventoryDaysShouldDisplayActualUsageWithoutChangingConfiguredTotal() {
+        String productCode = "HKP-TICKET-STOCK-DISPLAY";
+        when(mapper.findProductsForInventory(productCode))
+                .thenReturn(List.of(productRow(productCode, skuRulesJson(productCode, 9900L))));
+        when(mapper.findInventoryDisplayRows(eq(productCode), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(stockRow(productCode, 99999, 133, 5, 3)));
+
+        var response = repository.findInventoryDays(productCode, null, "2026-06-21", "2026-06-21", null, null, 1, 10);
+
+        assertThat(response.list()).singleElement().satisfies(day -> {
+            assertThat(day.totalStock()).isEqualTo(99999);
+            assertThat(day.soldStock()).isEqualTo(133);
+            assertThat(day.lockedStock()).isEqualTo(5);
+            assertThat(day.availableStock()).isEqualTo(99858);
+        });
+        verify(mapper, never()).findInventoryRows(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void inventoryDaysShouldClampAvailabilityWhenUsageExceedsTotal() {
+        String productCode = "HKP-TICKET-STOCK-CLAMP";
+        when(mapper.findProductsForInventory(productCode))
+                .thenReturn(List.of(productRow(productCode, skuRulesJson(productCode, 9900L))));
+        when(mapper.findInventoryDisplayRows(eq(productCode), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(stockRow(productCode, 10, 11, 6, 3)));
+
+        var response = repository.findInventoryDays(productCode, null, "2026-06-21", "2026-06-21", null, null, 1, 10);
+
+        assertThat(response.list()).singleElement().extracting(TicketInventoryDayView::availableStock).isEqualTo(0);
+    }
+
+    @Test
+    void calendarBatchShouldUseInventoryAfterActualUsage() {
+        String productCode = "HKP-TICKET-STOCK-BATCH";
+        when(mapper.findProductsForInventoryBatch(List.of(productCode)))
+                .thenReturn(List.of(productRow(productCode, skuRulesJson(productCode, 9900L))));
+        when(mapper.findInventoryDisplayRowsByProductCodes(eq(List.of(productCode)), any(), any(), any(), any(), any()))
+                .thenReturn(List.of(stockRow(productCode, 100, 11, 6, 3)));
+
+        var response = repository.findInventoryCalendarBatch(new TicketCalendarBatchRequest(
+                "MINI_PROGRAM", List.of(productCode), "2026-06-21", "2026-06-21", "2026-06-21", true
+        ));
+
+        assertThat(response.calendars().get(0).days()).singleElement().satisfies(day -> {
+            assertThat(day.availableStock()).isEqualTo(80);
+            assertThat(day.skuInventories()).singleElement().extracting("availableStock").isEqualTo(80);
+        });
+        verify(mapper, never()).findInventoryRowsByProductCodes(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void repeatedInventorySaveShouldWriteStaticCountsAndReturnActualUsage() {
+        String productCode = "HKP-TICKET-STOCK-SAVE";
+        TicketInventoryRow stored = stockRow(productCode, 100, 2, 1, 3);
+        TicketInventoryRow displayed = stockRow(productCode, 100, 11, 6, 3);
+        when(mapper.findProductRowByIdentity(productCode)).thenReturn(productRow(productCode, skuRulesJson(productCode, 9900L)));
+        when(mapper.findInventoryRowByNo(stored.inventoryNo())).thenReturn(stored);
+        when(mapper.findInventoryDisplayRowByNo(stored.inventoryNo())).thenReturn(displayed);
+        when(mapper.upsertInventoryDay(anyString(), anyString(), anyString(), any(), any(), anyLong(), anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), any(), anyString(), any()))
+                .thenReturn(1);
+        TicketInventoryDayUpdateRequest request = new TicketInventoryDayUpdateRequest(10000L, 100, 3, "published", "onSale", null, "HKP运营");
+
+        TicketInventoryDayView first = repository.updateInventoryDay(stored.inventoryNo(), request);
+        TicketInventoryDayView second = repository.updateInventoryDay(stored.inventoryNo(), request);
+
+        assertThat(first.soldStock()).isEqualTo(11);
+        assertThat(second.soldStock()).isEqualTo(11);
+        assertThat(second.lockedStock()).isEqualTo(6);
+        assertThat(second.availableStock()).isEqualTo(80);
+        verify(mapper, times(2)).upsertInventoryDay(eq(stored.inventoryNo()), eq(productCode), eq("adult"), eq(LocalDate.parse("2026-06-21")), isNull(),
+                eq(10000L), eq(100), eq(2), eq(1), eq(3), eq("published"), eq("onSale"), isNull(), eq("HKP运营"), any());
+    }
+
+    @Test
+    void inventorySaveShouldNotLowerTotalBelowActualSoldAndLocked() {
+        String productCode = "HKP-TICKET-STOCK-MINIMUM";
+        TicketInventoryRow stored = stockRow(productCode, 100, 2, 1, 3);
+        when(mapper.findProductRowByIdentity(productCode)).thenReturn(productRow(productCode, skuRulesJson(productCode, 9900L)));
+        when(mapper.findInventoryRowByNo(stored.inventoryNo())).thenReturn(stored);
+        when(mapper.findInventoryDisplayRowByNo(stored.inventoryNo()))
+                .thenReturn(stockRow(productCode, 100, 11, 6, 3), stockRow(productCode, 17, 11, 6, 3));
+        when(mapper.upsertInventoryDay(anyString(), anyString(), anyString(), any(), any(), anyLong(), anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), any(), anyString(), any()))
+                .thenReturn(1);
+
+        var response = repository.updateInventoryDay(stored.inventoryNo(), new TicketInventoryDayUpdateRequest(9900L, 1, 3, "published", "onSale", null, "HKP运营"));
+
+        assertThat(response.totalStock()).isEqualTo(17);
+        assertThat(response.availableStock()).isZero();
+        verify(mapper).upsertInventoryDay(eq(stored.inventoryNo()), eq(productCode), eq("adult"), eq(LocalDate.parse("2026-06-21")), isNull(),
+                eq(9900L), eq(17), eq(2), eq(1), eq(3), eq("published"), eq("onSale"), isNull(), eq("HKP运营"), any());
+    }
+
+    @Test
+    void inventoryBatchSaveShouldUseActualMinimumWithoutWritingUsageCounts() {
+        String productCode = "HKP-TICKET-STOCK-BATCH-SAVE";
+        TicketInventoryRow stored = stockRow(productCode, 100, 2, 1, 3);
+        when(mapper.findInventoryRowByNo(stored.inventoryNo())).thenReturn(stored);
+        when(mapper.findInventoryDisplayRowByNo(stored.inventoryNo())).thenReturn(stockRow(productCode, 100, 11, 6, 3));
+        when(mapper.updateExistingInventoryDay(anyString(), anyLong(), anyInt(), anyInt(), anyString(), anyString(), any(), anyString(), any()))
+                .thenReturn(1);
+
+        var response = repository.updateInventoryBatch(new TicketInventoryBatchUpdateRequest(
+                List.of(new TicketInventoryBatchUpdateRequest.Item(stored.inventoryNo(), stored.inventoryNo(), productCode, productCode, "adult", "2026-06-21", "2026-06-21", null,
+                        10000L, 1, null, null, null, null, "HKP运营")), "HKP运营"));
+
+        assertThat(response.updatedCount()).isEqualTo(1);
+        verify(mapper).updateExistingInventoryDay(eq(stored.inventoryNo()), eq(10000L), eq(17), eq(3), eq("published"), eq("onSale"), isNull(), eq("HKP运营"), any());
+        verify(mapper, never()).upsertInventoryDay(anyString(), anyString(), anyString(), any(), any(), anyLong(), anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), any(), anyString(), any());
+    }
+
+    @Test
+    void publishingProductShouldNotWriteRuntimeUsageToInventory() {
+        String productCode = "HKP-TICKET-STOCK-PUBLISH";
+        String skus = skuRulesJson(productCode, 9900L).replace("\"refundRule\":", "\"zhiyoubaoGoodsCode\":\"HKP-ZYB-GOODS\",\"refundRule\":");
+        when(mapper.findProductRowByIdentity(productCode)).thenReturn(productRow(productCode, skus));
+        when(mapper.updateProductStatus(eq(productCode), eq("published"), anyString(), eq("HKP运营"), any())).thenReturn(1);
+
+        var response = repository.updateProductStatus(productCode, new TicketProductStatusUpdateRequest("published", "HKP运营", "上架"));
+
+        assertThat(response.publishStatus()).isEqualTo("published");
+        verify(mapper, never()).upsertInventoryDay(anyString(), anyString(), anyString(), any(), any(), anyLong(), anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), any(), anyString(), any());
+        verify(mapper, never()).updateExistingInventoryDay(anyString(), anyLong(), anyInt(), anyInt(), anyString(), anyString(), any(), anyString(), any());
+    }
+
+    private TicketInventoryRow stockRow(String productCode, int total, int sold, int locked, int safety) {
+        TicketInventoryRow row = inventoryRow(productCode, "adult", "2026-06-21", 9900L, total, "onSale", null);
+        return new TicketInventoryRow(row.id(), row.inventoryNo(), row.productCode(), row.skuId(), row.inventoryDate(), row.timeSlot(), row.price(),
+                total, sold, locked, safety, row.publishStatus(), row.saleStatus(), row.restrictionReason(), row.operator(), row.updatedAt());
     }
 
     private TicketInstanceRow ticketRow(String status) {

@@ -123,6 +123,8 @@ public interface TicketRuntimeMapper {
 
     TicketInventoryRow findInventoryRowByNo(@Param("inventoryNo") String inventoryNo);
 
+    TicketInventoryRow findStoredInventoryRowByNo(@Param("inventoryNo") String inventoryNo);
+
     int upsertInventoryDay(
             @Param("inventoryNo") String inventoryNo,
             @Param("productCode") String productCode,

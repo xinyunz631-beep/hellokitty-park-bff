@@ -1,14 +1,44 @@
 package com.example.hellokitty.order.mapper;
 
 import org.junit.jupiter.api.Test;
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.session.Configuration;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TicketRuntimeMapperXmlTest {
+
+    @Test
+    void inventoryDisplayQueriesShouldExpandUsageJoinAndKeepStoredCountsSeparate() throws IOException {
+        Configuration configuration = new Configuration();
+        try (InputStream stream = getClass().getResourceAsStream("/mapper/TicketRuntimeMapper.xml")) {
+            assertThat(stream).isNotNull();
+            new XMLMapperBuilder(stream, configuration, "mapper/TicketRuntimeMapper.xml", configuration.getSqlFragments()).parse();
+        }
+        Map<String, Object> parameters = new HashMap<>();
+        parameters.put("productCode", "HKP-INVENTORY-USAGE");
+        parameters.put("productCodes", List.of("HKP-INVENTORY-USAGE"));
+        parameters.put("inventoryNo", "HKP-INVENTORY-USAGE~HKP-SKU~2026-10-05~default");
+        parameters.put("visitDate", LocalDate.parse("2026-10-05"));
+        String namespace = TicketRuntimeMapper.class.getName() + ".";
+        for (String method : List.of("findInventoryRows", "findInventoryRowsByProductCodes", "findInventoryRowByNo")) {
+            String sql = configuration.getMappedStatement(namespace + method).getBoundSql(parameters).getSql();
+            assertThat(sql).contains("inventory_usage.confirmed_quantity", "inventory_usage.locked_quantity");
+            assertThat(sql).contains("l.inventory_key = i.inventory_no", "l.scene_type = 'TICKET'");
+        }
+        String storedSql = configuration.getMappedStatement(namespace + "findStoredInventoryRowByNo").getBoundSql(parameters).getSql();
+        assertThat(storedSql).contains("i.sold_stock", "i.locked_stock").doesNotContain("park_order_inventory_lock");
+        String productsSql = configuration.getMappedStatement(namespace + "countProducts").getBoundSql(parameters).getSql();
+        assertThat(productsSql).contains("- inventory_usage.confirmed_quantity", "- inventory_usage.locked_quantity");
+    }
 
     @Test
     void miniProgramProductListShouldFilterBySelectedVisitDateInventory() throws IOException {
