@@ -315,6 +315,7 @@
 - 订单备注会同步更新 `park_order.remark` 最新展示值，并在 `admin_order_remark` 追加历史记录；`visibility` 支持 `internal/customer_service`，`tags` 为字符串数组。
 - 后台取消接口只处理未支付类订单，成功后写入 `park_order_status_event`；已支付、履约中或已完成订单返回 `ADMIN_ORDER_CANCEL_STATUS_INVALID`。
 - 人工退款接口只创建售后待审核单，`amountCent` 不能超过可退金额；套餐部分退后继续退剩余子项时，剩余实付为 0 允许 `amountCent=0`。真正退款由售后审核通过/完成触发订单退款链路推进。
+- 酒店订单查询与默认订单导出按计划离店日期计算完成显示：正常已支付、预约成功且所有房间有效离店日期均已到期时，`frontendOrderStatus=fulfilled`（已履约）、`fulfillmentStatus=completed`（已完成）；入住记录显示 `checkedOut`（已离店）。筛选、数量汇总和待履约统计使用同一 SQL 条件；未支付、取消、退款、售后及预订异常不被到期覆盖。这里是查询投影，数据库原始订单状态不写改、不新增任务；原始 `orderStatus` 字段仍保留原状态，展示与导出业务状态使用 `frontendOrderStatus`。
 - 票务人工退款可传 `refundItems=[{lineNo,quantity}]`：金额可按所选行实付分摊建议，售后 payload 回写 `refundItems/requestedItems/requestedQuantity`；门票行按所选数量向智游宝退票，快速通行仅落本地申请。不传 `refundItems` 时保持整单申请兼容。
 - 订单详情 `items[]` 增补 `lineNo/refundedQuantity/refundableQuantity/canRefund`，供管理端勾选可退行与数量。
 - 普通智游宝门票整单已退票、尚未资金退款时，后台详情仍开放原商品行的 `refundableQuantity/canRefund/canAfterSale`，允许管理员通过人工退款申请补退资金；票履约及 `refundedQuantity` 保留真实退票事实。仅有实付、每行退票数量齐全且无成功/在途资金退款的普通票适用，套餐、年卡、本地快速通和未知退款状态不开放；申请及审核执行复核同一资格，超过原购买数量拒绝。前端沿用现有可退行筛选，无需修改。

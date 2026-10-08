@@ -445,6 +445,94 @@
         )
     </sql>
 
+    <!-- dateText 仅由本 XML 的固定 include property 提供；先校验真实年月日再转换。 -->
+    <sql id="SafeHotelStayDateExpression">
+        CASE WHEN (${dateText}) ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$' THEN
+            CASE WHEN SUBSTRING((${dateText}) FROM 1 FOR 4)::int &gt;= 1 THEN
+                CASE WHEN SUBSTRING((${dateText}) FROM 9 FOR 2)::int &lt;= EXTRACT(DAY FROM (
+                    make_date(SUBSTRING((${dateText}) FROM 1 FOR 4)::int,
+                              SUBSTRING((${dateText}) FROM 6 FOR 2)::int, 1)
+                    + INTERVAL '1 month' - INTERVAL '1 day'
+                )) THEN (${dateText})::date END
+            END
+        END
+    </sql>
+
+    <sql id="LatestHotelBookingStatusExpression">
+        COALESCE((
+            SELECT hotel_booking.fulfillment_status
+              FROM park_order_fulfillment hotel_booking
+             WHERE hotel_booking.order_no = o.order_no
+               AND hotel_booking.scene_type = 'HOTEL'
+               AND hotel_booking.fulfillment_type = 'HOTEL_BOOKING'
+             ORDER BY hotel_booking.created_at DESC, hotel_booking.id DESC
+             LIMIT 1
+        ), '')
+    </sql>
+
+    <sql id="HotelPaidReservationPredicate">
+        COALESCE(o.scene_type, '') = 'HOTEL'
+        AND o.paid_at IS NOT NULL
+        AND COALESCE(o.order_status, '') IN ('PAID', 'WAIT_USE', 'FULFILLING', 'FULFILLED', 'USED', 'COMPLETED')
+        AND COALESCE(o.fulfillment_status, '') IN ('WAIT_USE', 'SUCCESS', 'FULFILLED')
+        AND COALESCE(o.refund_status, 'NONE') = 'NONE'
+        AND NOT EXISTS (
+            SELECT 1 FROM admin_order_aftersale hotel_aftersale
+             WHERE hotel_aftersale.order_no = o.order_no
+               AND hotel_aftersale.deleted = FALSE
+               AND hotel_aftersale.aftersale_status IN ('pendingReview', 'processing', 'approved')
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM park_order_refund hotel_refund
+             WHERE hotel_refund.order_no = o.order_no
+               AND COALESCE(hotel_refund.refund_status, '') NOT IN ('FAILED', 'REJECTED')
+        )
+        AND NOT (<include refid="ActiveOrderRiskExistsExpression"/>)
+        AND <include refid="LatestHotelBookingStatusExpression"/> = 'SUCCESS'
+    </sql>
+
+    <sql id="HotelReservationExceptionPredicate">
+        COALESCE(o.fulfillment_status, '') = 'FAILED'
+        OR <include refid="LatestHotelBookingStatusExpression"/> IN ('FAILED', 'CANCELED', 'REFUNDED')
+        OR (<include refid="ActiveOrderRiskExistsExpression"/>)
+        OR EXISTS (
+            SELECT 1 FROM admin_order_aftersale hotel_aftersale
+             WHERE hotel_aftersale.order_no = o.order_no
+               AND hotel_aftersale.deleted = FALSE
+               AND hotel_aftersale.aftersale_status IN ('pendingReview', 'processing', 'approved')
+        )
+    </sql>
+
+    <sql id="HotelAllRoomsCheckedOutPredicate">
+        EXISTS (
+            SELECT 1 FROM park_order_item hotel_room
+             WHERE hotel_room.order_no = o.order_no AND hotel_room.item_type = 'HOTEL_ROOM'
+        )
+        AND NOT EXISTS (
+            SELECT 1
+              FROM park_order_item hotel_room
+              CROSS JOIN LATERAL (
+                  SELECT <include refid="SafeHotelStayDateExpression">
+                      <property name="dateText" value="hotel_room.attributes -&gt;&gt; 'checkInDate'"/>
+                  </include> AS check_in_date,
+                  <include refid="SafeHotelStayDateExpression">
+                      <property name="dateText" value="hotel_room.attributes -&gt;&gt; 'checkOutDate'"/>
+                  </include> AS check_out_date
+              ) hotel_room_dates
+             WHERE hotel_room.order_no = o.order_no AND hotel_room.item_type = 'HOTEL_ROOM'
+               AND (hotel_room_dates.check_in_date IS NULL
+                    OR hotel_room_dates.check_out_date IS NULL
+                    OR hotel_room_dates.check_out_date &lt;= hotel_room_dates.check_in_date
+                    OR hotel_room_dates.check_out_date &gt; CURRENT_DATE)
+        )
+    </sql>
+
+    <sql id="HotelCheckedOutOrderPredicate">
+        o.order_status IN ('WAIT_USE', 'FULFILLING')
+        AND (<include refid="HotelPaidReservationPredicate"/>)
+        AND (<include refid="HotelAllRoomsCheckedOutPredicate"/>)
+    </sql>
+
     <sql id="FrontendOrderStatusExpression">
         CASE
             WHEN o.order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pendingPayment'
@@ -454,6 +542,7 @@
                 OR (<include refid="ActiveRefundAftersaleExistsExpression"/>) THEN 'refunding'
             WHEN o.order_status = 'PART_REFUNDED'
                 OR COALESCE(o.refund_status, 'NONE') = 'PART_REFUNDED' THEN 'partRefunded'
+            WHEN (<include refid="HotelCheckedOutOrderPredicate"/>) THEN 'fulfilled'
             WHEN o.order_status = 'PAID' THEN 'paid'
             WHEN o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'fulfilling'
             WHEN o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'fulfilled'
@@ -515,6 +604,7 @@
             WHEN o.scene_type = 'TICKET' AND o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'used'
             WHEN o.scene_type = 'MALL' AND o.order_status IN ('FULFILLING', 'WAIT_USE', 'PART_USED') THEN 'shipping'
             WHEN o.scene_type = 'MALL' AND o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'received'
+            WHEN (<include refid="HotelCheckedOutOrderPredicate"/>) THEN 'completed'
             WHEN o.scene_type = 'HOTEL' AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE') THEN 'reserved'
             WHEN o.scene_type = 'HOTEL' AND o.order_status IN ('FULFILLED', 'USED', 'COMPLETED') THEN 'completed'
             WHEN o.scene_type = 'DINING' AND o.order_status IN ('PAID', 'FULFILLED', 'USED', 'COMPLETED') THEN 'completed'
@@ -1659,6 +1749,7 @@
                      FROM park_order o
                     WHERE o.deleted = FALSE
                       AND o.order_status IN ('PAID', 'FULFILLING', 'WAIT_USE', 'PART_USED')
+                      AND NOT COALESCE((<include refid="HotelCheckedOutOrderPredicate"/>), FALSE)
                       <if test="businessType != null">
                         AND <include refid="BusinessTypeExpression"/> = #{businessType}
                       </if>
@@ -3193,16 +3284,15 @@
                    i.item_name AS room_name,
                    o.contact_name AS guest_name,
                    o.contact_phone AS guest_mobile,
-                   CASE
-                       WHEN COALESCE(i.attributes-&gt;&gt;'checkInDate', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-                           THEN i.attributes-&gt;&gt;'checkInDate'
-                       ELSE NULL
-                   END AS check_in_date,
-                   CASE
-                       WHEN COALESCE(i.attributes-&gt;&gt;'checkOutDate', '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-                           THEN i.attributes-&gt;&gt;'checkOutDate'
-                       ELSE NULL
-                   END AS check_out_date,
+                   <include refid="SafeHotelStayDateExpression">
+                       <property name="dateText" value="i.attributes -&gt;&gt; 'checkInDate'"/>
+                   </include> AS check_in_date,
+                   <include refid="SafeHotelStayDateExpression">
+                       <property name="dateText" value="i.attributes -&gt;&gt; 'checkOutDate'"/>
+                   </include> AS check_out_date,
+                   (<include refid="HotelPaidReservationPredicate"/>) AS has_paid_reservation,
+                   (<include refid="HotelReservationExceptionPredicate"/>) AS has_reservation_exception,
+                   o.paid_at,
                    o.order_status,
                    o.refund_status,
                    o.payable_amount_cent AS paid_amount_cent
@@ -3234,6 +3324,10 @@
                        WHEN order_status IN ('CANCELED', 'CLOSED') THEN 'cancelled'
                        WHEN order_status IN ('REFUND_REQUESTED', 'REFUNDING', 'PART_REFUNDED', 'REFUNDED', 'AFTER_SALE')
                            OR COALESCE(refund_status, 'NONE') IN ('REQUESTED', 'PROCESSING', 'PART_REFUNDED', 'REFUNDED', 'REJECTED') THEN 'exception'
+                       WHEN paid_at IS NULL OR order_status IN ('PENDING_PAYMENT', 'PAYING') THEN 'pending'
+                       WHEN COALESCE(has_reservation_exception, FALSE) THEN 'exception'
+                       WHEN NOT COALESCE(has_paid_reservation, FALSE) THEN 'pending'
+                       WHEN check_in_date IS NULL OR check_out_date IS NULL OR check_out_date &lt;= check_in_date THEN 'pending'
                        WHEN check_in_date IS NOT NULL AND CURRENT_DATE &lt; check_in_date::date THEN 'pending'
                        WHEN check_in_date IS NOT NULL AND check_out_date IS NOT NULL
                            AND CURRENT_DATE &gt;= check_in_date::date

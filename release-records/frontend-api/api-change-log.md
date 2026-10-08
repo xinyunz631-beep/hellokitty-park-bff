@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-10-08 | [酒店离店日期到期的查询与导出完成显示](changes/2026-10-08-hotel-checkout-order-display.md) | 管理后台、订单导出 | 查询状态投影修复 | `/api/admin-config/orders`、`/orders/{id}`、订单导出、`/orders/fulfillment/hotel-stays` | 正常酒店订单所有房间到计划离店日后显示已履约/已完成；入住显示已离店，筛选汇总一致，无任务或数据库状态写入 | 待发生产 `admin-config` |
 | 2026-10-05 | [票务库存统计合并真实订单占用](changes/2026-10-05-ticket-inventory-order-usage.md) | 后台、小程序 | 库存统计修复 | `/api/admin-config/ticket/inventory`、票务日历及 `calendar-batch`、商品列表 | 已售/锁定合并实际订单库存数量，可售与下单口径一致；保存库存不重复计数，前端无需改 | 待发生产 `admin-config,order` |
 | 2026-10-05 | [夜公园提前票与当日票按日期分流](changes/2026-10-05-night-ticket-advance-purchase.md) | 小程序 | 日期可售修复 | `/api/bff/tickets/products`、商品日历及 `calendar-batch`、票务下单 | 无当日标记的夜票只售未来日期，当日票只售今天；列表、日历和下单一致，前端无需改 | 待发生产 `order` |
 | 2026-10-04 | [智游宝普通单码展示页解析兼容](changes/2026-10-04-zhiyoubao-single-code-image.md) | 小程序 | 图片解析修复 | `GET /api/bff/orders/{orderNo}`、`GET /api/bff/orders/{orderNo}/detail`；内部 `GET /api/thirdparty/order/zhiyoubao/orders/{orderCode}/code-images` | 普通展示页直接引用二维码图片时可返回 1 张真实码图，保留多码流程；前端无需改 | 待发生产 `thirdparty` |
