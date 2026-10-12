@@ -19,6 +19,7 @@ import com.example.hellokitty.common.order.OrderConfirmReceiveRequest;
 import com.example.hellokitty.common.order.OrderConfirmReceiveResponse;
 import com.example.hellokitty.common.order.OrderConfirmResponse;
 import com.example.hellokitty.common.order.OrderCreateResult;
+import com.example.hellokitty.common.order.OrderItemView;
 import com.example.hellokitty.common.order.OrderOperationResponse;
 import com.example.hellokitty.common.order.OrderPageResult;
 import com.example.hellokitty.common.order.OrderPaymentRequest;
@@ -65,6 +66,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -83,6 +85,10 @@ public class BffOrderController {
     };
 
     private static final List<String> ORDER_SCENES = List.of("TICKET", "MALL", "HOTEL");
+
+    private static final String WECHAT_TICKET_PARK_SUFFIX = "-安吉Hello Kitty乐园";
+
+    private static final int WECHAT_DESCRIPTION_MAX_CODE_POINTS = 127;
 
     private static final java.time.ZoneId DEFAULT_ZONE = java.time.ZoneId.of("Asia/Shanghai");
 
@@ -1014,13 +1020,124 @@ public class BffOrderController {
         payload.put("sceneType", order.sceneType());
         payload.put("channel", paymentChannel);
         payload.put("amountCent", order.payableAmountCent());
-        payload.put("subject", order.sceneType() + "订单 " + order.orderNo());
+        payload.put("subject", paymentSubject(order, paymentChannel));
         payload.put("description", "Hello Kitty Park 小程序订单");
+        if ("WECHAT".equalsIgnoreCase(paymentChannel)) {
+            payload.put("attach", paymentAttach(order));
+        }
+        if ("WECHAT".equalsIgnoreCase(paymentChannel) && "TICKET".equalsIgnoreCase(order.sceneType())) {
+            List<Map<String, Object>> goodsDetails = wechatTicketGoodsDetails(order);
+            if (!goodsDetails.isEmpty()) {
+                payload.put("goodsDetails", goodsDetails);
+            }
+        }
         payload.put("appId", appId);
         payload.put("userUuid", user.externalUserId());
         payload.put("channelOpenId", user.externalUserId());
         payload.put("payerId", user.externalUserId());
         return payload;
+    }
+
+    private String paymentSubject(OrderView order, String paymentChannel) {
+        String orderSubject = order.sceneType() + "订单 " + order.orderNo();
+        if (!"WECHAT".equalsIgnoreCase(paymentChannel) || !"TICKET".equalsIgnoreCase(order.sceneType())) {
+            return orderSubject;
+        }
+
+        String productDetails = order.items() == null ? "" : order.items().stream()
+                .filter(Objects::nonNull)
+                .filter(item -> StringUtils.hasText(item.itemName()))
+                .map(this::wechatTicketItemDescription)
+                .filter(StringUtils::hasText)
+                .collect(Collectors.joining("、"));
+        if (!StringUtils.hasText(productDetails)) {
+            return orderSubject;
+        }
+        return truncateWechatDescription(productDetails);
+    }
+
+    private String paymentAttach(OrderView order) {
+        String orderData = "orderNo=" + order.orderNo();
+        String goods = order.items() == null ? "" : order.items().stream()
+                .filter(Objects::nonNull)
+                .filter(item -> StringUtils.hasText(item.itemName()))
+                .map(item -> item.itemName().trim() + (item.quantity() > 1 ? "×" + item.quantity() : ""))
+                .collect(Collectors.joining("、"));
+        if (StringUtils.hasText(goods)) {
+            orderData += ";goods=" + goods;
+        }
+        return truncateWechatAttach(orderData);
+    }
+
+    private String wechatTicketItemDescription(OrderItemView item) {
+        String itemName = item.itemName().trim();
+        String parkSuffix = WECHAT_TICKET_PARK_SUFFIX;
+        if (itemName.contains("安吉Hello Kitty乐园") && !itemName.endsWith(WECHAT_TICKET_PARK_SUFFIX)) {
+            parkSuffix = "";
+        }
+        String quantity = item.quantity() > 1 ? "×" + item.quantity() : "";
+
+        if (itemName.endsWith(WECHAT_TICKET_PARK_SUFFIX)) {
+            itemName = itemName.substring(0, itemName.length() - WECHAT_TICKET_PARK_SUFFIX.length());
+        }
+        return itemName + quantity + parkSuffix;
+    }
+
+    private String truncateWechatDescription(String description) {
+        return truncateWithEllipsis(description, WECHAT_DESCRIPTION_MAX_CODE_POINTS);
+    }
+
+    private List<Map<String, Object>> wechatTicketGoodsDetails(OrderView order) {
+        if (order.items() == null || order.items().isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, Object>> goodsDetails = new ArrayList<>();
+        for (OrderItemView item : order.items()) {
+            if (item == null || !StringUtils.hasText(item.itemName()) || item.quantity() < 1 || item.unitPriceCent() < 0) {
+                continue;
+            }
+            Map<String, Object> goodsDetail = new LinkedHashMap<>();
+            goodsDetail.put("merchantGoodsId", wechatMerchantGoodsId(item, goodsDetails.size() + 1));
+            goodsDetail.put("goodsName", truncateWithEllipsis(item.itemName().trim(), 256));
+            goodsDetail.put("quantity", item.quantity());
+            goodsDetail.put("unitPriceCent", item.unitPriceCent());
+            goodsDetails.add(goodsDetail);
+        }
+        return List.copyOf(goodsDetails);
+    }
+
+    private String wechatMerchantGoodsId(OrderItemView item, int sequence) {
+        String source = StringUtils.hasText(item.itemId()) ? item.itemId() : item.lineNo();
+        String normalized = source == null ? "" : source.trim().replaceAll("[^A-Za-z0-9_-]", "_");
+        if (!StringUtils.hasText(normalized)) {
+            normalized = "HKP-GOODS-" + sequence;
+        }
+        return normalized.length() <= 32 ? normalized : normalized.substring(0, 32);
+    }
+
+    private String truncateWithEllipsis(String value, int maxCodePoints) {
+        int codePointCount = value.codePointCount(0, value.length());
+        if (codePointCount <= maxCodePoints) {
+            return value;
+        }
+        int endIndex = value.offsetByCodePoints(0, maxCodePoints - 1);
+        return value.substring(0, endIndex) + "…";
+    }
+
+    private String truncateWechatAttach(String value) {
+        if (value.length() <= 128 && value.codePointCount(0, value.length()) <= 128) {
+            return value;
+        }
+        int maxBodyLength = 127;
+        int endIndex = 0;
+        while (endIndex < value.length()) {
+            int nextLength = Character.charCount(value.codePointAt(endIndex));
+            if (endIndex + nextLength > maxBodyLength) {
+                break;
+            }
+            endIndex += nextLength;
+        }
+        return value.substring(0, endIndex) + "…";
     }
 
     private OrderListTimeWindow orderListTimeWindow(String startAt, String endAt) {

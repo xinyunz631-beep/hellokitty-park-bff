@@ -4,6 +4,7 @@ import com.example.hellokitty.pay.domain.PaymentChannel;
 import com.example.hellokitty.pay.domain.PaymentRecord;
 import com.example.hellokitty.pay.dto.PaymentCallbackResult;
 import com.example.hellokitty.pay.dto.PaymentQueryResult;
+import com.example.hellokitty.pay.dto.PrepayRequest;
 import com.example.hellokitty.pay.dto.RefundRequest;
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -23,6 +24,13 @@ public interface PaymentProvider {
      * 向渠道发起预支付。
      */
     ChannelPrepayResult prepay(PaymentRecord record);
+
+    /**
+     * 向渠道发起预支付，并允许渠道适配器读取额外的下单明细。
+     */
+    default ChannelPrepayResult prepay(PaymentRecord record, PrepayRequest request) {
+        return prepay(record);
+    }
 
     /**
      * 向渠道发起退款。
