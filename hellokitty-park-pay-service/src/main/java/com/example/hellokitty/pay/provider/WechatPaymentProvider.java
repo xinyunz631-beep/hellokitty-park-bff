@@ -7,6 +7,8 @@ import com.example.hellokitty.pay.domain.PaymentRecord;
 import com.example.hellokitty.pay.domain.PaymentStatus;
 import com.example.hellokitty.pay.dto.PaymentCallbackResult;
 import com.example.hellokitty.pay.dto.PaymentQueryResult;
+import com.example.hellokitty.pay.dto.PrepayGoodsDetail;
+import com.example.hellokitty.pay.dto.PrepayRequest;
 import com.example.hellokitty.pay.dto.RefundRequest;
 import com.wechat.pay.java.core.Config;
 import com.wechat.pay.java.core.RSAAutoCertificateConfig;
@@ -18,6 +20,8 @@ import com.wechat.pay.java.core.notification.RSAPublicKeyNotificationConfig;
 import com.wechat.pay.java.core.notification.RequestParam;
 import com.wechat.pay.java.service.payments.jsapi.JsapiServiceExtension;
 import com.wechat.pay.java.service.payments.jsapi.model.Amount;
+import com.wechat.pay.java.service.payments.jsapi.model.Detail;
+import com.wechat.pay.java.service.payments.jsapi.model.GoodsDetail;
 import com.wechat.pay.java.service.payments.jsapi.model.Payer;
 import com.wechat.pay.java.service.payments.jsapi.model.PrepayWithRequestPaymentResponse;
 import com.wechat.pay.java.service.payments.jsapi.model.QueryOrderByOutTradeNoRequest;
@@ -37,6 +41,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -63,6 +68,11 @@ public class WechatPaymentProvider implements PaymentProvider {
 
     @Override
     public ChannelPrepayResult prepay(PaymentRecord record) {
+        return prepay(record, null);
+    }
+
+    @Override
+    public ChannelPrepayResult prepay(PaymentRecord record, PrepayRequest prepayRequest) {
         PayProperties.Wechat wechat = properties.resolveWechat(record.getSceneType());
         String appId = wechat.getAppId();
         assertConfigured(wechat, record.getSceneType(), appId);
@@ -73,21 +83,7 @@ public class WechatPaymentProvider implements PaymentProvider {
                 .build();
 
         com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest request =
-                new com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest();
-        request.setAppid(appId);
-        request.setMchid(wechat.getMchId());
-        request.setDescription(record.getSubject());
-        request.setOutTradeNo(record.getPayNo());
-        request.setNotifyUrl(wechat.getNotifyUrl());
-
-        Amount amount = new Amount();
-        amount.setTotal(Math.toIntExact(record.getAmountCent()));
-        amount.setCurrency(record.getCurrency());
-        request.setAmount(amount);
-
-        Payer payer = new Payer();
-        payer.setOpenid(payerIdentity(record));
-        request.setPayer(payer);
+                buildWechatPrepayRequest(record, prepayRequest, wechat, appId);
 
         PrepayWithRequestPaymentResponse response = service.prepayWithRequestPayment(request);
         Map<String, Object> params = new LinkedHashMap<>();
@@ -104,6 +100,59 @@ public class WechatPaymentProvider implements PaymentProvider {
                 params,
                 toJson(params)
         );
+    }
+
+    com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest buildWechatPrepayRequest(
+            PaymentRecord record,
+            PrepayRequest prepayRequest,
+            PayProperties.Wechat wechat,
+            String appId
+    ) {
+        com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest request =
+                new com.wechat.pay.java.service.payments.jsapi.model.PrepayRequest();
+        request.setAppid(appId);
+        request.setMchid(wechat.getMchId());
+        request.setDescription(record.getSubject());
+        request.setOutTradeNo(record.getPayNo());
+        request.setNotifyUrl(wechat.getNotifyUrl());
+        if (prepayRequest != null && StringUtils.hasText(prepayRequest.attach())) {
+            request.setAttach(prepayRequest.attach());
+        }
+
+        Amount amount = new Amount();
+        amount.setTotal(Math.toIntExact(record.getAmountCent()));
+        amount.setCurrency(record.getCurrency());
+        request.setAmount(amount);
+
+        Payer payer = new Payer();
+        payer.setOpenid(payerIdentity(record));
+        request.setPayer(payer);
+        Detail detail = "TICKET".equalsIgnoreCase(record.getSceneType())
+                ? toWechatDetail(prepayRequest == null ? null : prepayRequest.goodsDetails())
+                : null;
+        if (detail != null) {
+            request.setDetail(detail);
+        }
+        return request;
+    }
+
+    static Detail toWechatDetail(List<PrepayGoodsDetail> goodsDetails) {
+        if (goodsDetails == null || goodsDetails.isEmpty()) {
+            return null;
+        }
+        List<GoodsDetail> details = goodsDetails.stream()
+                .map(item -> {
+                    GoodsDetail goodsDetail = new GoodsDetail();
+                    goodsDetail.setMerchantGoodsId(item.merchantGoodsId());
+                    goodsDetail.setGoodsName(item.goodsName());
+                    goodsDetail.setQuantity(item.quantity());
+                    goodsDetail.setUnitPrice(Math.toIntExact(item.unitPriceCent()));
+                    return goodsDetail;
+                })
+                .toList();
+        Detail detail = new Detail();
+        detail.setGoodsDetail(details);
+        return detail;
     }
 
     @Override

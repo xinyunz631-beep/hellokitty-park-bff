@@ -389,7 +389,7 @@ public class PayService {
 
         PaymentProvider provider = providerRouter.get(request.channel());
         try {
-            ChannelPrepayResult result = provider.prepay(record);
+            ChannelPrepayResult result = provider.prepay(record, request);
             String paymentParams = toJson(result.paymentParams());
             markPrepay(payNo, result.channelTradeNo(), result.channelPrepayId(), paymentParams);
             paymentOperationLogService.record(
@@ -831,10 +831,12 @@ public class PayService {
         payload.put("amountCent", request.amountCent());
         payload.put("subject", request.subject());
         payload.put("description", request.description());
+        payload.put("attach", request.attach());
         payload.put("appId", request.appId());
         payload.put("userUuid", request.userUuid());
         payload.put("channelOpenId", request.channelOpenId());
         payload.put("payerId", request.payerId());
+        payload.put("goodsDetails", request.goodsDetails());
         return payload;
     }
 

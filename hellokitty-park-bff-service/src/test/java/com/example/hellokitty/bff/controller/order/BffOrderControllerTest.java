@@ -101,7 +101,41 @@ class BffOrderControllerTest {
                 "TKT20260625170100ABCDEF01",
                 "TICKET",
                 OffsetDateTime.parse("2026-06-25T17:01:00+08:00"),
-                OffsetDateTime.parse("2026-06-25T17:01:00+08:00")
+                OffsetDateTime.parse("2026-06-25T17:01:00+08:00"),
+                List.of(new OrderItemView(
+                        "LINE-1",
+                        "11060",
+                        "TICKET",
+                        "十周年单人年卡",
+                        "annualCard",
+                        "brand",
+                        100L,
+                        1,
+                        100L,
+                        Map.of()
+                ), new OrderItemView(
+                        "LINE-2",
+                        "11061",
+                        "TICKET",
+                        "二日票-安吉Hello Kitty乐园",
+                        "ticket",
+                        "brand",
+                        100L,
+                        2,
+                        200L,
+                        Map.of()
+                ), new OrderItemView(
+                        "LINE-3",
+                        "11062",
+                        "TICKET",
+                        "儿童票".repeat(50),
+                        "ticket",
+                        "brand",
+                        100L,
+                        1,
+                        100L,
+                        Map.of()
+                ))
         );
         OrderConfirmResponse confirmation = new OrderConfirmResponse(
                 "TICKET",
@@ -168,6 +202,25 @@ class BffOrderControllerTest {
         verify(payClient).prepay(argThat(payload ->
                 "TKT20260625170100ABCDEF01".equals(payload.get("orderNo"))
                         && "WECHAT".equals(payload.get("channel"))
+                        && String.valueOf(payload.get("subject")).startsWith("十周年单人年卡-安吉Hello Kitty乐园、")
+                        && String.valueOf(payload.get("subject")).contains("二日票×2-安吉Hello Kitty乐园、")
+                        && String.valueOf(payload.get("subject")).endsWith("…")
+                        && String.valueOf(payload.get("subject")).codePointCount(
+                                0,
+                                String.valueOf(payload.get("subject")).length()
+                        ) <= 127
+                        && String.valueOf(payload.get("attach")).startsWith(
+                                "orderNo=TKT20260625170100ABCDEF01;goods=十周年单人年卡、"
+                        )
+                        && String.valueOf(payload.get("attach")).endsWith("…")
+                        && String.valueOf(payload.get("attach")).length() <= 128
+                        && payload.get("goodsDetails") instanceof List<?> goodsDetails
+                        && goodsDetails.size() == 3
+                        && goodsDetails.get(0) instanceof Map<?, ?> firstGoodsDetail
+                        && "11060".equals(firstGoodsDetail.get("merchantGoodsId"))
+                        && "十周年单人年卡".equals(firstGoodsDetail.get("goodsName"))
+                        && Integer.valueOf(1).equals(firstGoodsDetail.get("quantity"))
+                        && Long.valueOf(100L).equals(firstGoodsDetail.get("unitPriceCent"))
         ));
         verify(orderClient).paymentStarted(
                 eq("TKT20260625170100ABCDEF01"),
@@ -342,31 +395,31 @@ class BffOrderControllerTest {
                 Instant.parse("2026-06-20T15:00:00Z")
         );
         OrderView pendingOrder = buildOrder(
-                "TKT20260620150000ABCDEF01",
-                "TICKET",
+                "MAL20260620150000ABCDEF01",
+                "MALL",
                 OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
                 OffsetDateTime.parse("2026-06-20T15:00:00+08:00")
         );
         OrderView payingOrder = buildOrder(
-                "TKT20260620150000ABCDEF01",
-                "TICKET",
+                "MAL20260620150000ABCDEF01",
+                "MALL",
                 OffsetDateTime.parse("2026-06-20T15:00:00+08:00"),
                 OffsetDateTime.parse("2026-06-20T15:00:01+08:00")
         );
 
-        when(orderClient.detail("TKT20260620150000ABCDEF01", "external-user-1"))
+        when(orderClient.detail("MAL20260620150000ABCDEF01", "external-user-1"))
                 .thenReturn(ApiResponse.ok(pendingOrder));
         when(payClient.prepay(any()))
                 .thenReturn(ApiResponse.ok(Map.of("payNo", "PAY20260620150000ABCDEF01")));
         when(orderClient.paymentStarted(
-                eq("TKT20260620150000ABCDEF01"),
+                eq("MAL20260620150000ABCDEF01"),
                 eq("external-user-1"),
                 any(OrderPaymentStartedRequest.class)
         )).thenReturn(ApiResponse.ok(payingOrder));
 
         ApiResponse<BffOrderController.BffOrderPaymentResponse> response = controller.pay(
                 user,
-                "TKT20260620150000ABCDEF01",
+                "MAL20260620150000ABCDEF01",
                 new OrderPaymentRequest("wechat", "wx72b9e08ce45d3e79")
         );
 
@@ -374,6 +427,9 @@ class BffOrderControllerTest {
         verify(payClient).prepay(argThat(payload ->
                 "wx72b9e08ce45d3e79".equals(payload.get("appId"))
                         && "WECHAT".equals(payload.get("channel"))
+                        && "MALL订单 MAL20260620150000ABCDEF01".equals(payload.get("subject"))
+                        && "orderNo=MAL20260620150000ABCDEF01".equals(payload.get("attach"))
+                        && !payload.containsKey("goodsDetails")
         ));
     }
 
@@ -1479,6 +1535,16 @@ class BffOrderControllerTest {
         return buildOrder(orderNo, sceneType, "PENDING_PAYMENT", createdAt, updatedAt);
     }
 
+    private OrderView buildOrder(
+            String orderNo,
+            String sceneType,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            List<OrderItemView> items
+    ) {
+        return buildOrder(orderNo, sceneType, "PENDING_PAYMENT", createdAt, updatedAt, items);
+    }
+
     private OrderStatusSnapshotView ticketSnapshot(
             String orderStatus,
             String fulfillmentStatus,
@@ -1731,6 +1797,17 @@ class BffOrderControllerTest {
             OffsetDateTime createdAt,
             OffsetDateTime updatedAt
     ) {
+        return buildOrder(orderNo, sceneType, orderStatus, createdAt, updatedAt, List.of());
+    }
+
+    private OrderView buildOrder(
+            String orderNo,
+            String sceneType,
+            String orderStatus,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            List<OrderItemView> items
+    ) {
         return new OrderView(
                 orderNo,
                 "external-user-1",
@@ -1752,7 +1829,7 @@ class BffOrderControllerTest {
                 "13800000000",
                 null,
                 Map.of(),
-                List.of(),
+                items,
                 List.of(),
                 List.of(),
                 null,

@@ -1,20 +1,71 @@
 package com.example.hellokitty.pay.provider;
 
 import com.example.hellokitty.pay.config.PayProperties;
+import com.example.hellokitty.pay.domain.PaymentChannel;
+import com.example.hellokitty.pay.domain.PaymentRecord;
+import com.example.hellokitty.pay.dto.PrepayGoodsDetail;
+import com.example.hellokitty.pay.dto.PrepayRequest;
 import com.wechat.pay.java.core.Config;
 import com.wechat.pay.java.core.RSAPublicKeyConfig;
 import com.wechat.pay.java.core.notification.NotificationConfig;
 import com.wechat.pay.java.core.notification.RSAPublicKeyNotificationConfig;
+import com.wechat.pay.java.service.payments.jsapi.model.Detail;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.util.Base64;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class WechatPaymentProviderTest {
+
+    @Test
+    void shouldMapTicketDescriptionAttachAndGoodsDetailsToWechatRequest() {
+        WechatPaymentProvider provider = new WechatPaymentProvider(
+                new PayProperties(),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        PayProperties.Wechat wechat = new PayProperties.Wechat();
+        wechat.setMchId("1483212702");
+        wechat.setNotifyUrl("https://example.com/pay/notify");
+        PaymentRecord record = new PaymentRecord();
+        record.setSceneType("TICKET");
+        record.setPayNo("PAY20261012153045a1b2c3d4e5f6");
+        record.setSubject("十周年单人年卡-安吉Hello Kitty乐园");
+        record.setAmountCent(25600L);
+        record.setCurrency("CNY");
+        record.setChannelOpenId("wx-open-id");
+        PrepayRequest prepayRequest = new PrepayRequest(
+                "TKT202610120001",
+                "TICKET",
+                PaymentChannel.WECHAT,
+                25600L,
+                "十周年单人年卡-安吉Hello Kitty乐园",
+                "Hello Kitty Park 小程序订单",
+                "orderNo=TKT202610120001;goods=十周年单人年卡",
+                "wx-mini-app",
+                "member-uuid",
+                "wx-open-id",
+                "wx-open-id",
+                List.of(new PrepayGoodsDetail("11060", "十周年单人年卡", 2, 12800L))
+        );
+
+        var request = provider.buildWechatPrepayRequest(record, prepayRequest, wechat, "wx-mini-app");
+
+        assertThat(request.getDescription()).isEqualTo("十周年单人年卡-安吉Hello Kitty乐园");
+        assertThat(request.getAttach()).isEqualTo("orderNo=TKT202610120001;goods=十周年单人年卡");
+        assertThat(request.getOutTradeNo()).isEqualTo("PAY20261012153045a1b2c3d4e5f6");
+        Detail detail = request.getDetail();
+        assertThat(detail).isNotNull();
+        assertThat(detail.getGoodsDetail()).hasSize(1);
+        assertThat(detail.getGoodsDetail().get(0).getMerchantGoodsId()).isEqualTo("11060");
+        assertThat(detail.getGoodsDetail().get(0).getGoodsName()).isEqualTo("十周年单人年卡");
+        assertThat(detail.getGoodsDetail().get(0).getQuantity()).isEqualTo(2);
+        assertThat(detail.getGoodsDetail().get(0).getUnitPrice()).isEqualTo(12800);
+    }
 
     @Test
     void shouldBuildWechatPayPublicKeyConfigsForHotelMerchant() throws Exception {
