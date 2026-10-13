@@ -788,6 +788,48 @@ class OrderAdminRepositoryTest {
     }
 
     @Test
+    void auditAftersaleRefundsRemainderWhenPriorRefundNoExists() {
+        AftersaleRow aftersale = aftersaleRow(
+                "{\"requestedAmount\":10000,\"approvedAmount\":10000,\"backendRefundNo\":\"RF-HKP-TICKET\"}"
+        );
+        when(mapper.findAftersaleByIdentity("AS-1")).thenReturn(aftersale);
+        when(mapper.findOrderByIdentity("ORD-1")).thenReturn(orderRow(
+                "PART_REFUNDED",
+                "partRefunded",
+                "paid",
+                "PART_REFUNDED",
+                5800L,
+                "RF-HKP-TICKET",
+                "PFR-HKP-TICKET"
+        ));
+        when(orderClient.refund(eq("ORD-1"), eq("member-openid-001"), eq("ADMIN"), eq(HKP_ADMIN_OPERATOR), any()))
+                .thenReturn(ApiResponse.ok(Map.of(
+                        "orderNo", "ORD-1",
+                        "operation", "REFUND",
+                        "status", "REFUNDED",
+                        "message", "退款成功"
+                )));
+        when(mapper.updateAftersale(eq("AS-1"), eq("completed"), anyString(), eq(HKP_ADMIN_OPERATOR), any()))
+                .thenReturn(1);
+
+        repository.auditAftersale("AS-1", Map.of(
+                "aftersaleStatus", "approved",
+                "approvedAmount", 10000,
+                "remark", "同意退剩余金额"
+        ), HKP_ADMIN_OPERATOR);
+
+        ArgumentCaptor<OrderRefundRequest> requestCaptor = ArgumentCaptor.forClass(OrderRefundRequest.class);
+        verify(orderClient).refund(
+                eq("ORD-1"),
+                eq("member-openid-001"),
+                eq("ADMIN"),
+                eq(HKP_ADMIN_OPERATOR),
+                requestCaptor.capture()
+        );
+        assertThat(requestCaptor.getValue().refundAmountCent()).isEqualTo(4200L);
+    }
+
+    @Test
     void aftersalesDisplaysSystemOperatorsInChineseAndKeepsCodes() {
         OffsetDateTime updatedAt = OffsetDateTime.parse("2026-07-16T14:06:20+08:00");
         when(mapper.countAftersales(isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))

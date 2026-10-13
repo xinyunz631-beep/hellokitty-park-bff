@@ -446,12 +446,18 @@ public class OrderAdminRepository {
             return;
         }
         OrderRow order = resolveOrder(row.orderNo());
-        if (payload.get("orderRefundResult") instanceof Map<?, ?> || StringUtils.hasText(text(payload.get("backendRefundNo")))) {
+        long refundableAmount = Math.max(order.payableAmountCent() - Math.max(order.refundAmountCent(), 0L), 0L);
+        boolean priorRefund = payload.get("orderRefundResult") instanceof Map<?, ?>
+                || StringUtils.hasText(text(payload.get("backendRefundNo")));
+        // 智游宝先退了门票并写过退款单时，速享卡等剩余金额仍要继续退，不能直接收口。
+        if (priorRefund && refundableAmount <= 0) {
             hydrateAftersaleRefundPayload(payload, order, null, null);
             return;
         }
-        long refundableAmount = Math.max(order.payableAmountCent() - order.refundAmountCent(), 0);
         long amountCent = refundAmountCent(payload, refundableAmount);
+        if (priorRefund) {
+            amountCent = Math.min(amountCent, refundableAmount);
+        }
         if (amountCent <= 0) {
             throw new BizException("ADMIN_ORDER_AMOUNT_INVALID", "退款金额必须大于 0");
         }

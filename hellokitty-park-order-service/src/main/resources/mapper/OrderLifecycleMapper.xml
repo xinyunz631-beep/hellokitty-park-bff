@@ -1148,6 +1148,14 @@
            AND UPPER(COALESCE(refund_status, '')) IN ('SUCCESS', 'REFUNDED', 'SUCCEEDED')
     </select>
 
+    <select id="findSuccessfulRefundLineNos" resultType="string">
+        SELECT line_nos::text
+          FROM park_order_refund
+         WHERE order_no = #{orderNo}
+           AND UPPER(COALESCE(refund_status, '')) IN ('SUCCESS', 'REFUNDED', 'SUCCEEDED')
+           AND line_nos IS NOT NULL
+    </select>
+
     <select id="findRefundByNo" resultMap="RefundRowMap">
         SELECT refund_no,
                refund_status,

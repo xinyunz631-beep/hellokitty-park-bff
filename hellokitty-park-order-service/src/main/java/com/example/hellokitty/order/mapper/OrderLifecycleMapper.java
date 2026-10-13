@@ -336,6 +336,8 @@ public interface OrderLifecycleMapper {
 
     Long sumSuccessfulRefundAmountCent(@Param("orderNo") String orderNo);
 
+    List<String> findSuccessfulRefundLineNos(@Param("orderNo") String orderNo);
+
     RefundRow findRefundByNo(@Param("refundNo") String refundNo);
 
     StatusEventRow findLatestRelevantStatusEvent(@Param("orderNo") String orderNo);
