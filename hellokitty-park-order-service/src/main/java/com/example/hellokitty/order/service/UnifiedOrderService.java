@@ -1800,7 +1800,11 @@ public class UnifiedOrderService {
             Map<String, Object> payRefund
     ) {
         List<OrderLifecycleMapper.OrderItemRow> items = lifecycleMapper.findOrderItems(row.orderNo());
-        String refundStatus = refund.refundAmountCent() >= row.payableAmountCent() ? "REFUNDED" : "PART_REFUNDED";
+        long settledBefore = Math.max(alreadyRefundedAmountCent(row), 0L);
+        long thisAmount = Math.max(refund.refundAmountCent(), 0L);
+        boolean currentAlreadyCounted = "SUCCESS".equalsIgnoreCase(firstNonBlank(refund.refundStatus()));
+        long cumulativeRefunded = currentAlreadyCounted ? settledBefore : settledBefore + thisAmount;
+        String refundStatus = cumulativeRefunded >= row.payableAmountCent() ? "REFUNDED" : "PART_REFUNDED";
         Map<String, Object> payload = payloadMapOf(refund.thirdpartyPayload());
         payload.put("pay", payRefund == null ? Map.of() : payRefund);
         if (requiresShendaBill(row)) {
@@ -3495,9 +3499,7 @@ public class UnifiedOrderService {
         String orderStatus = firstNonBlank(row.orderStatus()).toUpperCase(Locale.ROOT);
         String refundStatus = firstNonBlank(row.refundStatus()).toUpperCase(Locale.ROOT);
         return "REFUNDED".equals(orderStatus)
-                || "PART_REFUNDED".equals(orderStatus)
-                || "REFUNDED".equals(refundStatus)
-                || "PART_REFUNDED".equals(refundStatus);
+                || "REFUNDED".equals(refundStatus);
     }
 
     /**
@@ -10796,6 +10798,18 @@ public class UnifiedOrderService {
      * 整单退款中/已退完不可再申请；PART_REFUNDED 仍可对剩余可退行继续申请。
      */
 
+    private Set<String> successfulRefundLineNos(String orderNo) {
+        List<String> raw = lifecycleMapper.findSuccessfulRefundLineNos(orderNo);
+        if (raw == null || raw.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> lines = new LinkedHashSet<>();
+        for (String json : raw) {
+            lines.addAll(stringListOf(json));
+        }
+        return lines;
+    }
+
     private long alreadyRefundedAmountCent(OrderLifecycleMapper.OrderRow row) {
         if (row == null || !StringUtils.hasText(row.orderNo())) {
             return 0L;
@@ -11487,6 +11501,8 @@ public class UnifiedOrderService {
                 && lifecycleMapper.isFullyReturnedZhiyoubaoOrderAwaitingMoney(row.orderNo());
         boolean allowAlreadyRefundedZhiyoubaoLines = adminReturnedTicketRefund
                 || OrderRefundSource.ZHIYOUBAO.code().equalsIgnoreCase(operatorType);
+        boolean adminCatchUp = Set.of("ADMIN", "SYSTEM").contains(firstNonBlank(operatorType, "USER").toUpperCase(Locale.ROOT));
+        Set<String> moneyRefundedLines = adminCatchUp ? successfulRefundLineNos(row.orderNo()) : Set.of();
         Map<String, Integer> refundableByLine = refundableQuantityByLine(row.orderNo(), items);
         Map<String, Integer> normalized = new LinkedHashMap<>();
         for (Map.Entry<String, Integer> entry : requested.entrySet()) {
@@ -11514,6 +11530,17 @@ public class UnifiedOrderService {
                     throw new BizException("ORDER_REFUND_ITEM_INVALID", "商品行 " + lineNo + " 退款数量超过可退数量");
                 }
                 normalized.put(lineNo, Math.min(catchUpQty, Math.max(item.quantity(), 1)));
+                continue;
+            }
+            if (refundable <= 0 && adminCatchUp && moneyRefundedLines.contains(lineNo)) {
+                continue;
+            }
+            if (refundable <= 0 && adminCatchUp && item != null && isLocalFastPassItem(item)) {
+                int catchUpQty = quantity == Integer.MAX_VALUE ? Math.max(item.quantity(), 1) : quantity;
+                if (catchUpQty > Math.max(item.quantity(), 1)) {
+                    throw new BizException("ORDER_REFUND_ITEM_INVALID", "商品行 " + lineNo + " 退款数量超过可退数量");
+                }
+                normalized.put(lineNo, catchUpQty);
                 continue;
             }
             if (refundable <= 0) {
