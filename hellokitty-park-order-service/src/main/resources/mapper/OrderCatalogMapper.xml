@@ -280,7 +280,22 @@
             i.inventory_no AS inventory_key,
             p.hotel_id AS item_id,
             i.rate_plan_id AS sku_id,
-            CONCAT(p.hotel_name, ' ', r.title_template, ' ', rp.title, ' ', i.inventory_date::text) AS item_name,
+            CONCAT_WS(
+                ' ',
+                NULLIF(btrim(p.hotel_name), ''),
+                NULLIF(btrim(r.title_template), ''),
+                CASE
+                    WHEN NULLIF(btrim(rp.title), '') IS NULL THEN NULL
+                    WHEN btrim(rp.title) = btrim(COALESCE(r.title_template, '')) THEN NULL
+                    WHEN NULLIF(btrim(r.title_template), '') IS NOT NULL
+                         AND (
+                             position(btrim(rp.title) in btrim(r.title_template)) > 0
+                             OR position(btrim(r.title_template) in btrim(rp.title)) > 0
+                         ) THEN NULL
+                    ELSE btrim(rp.title)
+                END,
+                i.inventory_date::text
+            ) AS item_name,
             'HOTEL_ROOM' AS item_type,
             r.room_type_id AS category_id,
             p.hotel_id AS brand_id,

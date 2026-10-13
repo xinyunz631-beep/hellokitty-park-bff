@@ -3907,7 +3907,7 @@ public class UnifiedOrderService {
                     required(selection.lineNo(), "lineNo"),
                     first.itemId(),
                     "HOTEL_ROOM",
-                    first.itemName().replace(" " + checkInDate, ""),
+                    hotelStayItemName(attributes, first.itemName().replace(" " + checkInDate, "")),
                     first.categoryId(),
                     first.brandId(),
                     nightlyTotal,
@@ -3916,6 +3916,34 @@ public class UnifiedOrderService {
             );
             items.add(item);
         }
+    }
+
+    /**
+     * 酒店商品名按酒店、房型、价格方案去重拼接。房型标题和价格方案标题相同时只保留一遍。
+     */
+    static String hotelStayItemName(Map<String, String> attributes, String fallback) {
+        String name = "";
+        String[] parts = attributes == null
+                ? new String[0]
+                : new String[] {attributes.get("hotelName"), attributes.get("roomTitle"), attributes.get("ratePlanTitle")};
+        for (String part : parts) {
+            if (!StringUtils.hasText(part)) {
+                continue;
+            }
+            String trimmed = part.trim();
+            if (!StringUtils.hasText(name)) {
+                name = trimmed;
+                continue;
+            }
+            if (name.contains(trimmed) || trimmed.contains(name)) {
+                if (trimmed.length() > name.length()) {
+                    name = trimmed;
+                }
+                continue;
+            }
+            name = name + " " + trimmed;
+        }
+        return StringUtils.hasText(name) ? name : fallback;
     }
 
     private long normalizeFreight(OrderUnifiedRequest request, String sceneType) {

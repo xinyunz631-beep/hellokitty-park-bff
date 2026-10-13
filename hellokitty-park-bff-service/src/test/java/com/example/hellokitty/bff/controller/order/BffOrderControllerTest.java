@@ -213,7 +213,7 @@ class BffOrderControllerTest {
                                 "orderNo=TKT20260625170100ABCDEF01;goods=十周年单人年卡、"
                         )
                         && String.valueOf(payload.get("attach")).endsWith("…")
-                        && String.valueOf(payload.get("attach")).length() <= 128
+                        && String.valueOf(payload.get("attach")).getBytes(StandardCharsets.UTF_8).length <= 128
                         && payload.get("goodsDetails") instanceof List<?> goodsDetails
                         && goodsDetails.size() == 3
                         && goodsDetails.get(0) instanceof Map<?, ?> firstGoodsDetail
@@ -431,6 +431,129 @@ class BffOrderControllerTest {
                         && "orderNo=MAL20260620150000ABCDEF01".equals(payload.get("attach"))
                         && !payload.containsKey("goodsDetails")
         ));
+    }
+
+    @Test
+    void payShouldCollapseRepeatedHotelTitleAndTruncateAttachByUtf8Bytes() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                mock(PromotionClient.class),
+                payClient,
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx3db156506a4975a5",
+                "token-1",
+                Instant.parse("2026-10-13T05:36:00Z")
+        );
+        String duplicatedName = "安吉银润锦江城堡酒店 景观亲子房1晚+2大1小门票 景观亲子房1晚+2大1小门票";
+        OrderView pendingOrder = buildOrder(
+                "HTL2026101313360670085222Y",
+                "HOTEL",
+                OffsetDateTime.parse("2026-10-13T13:36:06+08:00"),
+                OffsetDateTime.parse("2026-10-13T13:36:06+08:00"),
+                List.of(new OrderItemView(
+                        "LINE-1",
+                        "CastleHotel",
+                        "HOTEL_ROOM",
+                        duplicatedName,
+                        "room_11032",
+                        "CastleHotel",
+                        88800L,
+                        1,
+                        88800L,
+                        Map.of()
+                ))
+        );
+        when(orderClient.detail("HTL2026101313360670085222Y", "external-user-1"))
+                .thenReturn(ApiResponse.ok(pendingOrder));
+        when(payClient.prepay(any())).thenReturn(ApiResponse.ok(Map.of("payNo", "PAY202610131336060ecc9a85218c")));
+        when(orderClient.paymentStarted(eq("HTL2026101313360670085222Y"), eq("external-user-1"), any(OrderPaymentStartedRequest.class)))
+                .thenReturn(ApiResponse.ok(pendingOrder));
+
+        ApiResponse<BffOrderController.BffOrderPaymentResponse> response = controller.pay(
+                user,
+                "HTL2026101313360670085222Y",
+                new OrderPaymentRequest("wechat", "wx3db156506a4975a5")
+        );
+
+        assertThat(response.success()).isTrue();
+        verify(payClient).prepay(argThat(payload -> {
+            String attach = String.valueOf(payload.get("attach"));
+            String expected = "orderNo=HTL2026101313360670085222Y;goods=安吉银润锦江城堡酒店 景观亲子房1晚+2大1小门票";
+            return expected.equals(attach)
+                    && attach.getBytes(StandardCharsets.UTF_8).length <= 128
+                    && attach.indexOf("景观亲子房1晚+2大1小门票") == attach.lastIndexOf("景观亲子房1晚+2大1小门票");
+        }));
+    }
+
+    @Test
+    void payShouldTruncateChineseAttachThatFitsCharacterLimitButExceedsUtf8Bytes() {
+        OrderClient orderClient = mock(OrderClient.class);
+        PayClient payClient = mock(PayClient.class);
+        BffOrderController controller = new BffOrderController(
+                orderClient,
+                mock(PromotionClient.class),
+                payClient,
+                mock(MemberClient.class),
+                mock(MiniProgramAuthService.class),
+                JsonMapper.builder().findAndAddModules().build()
+        );
+        AuthenticatedUser user = new AuthenticatedUser(
+                "subject-1",
+                MiniProgramPlatform.WECHAT,
+                "external-user-1",
+                "wx3db156506a4975a5",
+                "token-1",
+                Instant.parse("2026-10-13T05:36:00Z")
+        );
+        String longChineseName = "景观亲子房".repeat(6);
+        OrderView pendingOrder = buildOrder(
+                "HTL2026101313360670085222Z",
+                "HOTEL",
+                OffsetDateTime.parse("2026-10-13T13:36:06+08:00"),
+                OffsetDateTime.parse("2026-10-13T13:36:06+08:00"),
+                List.of(new OrderItemView(
+                        "LINE-1",
+                        "CastleHotel",
+                        "HOTEL_ROOM",
+                        longChineseName,
+                        "room_11032",
+                        "CastleHotel",
+                        88800L,
+                        1,
+                        88800L,
+                        Map.of()
+                ))
+        );
+        when(orderClient.detail("HTL2026101313360670085222Z", "external-user-1"))
+                .thenReturn(ApiResponse.ok(pendingOrder));
+        when(payClient.prepay(any())).thenReturn(ApiResponse.ok(Map.of("payNo", "PAY202610131336060ecc9a85218d")));
+        when(orderClient.paymentStarted(eq("HTL2026101313360670085222Z"), eq("external-user-1"), any(OrderPaymentStartedRequest.class)))
+                .thenReturn(ApiResponse.ok(pendingOrder));
+        String rawAttach = "orderNo=HTL2026101313360670085222Z;goods=" + longChineseName;
+        assertThat(rawAttach.length()).isLessThanOrEqualTo(128);
+        assertThat(rawAttach.getBytes(StandardCharsets.UTF_8).length).isGreaterThan(128);
+
+        controller.pay(
+                user,
+                "HTL2026101313360670085222Z",
+                new OrderPaymentRequest("wechat", "wx3db156506a4975a5")
+        );
+
+        verify(payClient).prepay(argThat(payload -> {
+            String attach = String.valueOf(payload.get("attach"));
+            return attach.getBytes(StandardCharsets.UTF_8).length <= 128
+                    && attach.endsWith("…")
+                    && attach.length() < rawAttach.length();
+        }));
     }
 
     @Test

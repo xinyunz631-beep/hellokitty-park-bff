@@ -53,9 +53,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -89,6 +91,11 @@ public class BffOrderController {
     private static final String WECHAT_TICKET_PARK_SUFFIX = "-安吉Hello Kitty乐园";
 
     private static final int WECHAT_DESCRIPTION_MAX_CODE_POINTS = 127;
+
+    /** 微信 attach 上限是 128 个 UTF-8 字节，省略号「…」占 3 字节。 */
+    private static final int WECHAT_ATTACH_MAX_BYTES = 128;
+
+    private static final int WECHAT_ATTACH_ELLIPSIS_BYTES = "…".getBytes(StandardCharsets.UTF_8).length;
 
     private static final java.time.ZoneId DEFAULT_ZONE = java.time.ZoneId.of("Asia/Shanghai");
 
@@ -1061,7 +1068,8 @@ public class BffOrderController {
         String goods = order.items() == null ? "" : order.items().stream()
                 .filter(Objects::nonNull)
                 .filter(item -> StringUtils.hasText(item.itemName()))
-                .map(item -> item.itemName().trim() + (item.quantity() > 1 ? "×" + item.quantity() : ""))
+                .map(item -> collapseRepeatedSegments(item.itemName().trim())
+                        + (item.quantity() > 1 ? "×" + item.quantity() : ""))
                 .collect(Collectors.joining("、"));
         if (StringUtils.hasText(goods)) {
             orderData += ";goods=" + goods;
@@ -1125,19 +1133,54 @@ public class BffOrderController {
     }
 
     private String truncateWechatAttach(String value) {
-        if (value.length() <= 128 && value.codePointCount(0, value.length()) <= 128) {
+        if (value.getBytes(StandardCharsets.UTF_8).length <= WECHAT_ATTACH_MAX_BYTES) {
             return value;
         }
-        int maxBodyLength = 127;
+        int budget = WECHAT_ATTACH_MAX_BYTES - WECHAT_ATTACH_ELLIPSIS_BYTES;
         int endIndex = 0;
+        int usedBytes = 0;
         while (endIndex < value.length()) {
-            int nextLength = Character.charCount(value.codePointAt(endIndex));
-            if (endIndex + nextLength > maxBodyLength) {
+            int codePoint = value.codePointAt(endIndex);
+            int charCount = Character.charCount(codePoint);
+            int nextBytes = value.substring(endIndex, endIndex + charCount).getBytes(StandardCharsets.UTF_8).length;
+            if (usedBytes + nextBytes > budget) {
                 break;
             }
-            endIndex += nextLength;
+            usedBytes += nextBytes;
+            endIndex += charCount;
         }
         return value.substring(0, endIndex) + "…";
+    }
+
+    /**
+     * 去掉末尾重复片段。酒店房型标题和价格方案标题相同时，商品名会被拼成两遍。
+     */
+    private String collapseRepeatedSegments(String value) {
+        String trimmed = value.trim().replaceAll("\\s+", " ");
+        String[] parts = trimmed.split(" ");
+        int end = parts.length;
+        boolean changed = true;
+        while (changed && end >= 2) {
+            changed = false;
+            for (int size = 1; size * 2 <= end; size++) {
+                boolean repeated = true;
+                for (int index = 0; index < size; index++) {
+                    if (!parts[end - size + index].equals(parts[end - 2 * size + index])) {
+                        repeated = false;
+                        break;
+                    }
+                }
+                if (repeated) {
+                    end -= size;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (end == parts.length) {
+            return trimmed;
+        }
+        return String.join(" ", Arrays.copyOf(parts, end));
     }
 
     private OrderListTimeWindow orderListTimeWindow(String startAt, String endAt) {
