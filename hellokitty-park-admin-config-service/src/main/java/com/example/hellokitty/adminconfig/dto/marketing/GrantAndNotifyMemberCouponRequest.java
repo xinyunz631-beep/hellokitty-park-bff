@@ -16,7 +16,10 @@ public record GrantAndNotifyMemberCouponRequest(
         @Schema(description = "请求幂等键；同 key 同参数只发券一次，并复用首次通知回执", example = "HKP-MKT-20261023-01")
         String idempotencyKey,
 
-        @Schema(description = "微信模板字段数据，字段键由 thirdparty Nacos allowlist 校验")
+        @Schema(
+                description = "coupon-issued 对应官方微信模板 H0eITDitKIaBfCCbO3CnIWm7iqDtTwAg1SS_S-wf2oc。thing1=券名，amount2=优惠券金额文案（如5折），time3=优惠券截止时间（实际发券实例 valid_end_at，领取后31天动态计算），thing4=温馨提示/适用说明，time6=获取时间（实际发券时间/issued_at）。时间字段必须随本次发券动态生成，不得写固定截止日期；字段名由 thirdparty Nacos allowlist 校验。",
+                example = "{\"thing1\":{\"value\":\"单人门票5折券\"},\"amount2\":{\"value\":\"5折\"},\"time3\":{\"value\":\"<券实例实际截止时间>\"},\"thing4\":{\"value\":\"仅限单张工作日成人票可用\"},\"time6\":{\"value\":\"<本次实际发券时间>\"}}"
+        )
         Map<String, Map<String, String>> data,
 
         @Schema(description = "小程序内跳转路径")

@@ -119,12 +119,13 @@ hellokitty:
         # templateKey 是内部 allowlist key；templateId、data 字段集合须匹配微信后台已审核模板。
         templates:
           coupon-issued:
-            template-id: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_TEMPLATE_ID:}
+            template-id: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_TEMPLATE_ID:H0eITDitKIaBfCCbO3CnIWm7iqDtTwAg1SS_S-wf2oc}
             page: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_PAGE:}
             miniprogram-state: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_STATE:}
             lang: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_LANG:}
-            allowed-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_ALLOWED_DATA_FIELDS:[]}
-            required-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_REQUIRED_DATA_FIELDS:[]}
+            # thing* 为文本，amount* 为金额，time* 为时间；对应的业务标签以微信公众平台模板配置为准。
+            allowed-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_ALLOWED_DATA_FIELDS:thing1,amount2,time3,thing4,time6}
+            required-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_REQUIRED_DATA_FIELDS:thing1,amount2,time3,thing4,time6}
     alert:
       feishu:
         # 深大等三方接口调用异常时的飞书告警（interactive 卡片，与 xxl-job 告警同一个应用机器人）。

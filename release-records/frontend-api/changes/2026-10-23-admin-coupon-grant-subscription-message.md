@@ -25,7 +25,9 @@
 - `memberNo` 是唯一用户定位字段；服务端从启用中的 `crm_member_profile` 解析 `platform/app_id/external_user_id`，只允许微信身份。
 - `couponTemplateId` 使用优惠券模板编号。单次只发 1 张券。
 - `idempotencyKey` 必填，最多 160 个字符。相同 key、相同请求参数重放时复用已有券和消息回执；相同 key 携带不同请求参数返回 `ADMIN_MARKETING_COUPON_NOTIFICATION_IDEMPOTENCY_CONFLICT`。
-- `data` 为微信模板字段键到 `{ "value": "..." }` 的映射，最多 20 项；字段允许列表、必填字段和具体模板 ID 由 thirdparty-service 的 Nacos `coupon-issued` allowlist 管理，不让管理端请求传模板 ID 或密钥。
+- `coupon-issued` 对应官方微信模板 ID：`H0eITDitKIaBfCCbO3CnIWm7iqDtTwAg1SS_S-wf2oc`；该 ID 属于 thirdparty-service 的 Nacos allowlist 配置，不作为管理端请求参数。
+- `data` 为微信模板字段键到 `{ "value": "..." }` 的映射，最多 20 项：`thing1` 为券名“单人门票5折券”；`amount2` 为优惠券金额文案“5折”（券模板 `discountRate=5`）；`time3` 为优惠券截止时间，取实际发券实例 `valid_end_at`（领取后 31 天动态计算）；`thing4` 为温馨提示/适用说明“仅限单张工作日成人票可用”；`time6` 为获取时间，取实际发券时间 `issued_at`。时间字段必须来自本次发券时间/券实例有效期，不能写死某个截止日期。
+- 模板字段允许列表和必填字段由 thirdparty-service 的 Nacos `coupon-issued` allowlist 校验；调用方不要传密钥。
 - `lang?` 仅允许 `zh_CN`、`zh_TW` 或 `en`，与微信订阅消息接口约定一致。
 - 首次发券前调用只读 preflight 校验 AppID、模板配置和消息字段；预检不通过时不发券。
 
