@@ -120,9 +120,9 @@ hellokitty:
         templates:
           coupon-issued:
             template-id: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_TEMPLATE_ID:H0eITDitKIaBfCCbO3CnIWm7iqDtTwAg1SS_S-wf2oc}
-            page: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_PAGE:}
-            miniprogram-state: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_STATE:}
-            lang: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_LANG:}
+            page: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_PAGE:pkg-member/pages/coupons/index}
+            miniprogram-state: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_STATE:formal}
+            lang: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_LANG:zh_CN}
             # thing* 为文本，amount* 为金额，time* 为时间；对应的业务标签以微信公众平台模板配置为准。
             allowed-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_ALLOWED_DATA_FIELDS:thing1,amount2,time3,thing4,time6}
             required-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_REQUIRED_DATA_FIELDS:thing1,amount2,time3,thing4,time6}
