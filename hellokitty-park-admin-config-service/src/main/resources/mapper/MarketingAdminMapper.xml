@@ -416,6 +416,31 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="MemberMiniProgramIdentityRowMap" type="com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper$MemberMiniProgramIdentityRow">
+        <constructor>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="platform" javaType="java.lang.String"/>
+            <arg column="app_id" javaType="java.lang.String"/>
+            <arg column="external_user_id" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="CouponNotificationOperationRowMap" type="com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper$CouponNotificationOperationRow">
+        <constructor>
+            <arg column="idempotency_key" javaType="java.lang.String"/>
+            <arg column="request_fingerprint" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="coupon_template_id" javaType="java.lang.String"/>
+            <arg column="coupon_task_no" javaType="java.lang.String"/>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="coupon_status" javaType="java.lang.String"/>
+            <arg column="message_status" javaType="java.lang.String"/>
+            <arg column="message_id" javaType="java.lang.String"/>
+            <arg column="message_error_code" javaType="java.lang.String"/>
+            <arg column="message_error_message" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
     <select id="findMemberProfileByPhone" resultMap="MemberProfileRowMap">
         SELECT
             member_no,
@@ -443,6 +468,68 @@
          ORDER BY updated_at DESC, id DESC
          LIMIT 1
     </select>
+
+    <select id="findMemberMiniProgramIdentityByMemberNo" resultMap="MemberMiniProgramIdentityRowMap">
+        SELECT member_no, platform, app_id, external_user_id
+          FROM crm_member_profile
+         WHERE deleted = FALSE
+           AND status = 'ENABLED'
+           AND member_no = #{memberNo}
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 1
+    </select>
+
+    <insert id="insertCouponNotificationOperationIfAbsent">
+        INSERT INTO admin_marketing_coupon_notification_operation (
+            idempotency_key, request_fingerprint, member_no, coupon_template_id,
+            coupon_status, message_status, created_at, updated_at, version
+        ) VALUES (
+            #{idempotencyKey}, #{requestFingerprint}, #{memberNo}, #{couponTemplateId},
+            'PENDING', 'NOT_ATTEMPTED', #{now}, #{now}, 0
+        )
+        ON CONFLICT (idempotency_key) DO NOTHING
+    </insert>
+
+    <select id="findCouponNotificationOperation" resultMap="CouponNotificationOperationRowMap">
+        SELECT idempotency_key, request_fingerprint, member_no, coupon_template_id,
+               coupon_task_no, coupon_no, coupon_status, message_status, message_id,
+               message_error_code, message_error_message
+          FROM admin_marketing_coupon_notification_operation
+         WHERE idempotency_key = #{idempotencyKey}
+    </select>
+
+    <select id="findCouponNotificationOperationForUpdate" resultMap="CouponNotificationOperationRowMap">
+        SELECT idempotency_key, request_fingerprint, member_no, coupon_template_id,
+               coupon_task_no, coupon_no, coupon_status, message_status, message_id,
+               message_error_code, message_error_message
+          FROM admin_marketing_coupon_notification_operation
+         WHERE idempotency_key = #{idempotencyKey}
+         FOR UPDATE
+    </select>
+
+    <update id="updateCouponNotificationCouponResult">
+        UPDATE admin_marketing_coupon_notification_operation
+           SET coupon_task_no = COALESCE(#{couponTaskNo}, ''),
+               coupon_no = COALESCE(#{couponNo}, ''),
+               coupon_status = #{couponStatus},
+               updated_at = #{now},
+               version = version + 1
+         WHERE idempotency_key = #{idempotencyKey}
+           AND coupon_status = 'PENDING'
+    </update>
+
+    <update id="updateCouponNotificationMessageResult">
+        UPDATE admin_marketing_coupon_notification_operation
+           SET message_status = #{messageStatus},
+               message_id = COALESCE(#{messageId}, ''),
+               message_error_code = COALESCE(#{messageErrorCode}, ''),
+               message_error_message = COALESCE(#{messageErrorMessage}, ''),
+               updated_at = #{now},
+               version = version + 1
+         WHERE idempotency_key = #{idempotencyKey}
+           AND coupon_status = 'ISSUED'
+           AND message_status <> 'SENT'
+    </update>
 
     <select id="findMemberProfilesByPhones" resultMap="MemberProfileRowMap">
         SELECT
