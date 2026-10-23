@@ -114,7 +114,7 @@ hellokitty:
         token-refresh-margin: ${WECHAT_MINIPROGRAM_TOKEN_REFRESH_MARGIN:5m}
         # AppSecret 只允许在服务端 Nacos/环境变量中配置，不通过内部 API 传递。
         apps:
-          - app-id: ${WECHAT_MINIPROGRAM_APP_ID:}
+          - app-id: ${WECHAT_MINIPROGRAM_APP_ID:wx3db156506a4975a5}
             app-secret: ${WECHAT_MINIPROGRAM_APP_SECRET:}
         # templateKey 是内部 allowlist key；templateId、data 字段集合须匹配微信后台已审核模板。
         templates:
