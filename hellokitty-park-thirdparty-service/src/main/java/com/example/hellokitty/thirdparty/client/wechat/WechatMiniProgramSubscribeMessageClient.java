@@ -49,7 +49,7 @@ public class WechatMiniProgramSubscribeMessageClient {
 
     private static final String VENDOR = "WECHAT";
 
-    private static final MediaType STABLE_TOKEN_CONTENT_TYPE =
+    private static final MediaType WECHAT_JSON_CONTENT_TYPE =
             MediaType.parseMediaType("application/json;charset=UTF-8");
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
@@ -208,6 +208,14 @@ public class WechatMiniProgramSubscribeMessageClient {
         }
         payload.put("data", request.data());
 
+        byte[] requestBody;
+        try {
+            // Jackson emits UTF-8 JSON bytes; supplying the exact byte length avoids chunked transfer encoding.
+            requestBody = objectMapper.writeValueAsBytes(payload);
+        } catch (JacksonException exception) {
+            throw new BizException("WECHAT_SUBSCRIBE_MESSAGE_REQUEST_INVALID", "微信订阅消息请求序列化失败");
+        }
+
         String endpointForLog = requireText(properties.getSubscribeMessageSendUrl(),
                 "微信订阅消息发送地址未配置");
         Map<String, Object> sanitizedRequest = sendRequestLogPayload(
@@ -225,18 +233,25 @@ public class WechatMiniProgramSubscribeMessageClient {
                     .toUri();
             httpResult = restClient().post()
                     .uri(sendUri)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
+                    .headers(headers -> {
+                        headers.setContentType(WECHAT_JSON_CONTENT_TYPE);
+                        headers.setContentLength(requestBody.length);
+                    })
+                    .body(requestBody)
                     .exchange((outboundRequest, response) -> new HttpResult(
                             response.getStatusCode().value(),
                             response.getBody() == null ? "" : new String(
-                                    response.getBody().readAllBytes(), StandardCharsets.UTF_8)
+                                    response.getBody().readAllBytes(), StandardCharsets.UTF_8),
+                            requestTransportSummary(outboundRequest.getHeaders(), requestBody.length),
+                            responseTransportSummary(response.getHeaders(), response.getStatusCode().value())
                     ));
         } catch (RuntimeException exception) {
-            saveSendCallLog(templateKey, endpointForLog, sanitizedRequest, null, "FAILED",
+            saveSendCallLog(templateKey, endpointForLog,
+                    withTransportSummary(sanitizedRequest, plannedRequestTransportSummary(requestBody.length)),
+                    noHttpResponseTransportSummary(), "FAILED",
                     null, "WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN", "transport_error", start);
-            log.warn("thirdparty.wechat.subscribe-message.http.unknown templateKey={} appId={} errorType={}",
-                    templateKey, request.appId(), exception.getClass().getSimpleName());
+            log.warn("thirdparty.wechat.subscribe-message.http.unknown templateKey={} appId={} requestContentLength={} requestTransferEncoding={} errorType={}",
+                    templateKey, request.appId(), requestBody.length, "absent", exception.getClass().getSimpleName());
             throw new BizException(
                     "WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN",
                     "微信订阅消息请求未收到可靠回执；请核查调用记录后再处理"
@@ -247,11 +262,14 @@ public class WechatMiniProgramSubscribeMessageClient {
         try {
             responseFields = parseJsonObject(httpResult.body());
         } catch (BizException exception) {
-            saveSendCallLog(templateKey, endpointForLog, sanitizedRequest,
-                    Map.of("httpStatus", httpResult.statusCode()), "FAILED", null,
+            saveSendCallLog(templateKey, endpointForLog,
+                    withTransportSummary(sanitizedRequest, httpResult.requestTransportSummary()),
+                    httpResult.responseTransportSummary(), "FAILED", null,
                     "WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN", "response_invalid", start);
-            log.warn("thirdparty.wechat.subscribe-message.http.unknown templateKey={} appId={} httpStatus={}",
-                    templateKey, request.appId(), httpResult.statusCode());
+            log.warn("thirdparty.wechat.subscribe-message.http.unknown templateKey={} appId={} requestContentLength={} requestTransferEncoding={} httpStatus={} responseContentType={}",
+                    templateKey, request.appId(), httpResult.requestTransportSummary().get("contentLength"),
+                    httpResult.requestTransportSummary().get("transferEncoding"), httpResult.statusCode(),
+                    httpResult.responseTransportSummary().get("contentType"));
             throw new BizException(
                     "WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN",
                     "微信订阅消息响应格式异常；请核查调用记录后再处理"
@@ -259,9 +277,12 @@ public class WechatMiniProgramSubscribeMessageClient {
         }
 
         Integer errcode = integerValue(responseFields.get("errcode"));
+        Map<String, Object> safeResponseSummary = new LinkedHashMap<>(httpResult.responseTransportSummary());
+        safeResponseSummary.putAll(responseSummary(responseFields, httpResult.statusCode()));
         if (errcode == null) {
-            saveSendCallLog(templateKey, endpointForLog, sanitizedRequest,
-                    responseSummary(responseFields, httpResult.statusCode()), "FAILED", null,
+            saveSendCallLog(templateKey, endpointForLog,
+                    withTransportSummary(sanitizedRequest, httpResult.requestTransportSummary()),
+                    safeResponseSummary, "FAILED", null,
                     "WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN", "errcode_missing", start);
             throw new BizException(
                     "WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN",
@@ -271,9 +292,9 @@ public class WechatMiniProgramSubscribeMessageClient {
 
         String errmsg = textValue(responseFields.get("errmsg"));
         String msgid = textValue(responseFields.get("msgid"));
-        Map<String, Object> responseSummary = responseSummary(responseFields, httpResult.statusCode());
         if (httpResult.statusCode() < 200 || httpResult.statusCode() >= 300) {
-            saveSendCallLog(templateKey, endpointForLog, sanitizedRequest, responseSummary,
+            saveSendCallLog(templateKey, endpointForLog,
+                    withTransportSummary(sanitizedRequest, httpResult.requestTransportSummary()), safeResponseSummary,
                     "FAILED", String.valueOf(errcode), "WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN",
                     "http_status_not_success", start);
             throw new BizException(
@@ -283,13 +304,15 @@ public class WechatMiniProgramSubscribeMessageClient {
         }
 
         if (errcode == 0) {
-            saveSendCallLog(templateKey, endpointForLog, sanitizedRequest, responseSummary,
+            saveSendCallLog(templateKey, endpointForLog,
+                    withTransportSummary(sanitizedRequest, httpResult.requestTransportSummary()), safeResponseSummary,
                     "SUCCESS", String.valueOf(errcode), null, null, start);
             log.info("thirdparty.wechat.subscribe-message.http.success templateKey={} appId={} msgIdPresent={} elapsedMs={}",
                     templateKey, request.appId(), StringUtils.hasText(msgid),
                     Duration.between(start, Instant.now()).toMillis());
         } else {
-            saveSendCallLog(templateKey, endpointForLog, sanitizedRequest, responseSummary,
+            saveSendCallLog(templateKey, endpointForLog,
+                    withTransportSummary(sanitizedRequest, httpResult.requestTransportSummary()), safeResponseSummary,
                     "FAILED", String.valueOf(errcode), "WECHAT_SUBSCRIBE_MESSAGE_SEND_REJECTED",
                     "wechat_rejected", start);
             log.warn("thirdparty.wechat.subscribe-message.http.rejected templateKey={} appId={} errcode={} elapsedMs={}",
@@ -335,7 +358,7 @@ public class WechatMiniProgramSubscribeMessageClient {
             httpResult = restClient().post()
                     .uri(URI.create(endpoint))
                     .headers(headers -> {
-                        headers.setContentType(STABLE_TOKEN_CONTENT_TYPE);
+                        headers.setContentType(WECHAT_JSON_CONTENT_TYPE);
                         headers.setContentLength(requestBody.length);
                     })
                     .body(requestBody)
@@ -343,12 +366,12 @@ public class WechatMiniProgramSubscribeMessageClient {
                             response.getStatusCode().value(),
                             response.getBody() == null ? "" : new String(
                                     response.getBody().readAllBytes(), StandardCharsets.UTF_8),
-                            tokenRequestTransportSummary(outboundRequest.getHeaders(), requestBody.length),
-                            tokenResponseTransportSummary(response.getHeaders(), response.getStatusCode().value())
+                            requestTransportSummary(outboundRequest.getHeaders(), requestBody.length),
+                            responseTransportSummary(response.getHeaders(), response.getStatusCode().value())
                     ));
         } catch (RuntimeException exception) {
-            saveTokenCallLog(endpoint, credential.getAppId(), plannedTokenRequestTransportSummary(requestBody.length),
-                    noTokenResponseTransportSummary(), "FAILED", null,
+            saveTokenCallLog(endpoint, credential.getAppId(), plannedRequestTransportSummary(requestBody.length),
+                    noHttpResponseTransportSummary(), "FAILED", null,
                     exception.getClass().getSimpleName(), start);
             log.warn("thirdparty.wechat.stable-token.http.failed appId={} requestContentLength={} requestTransferEncoding={} errorType={}",
                     credential.getAppId(), requestBody.length, "absent", exception.getClass().getSimpleName());
@@ -565,6 +588,17 @@ public class WechatMiniProgramSubscribeMessageClient {
         return result;
     }
 
+    private static Map<String, Object> withTransportSummary(
+            Map<String, Object> requestSummary,
+            Map<String, Object> transportSummary
+    ) {
+        Map<String, Object> result = new LinkedHashMap<>(requestSummary);
+        if (transportSummary != null) {
+            result.putAll(transportSummary);
+        }
+        return result;
+    }
+
     private Map<String, Object> tokenResponseSummary(Map<String, Object> responseFields, int httpStatus) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("httpStatus", httpStatus);
@@ -577,7 +611,7 @@ public class WechatMiniProgramSubscribeMessageClient {
         return result;
     }
 
-    private static Map<String, Object> tokenRequestTransportSummary(HttpHeaders headers, int bodyLength) {
+    private static Map<String, Object> requestTransportSummary(HttpHeaders headers, int bodyLength) {
         Map<String, Object> summary = new LinkedHashMap<>();
         long headerLength = headers.getContentLength();
         summary.put("contentLength", headerLength >= 0 ? headerLength : bodyLength);
@@ -586,22 +620,22 @@ public class WechatMiniProgramSubscribeMessageClient {
         return summary;
     }
 
-    private static Map<String, Object> plannedTokenRequestTransportSummary(int bodyLength) {
+    private static Map<String, Object> plannedRequestTransportSummary(int bodyLength) {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("contentLength", bodyLength);
         summary.put("transferEncoding", "absent");
-        summary.put("contentType", STABLE_TOKEN_CONTENT_TYPE.toString());
+        summary.put("contentType", WECHAT_JSON_CONTENT_TYPE.toString());
         return summary;
     }
 
-    private static Map<String, Object> tokenResponseTransportSummary(HttpHeaders headers, int httpStatus) {
+    private static Map<String, Object> responseTransportSummary(HttpHeaders headers, int httpStatus) {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("httpStatus", httpStatus);
         summary.put("contentType", absentAsText(headers.getFirst(HttpHeaders.CONTENT_TYPE)));
         return summary;
     }
 
-    private static Map<String, Object> noTokenResponseTransportSummary() {
+    private static Map<String, Object> noHttpResponseTransportSummary() {
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("httpStatus", -1);
         summary.put("contentType", "absent");
