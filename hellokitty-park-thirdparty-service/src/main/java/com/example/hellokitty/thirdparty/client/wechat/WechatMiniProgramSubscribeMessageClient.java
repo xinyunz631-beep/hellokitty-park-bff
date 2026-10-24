@@ -13,6 +13,7 @@ import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogReposito
 import com.example.hellokitty.thirdparty.repository.WechatSubscribeMessageIdempotencyRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
@@ -47,6 +48,9 @@ public class WechatMiniProgramSubscribeMessageClient {
     private static final Logger log = LoggerFactory.getLogger(WechatMiniProgramSubscribeMessageClient.class);
 
     private static final String VENDOR = "WECHAT";
+
+    private static final MediaType STABLE_TOKEN_CONTENT_TYPE =
+            MediaType.parseMediaType("application/json;charset=UTF-8");
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
@@ -316,6 +320,13 @@ public class WechatMiniProgramSubscribeMessageClient {
                 "secret", credential.getAppSecret(),
                 "force_refresh", false
         );
+        byte[] requestBody;
+        try {
+            // Jackson emits UTF-8 JSON bytes; supplying the exact byte length avoids chunked transfer encoding.
+            requestBody = objectMapper.writeValueAsBytes(payload);
+        } catch (JacksonException exception) {
+            throw new BizException("WECHAT_ACCESS_TOKEN_FAILED", "微信 access_token 请求序列化失败");
+        }
         Instant start = Instant.now();
         // The request body contains AppSecret and the response contains access_token; only the summary is persisted.
         log.info("thirdparty.wechat.stable-token.http.start appId={}", credential.getAppId());
@@ -323,18 +334,24 @@ public class WechatMiniProgramSubscribeMessageClient {
         try {
             httpResult = restClient().post()
                     .uri(URI.create(endpoint))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(payload)
+                    .headers(headers -> {
+                        headers.setContentType(STABLE_TOKEN_CONTENT_TYPE);
+                        headers.setContentLength(requestBody.length);
+                    })
+                    .body(requestBody)
                     .exchange((outboundRequest, response) -> new HttpResult(
                             response.getStatusCode().value(),
                             response.getBody() == null ? "" : new String(
-                                    response.getBody().readAllBytes(), StandardCharsets.UTF_8)
+                                    response.getBody().readAllBytes(), StandardCharsets.UTF_8),
+                            tokenRequestTransportSummary(outboundRequest.getHeaders(), requestBody.length),
+                            tokenResponseTransportSummary(response.getHeaders(), response.getStatusCode().value())
                     ));
         } catch (RuntimeException exception) {
-            saveTokenCallLog(endpoint, credential.getAppId(), null, "FAILED", null,
+            saveTokenCallLog(endpoint, credential.getAppId(), plannedTokenRequestTransportSummary(requestBody.length),
+                    noTokenResponseTransportSummary(), "FAILED", null,
                     exception.getClass().getSimpleName(), start);
-            log.warn("thirdparty.wechat.stable-token.http.failed appId={} errorType={}",
-                    credential.getAppId(), exception.getClass().getSimpleName());
+            log.warn("thirdparty.wechat.stable-token.http.failed appId={} requestContentLength={} requestTransferEncoding={} errorType={}",
+                    credential.getAppId(), requestBody.length, "absent", exception.getClass().getSimpleName());
             throw new BizException("WECHAT_ACCESS_TOKEN_FAILED", "微信 access_token 获取失败");
         }
 
@@ -342,23 +359,31 @@ public class WechatMiniProgramSubscribeMessageClient {
         try {
             responseFields = parseJsonObject(httpResult.body());
         } catch (BizException exception) {
-            saveTokenCallLog(endpoint, credential.getAppId(),
-                    Map.of("httpStatus", httpResult.statusCode()), "FAILED", null,
+            saveTokenCallLog(endpoint, credential.getAppId(), httpResult.requestTransportSummary(),
+                    httpResult.responseTransportSummary(), "FAILED", null,
                     "response_invalid", start);
+            log.warn("thirdparty.wechat.stable-token.http.response-invalid appId={} requestContentLength={} requestTransferEncoding={} httpStatus={} responseContentType={}",
+                    credential.getAppId(), httpResult.requestTransportSummary().get("contentLength"),
+                    httpResult.requestTransportSummary().get("transferEncoding"), httpResult.statusCode(),
+                    httpResult.responseTransportSummary().get("contentType"));
             throw new BizException("WECHAT_ACCESS_TOKEN_FAILED", "微信 access_token 响应格式异常");
         }
         Integer errcode = integerValue(responseFields.get("errcode"));
         String token = textValue(responseFields.get("access_token"));
         Long expiresIn = longValue(responseFields.get("expires_in"));
-        Map<String, Object> summary = tokenResponseSummary(responseFields, httpResult.statusCode());
+        Map<String, Object> summary = new LinkedHashMap<>(httpResult.responseTransportSummary());
+        summary.putAll(tokenResponseSummary(responseFields, httpResult.statusCode()));
         if (httpResult.statusCode() < 200 || httpResult.statusCode() >= 300
                 || errcode != null && errcode != 0
                 || !StringUtils.hasText(token)) {
             String vendorCode = errcode == null ? null : String.valueOf(errcode);
-            saveTokenCallLog(endpoint, credential.getAppId(), summary, "FAILED", vendorCode,
+            saveTokenCallLog(endpoint, credential.getAppId(), httpResult.requestTransportSummary(), summary, "FAILED", vendorCode,
                     "token_response_rejected", start);
-            log.warn("thirdparty.wechat.stable-token.http.failed appId={} errcode={} httpStatus={}",
-                    credential.getAppId(), errcode, httpResult.statusCode());
+            log.warn("thirdparty.wechat.stable-token.http.failed appId={} errcode={} httpStatus={} requestContentLength={} requestTransferEncoding={} responseContentType={}",
+                    credential.getAppId(), errcode, httpResult.statusCode(),
+                    httpResult.requestTransportSummary().get("contentLength"),
+                    httpResult.requestTransportSummary().get("transferEncoding"),
+                    httpResult.responseTransportSummary().get("contentType"));
             throw new BizException("WECHAT_ACCESS_TOKEN_FAILED", "微信 access_token 获取失败");
         }
 
@@ -366,7 +391,7 @@ public class WechatMiniProgramSubscribeMessageClient {
                 - properties.getTokenRefreshMargin().toSeconds());
         accessTokens.put(credential.getAppId(),
                 new CachedAccessToken(token, Instant.now().plusSeconds(remainingSeconds)));
-        saveTokenCallLog(endpoint, credential.getAppId(), summary, "SUCCESS", "0", null, start);
+        saveTokenCallLog(endpoint, credential.getAppId(), httpResult.requestTransportSummary(), summary, "SUCCESS", "0", null, start);
         log.info("thirdparty.wechat.stable-token.http.success appId={} expiresInSeconds={} elapsedMs={}",
                 credential.getAppId(), remainingSeconds, Duration.between(start, Instant.now()).toMillis());
         return token;
@@ -552,20 +577,62 @@ public class WechatMiniProgramSubscribeMessageClient {
         return result;
     }
 
+    private static Map<String, Object> tokenRequestTransportSummary(HttpHeaders headers, int bodyLength) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        long headerLength = headers.getContentLength();
+        summary.put("contentLength", headerLength >= 0 ? headerLength : bodyLength);
+        summary.put("transferEncoding", absentAsText(headers.getFirst(HttpHeaders.TRANSFER_ENCODING)));
+        summary.put("contentType", absentAsText(headers.getFirst(HttpHeaders.CONTENT_TYPE)));
+        return summary;
+    }
+
+    private static Map<String, Object> plannedTokenRequestTransportSummary(int bodyLength) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("contentLength", bodyLength);
+        summary.put("transferEncoding", "absent");
+        summary.put("contentType", STABLE_TOKEN_CONTENT_TYPE.toString());
+        return summary;
+    }
+
+    private static Map<String, Object> tokenResponseTransportSummary(HttpHeaders headers, int httpStatus) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("httpStatus", httpStatus);
+        summary.put("contentType", absentAsText(headers.getFirst(HttpHeaders.CONTENT_TYPE)));
+        return summary;
+    }
+
+    private static Map<String, Object> noTokenResponseTransportSummary() {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("httpStatus", -1);
+        summary.put("contentType", "absent");
+        return summary;
+    }
+
+    private static String absentAsText(String value) {
+        return StringUtils.hasText(value) ? value : "absent";
+    }
+
     private void saveTokenCallLog(String endpoint,
                                   String appId,
+                                  Map<String, Object> requestTransportSummary,
                                   Map<String, Object> responsePayload,
                                   String status,
                                   String vendorCode,
                                   String errorCode,
                                   Instant start) {
+        Map<String, Object> requestPayload = new LinkedHashMap<>();
+        requestPayload.put("appId", appId);
+        requestPayload.put("secretProvided", true);
+        if (requestTransportSummary != null) {
+            requestPayload.putAll(requestTransportSummary);
+        }
         saveCallLog("miniProgramStableToken", new ThirdPartyApiCallLogRecord(
                 VENDOR,
                 "miniProgramStableToken",
                 endpoint,
                 "POST",
                 null,
-                Map.of("appId", appId, "secretProvided", true),
+                requestPayload,
                 responsePayload,
                 null,
                 status,
@@ -684,7 +751,15 @@ public class WechatMiniProgramSubscribeMessageClient {
     private record CachedAccessToken(String token, Instant expiresAt) {
     }
 
-    private record HttpResult(int statusCode, String body) {
+    private record HttpResult(
+            int statusCode,
+            String body,
+            Map<String, Object> requestTransportSummary,
+            Map<String, Object> responseTransportSummary
+    ) {
+        private HttpResult(int statusCode, String body) {
+            this(statusCode, body, Map.of(), Map.of());
+        }
     }
 
     private record WechatReply(int errcode, String errmsg, String msgid) {
