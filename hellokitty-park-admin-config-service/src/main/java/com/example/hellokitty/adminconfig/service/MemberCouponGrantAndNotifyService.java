@@ -21,6 +21,10 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -33,6 +37,9 @@ public class MemberCouponGrantAndNotifyService {
     private static final String TEMPLATE_KEY = "coupon-issued";
     private static final String MESSAGE_IDEMPOTENCY_IN_PROGRESS = "WECHAT_SUBSCRIBE_MESSAGE_IDEMPOTENCY_IN_PROGRESS";
     private static final String MESSAGE_RESULT_UNKNOWN = "WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN";
+    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final DateTimeFormatter WECHAT_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+            .withZone(DEFAULT_ZONE);
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
     };
 
@@ -90,13 +97,24 @@ public class MemberCouponGrantAndNotifyService {
             return toResponse(operation);
         }
 
+        if (operation.couponIssuedAt() == null || operation.couponExpiredAt() == null) {
+            operation = operationService.updateMessageResult(
+                    operation.idempotencyKey(),
+                    "FAILED",
+                    null,
+                    "ADMIN_MARKETING_COUPON_NOTIFICATION_EXPIRY_REQUIRED",
+                    "会员已发券，但券实例缺少实际发券或到期时间，未发送订阅消息"
+            );
+            return toResponse(operation);
+        }
+
         try {
             ApiResponse<WechatSubscribeMessageSendResult> sent = subscribeMessageClient.send(
                     TEMPLATE_KEY,
                     new WechatSubscribeMessageSendRequest(
                             identity.appId(),
                             identity.externalUserId(),
-                            request.data(),
+                            sendDataWithCouponTimes(request.data(), operation),
                             request.page(),
                             request.miniprogramState(),
                             request.lang(),
@@ -130,7 +148,7 @@ public class MemberCouponGrantAndNotifyService {
         try {
             ApiResponse<Map<String, Object>> result = subscribeMessageClient.preflight(
                     TEMPLATE_KEY,
-                    new WechatSubscribeMessagePreflightRequest(appId, request.data())
+                    new WechatSubscribeMessagePreflightRequest(appId, preflightData(request.data()))
             );
             if (result == null || !result.success() || result.data() == null
                     || !Boolean.TRUE.equals(result.data().get("ready"))) {
@@ -208,6 +226,27 @@ public class MemberCouponGrantAndNotifyService {
         );
     }
 
+    private static Map<String, Map<String, String>> preflightData(Map<String, Map<String, String>> requestData) {
+        Map<String, Map<String, String>> data = new LinkedHashMap<>(requestData);
+        String placeholderTime = WECHAT_TIME_FORMATTER.format(OffsetDateTime.now(DEFAULT_ZONE));
+        data.put("time3", Map.of("value", placeholderTime));
+        data.put("time6", Map.of("value", placeholderTime));
+        if (data.size() > 20) {
+            throw new BizException("ADMIN_MARKETING_COUPON_NOTIFICATION_DATA_INVALID", "订阅消息字段不能为空，且最多支持 20 个字段");
+        }
+        return data;
+    }
+
+    private static Map<String, Map<String, String>> sendDataWithCouponTimes(
+            Map<String, Map<String, String>> requestData,
+            CouponNotificationOperationRow operation
+    ) {
+        Map<String, Map<String, String>> data = new LinkedHashMap<>(requestData);
+        data.put("time3", Map.of("value", WECHAT_TIME_FORMATTER.format(operation.couponExpiredAt())));
+        data.put("time6", Map.of("value", WECHAT_TIME_FORMATTER.format(operation.couponIssuedAt())));
+        return data;
+    }
+
     private static void validateRequest(String memberNo, GrantAndNotifyMemberCouponRequest request) {
         if (!StringUtils.hasText(memberNo)) {
             throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "会员编号不能为空");
@@ -263,7 +302,10 @@ public class MemberCouponGrantAndNotifyService {
         append(canonical, request.lang());
         append(canonical, request.operator());
         append(canonical, request.remark());
-        for (Map.Entry<String, Map<String, String>> field : new TreeMap<>(request.data()).entrySet()) {
+        Map<String, Map<String, String>> fingerprintData = new TreeMap<>(request.data());
+        fingerprintData.remove("time3");
+        fingerprintData.remove("time6");
+        for (Map.Entry<String, Map<String, String>> field : fingerprintData.entrySet()) {
             append(canonical, field.getKey());
             Map<String, String> values = field.getValue();
             for (Map.Entry<String, String> value : new TreeMap<>(values).entrySet()) {

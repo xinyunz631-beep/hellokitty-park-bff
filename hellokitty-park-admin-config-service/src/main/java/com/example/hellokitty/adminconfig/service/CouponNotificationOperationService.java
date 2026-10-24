@@ -3,6 +3,7 @@ package com.example.hellokitty.adminconfig.service;
 import com.example.hellokitty.adminconfig.dto.marketing.GrantAndNotifyMemberCouponRequest;
 import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
+import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponIssueTimingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponNotificationOperationRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberMiniProgramIdentityRow;
 import com.example.hellokitty.adminconfig.repository.MarketingAdminRepository;
@@ -77,10 +78,28 @@ public class CouponNotificationOperationService {
             String couponTaskNo = text(issueResult.get("taskId"));
             String couponNo = firstCouponNo(issueResult.get("couponNos"));
             String couponStatus = successCount > 0 && couponNo != null ? "ISSUED" : "FAILED";
+            CouponIssueTimingRow couponTiming = null;
+            if (successCount > 0 && couponNo == null) {
+                throw new BizException(
+                        "ADMIN_MARKETING_COUPON_NOTIFICATION_INSTANCE_MISSING",
+                        "发券结果缺少券实例编号，无法保存订阅消息时效"
+                );
+            }
+            if ("ISSUED".equals(couponStatus)) {
+                couponTiming = mapper.findCouponIssueTimingByCouponNo(couponNo);
+                if (couponTiming == null || couponTiming.issuedAt() == null || couponTiming.expiredAt() == null) {
+                    throw new BizException(
+                            "ADMIN_MARKETING_COUPON_NOTIFICATION_EXPIRY_REQUIRED",
+                            "优惠券实例缺少实际发券或到期时间，已回滚发券"
+                    );
+                }
+            }
             int updated = mapper.updateCouponNotificationCouponResult(
                     request.idempotencyKey(),
                     couponTaskNo,
                     couponNo,
+                    couponTiming == null ? null : couponTiming.issuedAt(),
+                    couponTiming == null ? null : couponTiming.expiredAt(),
                     couponStatus,
                     OffsetDateTime.now(DEFAULT_ZONE)
             );

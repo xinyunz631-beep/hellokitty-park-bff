@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS admin_marketing_coupon_notification_operation (
     coupon_template_id VARCHAR(96) NOT NULL,
     coupon_task_no VARCHAR(96) NOT NULL DEFAULT '',
     coupon_no VARCHAR(96) NOT NULL DEFAULT '',
+    coupon_issued_at TIMESTAMPTZ,
+    coupon_expired_at TIMESTAMPTZ,
     coupon_status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
     message_status VARCHAR(32) NOT NULL DEFAULT 'NOT_ATTEMPTED',
     message_id VARCHAR(128) NOT NULL DEFAULT '',
@@ -28,5 +30,7 @@ COMMENT ON COLUMN admin_marketing_coupon_notification_operation.idempotency_key 
     '调用方提供的幂等键，限定同一参数请求只发放一次优惠券';
 COMMENT ON COLUMN admin_marketing_coupon_notification_operation.request_fingerprint IS
     'memberNo、券模板、订阅字段和跳转参数的 SHA-256 指纹，用于拒绝同 key 异参重放';
+COMMENT ON COLUMN admin_marketing_coupon_notification_operation.coupon_expired_at IS
+    '从实际 CRM 券实例 valid_end_at 回读，供订阅消息截止时间字段使用';
 COMMENT ON COLUMN admin_marketing_coupon_notification_operation.message_status IS
     '通知结果：NOT_ATTEMPTED/SENT/FAILED/IN_PROGRESS/UNKNOWN';
