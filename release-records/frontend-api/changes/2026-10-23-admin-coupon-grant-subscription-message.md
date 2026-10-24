@@ -21,7 +21,8 @@
 
 ## 请求和鉴权
 
-- 管理端接口沿用 `/api/admin-config/**` 现有后台 Bearer Token 鉴权和限流。
+- 管理端接口默认沿用 `/api/admin-config/**` 现有后台 Bearer Token 鉴权和限流。为本次重新发布后的单次联调，仅精确 POST 路径 `/api/admin-config/marketing/member-coupon-assets/LEGACY_LP00388278/grant-and-notify` 可无 Bearer Token 调用；不使用通配白名单。
+- 匿名请求仅接受 `memberNo=LEGACY_LP00388278`、`couponTemplateId=5260818757605224`、`idempotencyKey=HKP-MKT-20261024-TEST-01`，并精确校验 `thing1=单人门票5折券`、`amount2=5折`、`thing4=仅限单张工作日成人票可用`。其他会员、券模板、幂等键或消息文案会被服务端拒绝。已登录后台请求仍走 JWT 鉴权。
 - `memberNo` 是唯一用户定位字段；服务端从启用中的 `crm_member_profile` 解析 `platform/app_id/external_user_id`，只允许微信身份。
 - `couponTemplateId` 使用优惠券模板编号。单次只发 1 张券。
 - `idempotencyKey` 必填，最多 160 个字符。相同 key、相同请求参数重放时复用已有券和消息回执；相同 key 携带不同请求参数返回 `ADMIN_MARKETING_COUPON_NOTIFICATION_IDEMPOTENCY_CONFLICT`。

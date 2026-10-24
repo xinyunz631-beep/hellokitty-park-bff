@@ -8,11 +8,15 @@ import com.example.hellokitty.adminconfig.dto.thirdparty.WechatSubscribeMessageS
 import com.example.hellokitty.adminconfig.dto.thirdparty.WechatSubscribeMessageSendResult;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponNotificationOperationRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberMiniProgramIdentityRow;
+import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
+import com.example.hellokitty.adminconfig.security.AdminCouponGrantAnonymousTestAccess;
 import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import feign.FeignException;
 import feign.RetryableException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.type.TypeReference;
@@ -64,6 +68,7 @@ public class MemberCouponGrantAndNotifyService {
     ) {
         String normalizedMemberNo = trimToNull(memberNo);
         validateRequest(normalizedMemberNo, request);
+        validateAnonymousTestRequest(normalizedMemberNo, request);
         String fingerprint = requestFingerprint(normalizedMemberNo, request);
         CouponNotificationOperationRow existing = operationService.findExisting(request.idempotencyKey(), fingerprint);
 
@@ -291,6 +296,50 @@ public class MemberCouponGrantAndNotifyService {
         if (StringUtils.hasText(request.remark()) && request.remark().length() > 255) {
             throw new BizException("ADMIN_MARKETING_COUPON_NOTIFICATION_REMARK_INVALID", "发券备注长度不能超过 255");
         }
+    }
+
+    private static void validateAnonymousTestRequest(
+            String memberNo,
+            GrantAndNotifyMemberCouponRequest request
+    ) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.isAuthenticated()
+                && authentication.getPrincipal() instanceof AdminConsoleUser) {
+            return;
+        }
+
+        if (!AdminCouponGrantAnonymousTestAccess.MEMBER_NO.equals(memberNo)
+                || !AdminCouponGrantAnonymousTestAccess.COUPON_TEMPLATE_ID.equals(request.couponTemplateId())
+                || !AdminCouponGrantAnonymousTestAccess.IDEMPOTENCY_KEY.equals(request.idempotencyKey())
+                || StringUtils.hasText(request.page())
+                || StringUtils.hasText(request.miniprogramState())
+                || StringUtils.hasText(request.lang())
+                || StringUtils.hasText(request.operator())
+                || StringUtils.hasText(request.remark())
+                || !isExactAnonymousMessageData(request.data())) {
+            throw new BizException(
+                    "ADMIN_MARKETING_ANONYMOUS_TEST_REQUEST_FORBIDDEN",
+                    "匿名联调请求仅允许指定会员、优惠券、幂等键和订阅消息内容"
+            );
+        }
+    }
+
+    private static boolean isExactAnonymousMessageData(Map<String, Map<String, String>> data) {
+        if (data == null || data.isEmpty()) {
+            return false;
+        }
+        java.util.Set<String> allowedFields = java.util.Set.of("thing1", "amount2", "thing4", "time3", "time6");
+        if (data.keySet().stream().anyMatch(field -> !allowedFields.contains(field))) {
+            return false;
+        }
+        return AdminCouponGrantAnonymousTestAccess.COUPON_NAME.equals(fieldValue(data, "thing1"))
+                && AdminCouponGrantAnonymousTestAccess.DISCOUNT_TEXT.equals(fieldValue(data, "amount2"))
+                && AdminCouponGrantAnonymousTestAccess.USAGE_TEXT.equals(fieldValue(data, "thing4"));
+    }
+
+    private static String fieldValue(Map<String, Map<String, String>> data, String fieldName) {
+        Map<String, String> field = data.get(fieldName);
+        return field == null ? null : field.get("value");
     }
 
     private static String requestFingerprint(String memberNo, GrantAndNotifyMemberCouponRequest request) {
