@@ -549,7 +549,7 @@
                version = version + 1
          WHERE idempotency_key = #{idempotencyKey}
            AND coupon_status = 'ISSUED'
-           AND message_status <> 'SENT'
+           AND message_status &lt;&gt; 'SENT'
     </update>
 
     <select id="findMemberProfilesByPhones" resultMap="MemberProfileRowMap">
