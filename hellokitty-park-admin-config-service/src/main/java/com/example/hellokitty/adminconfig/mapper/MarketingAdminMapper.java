@@ -142,9 +142,13 @@ public interface MarketingAdminMapper {
             @Param("idempotencyKey") String idempotencyKey,
             @Param("couponTaskNo") String couponTaskNo,
             @Param("couponNo") String couponNo,
+            @Param("couponIssuedAt") OffsetDateTime couponIssuedAt,
+            @Param("couponExpiredAt") OffsetDateTime couponExpiredAt,
             @Param("couponStatus") String couponStatus,
             @Param("now") OffsetDateTime now
     );
+
+    CouponIssueTimingRow findCouponIssueTimingByCouponNo(@Param("couponNo") String couponNo);
 
     int updateCouponNotificationMessageResult(
             @Param("idempotencyKey") String idempotencyKey,
@@ -554,12 +558,17 @@ public interface MarketingAdminMapper {
             String couponTemplateId,
             String couponTaskNo,
             String couponNo,
+            OffsetDateTime couponIssuedAt,
+            OffsetDateTime couponExpiredAt,
             String couponStatus,
             String messageStatus,
             String messageId,
             String messageErrorCode,
             String messageErrorMessage
     ) {
+    }
+
+    record CouponIssueTimingRow(OffsetDateTime issuedAt, OffsetDateTime expiredAt) {
     }
 
     record ExchangeCodeSnapshotRow(

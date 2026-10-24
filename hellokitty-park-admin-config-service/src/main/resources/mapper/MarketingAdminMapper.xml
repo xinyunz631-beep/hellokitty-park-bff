@@ -433,11 +433,20 @@
             <arg column="coupon_template_id" javaType="java.lang.String"/>
             <arg column="coupon_task_no" javaType="java.lang.String"/>
             <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="coupon_issued_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="coupon_expired_at" javaType="java.time.OffsetDateTime"/>
             <arg column="coupon_status" javaType="java.lang.String"/>
             <arg column="message_status" javaType="java.lang.String"/>
             <arg column="message_id" javaType="java.lang.String"/>
             <arg column="message_error_code" javaType="java.lang.String"/>
             <arg column="message_error_message" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="CouponIssueTimingRowMap" type="com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper$CouponIssueTimingRow">
+        <constructor>
+            <arg column="issued_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="expired_at" javaType="java.time.OffsetDateTime"/>
         </constructor>
     </resultMap>
 
@@ -492,7 +501,8 @@
 
     <select id="findCouponNotificationOperation" resultMap="CouponNotificationOperationRowMap">
         SELECT idempotency_key, request_fingerprint, member_no, coupon_template_id,
-               coupon_task_no, coupon_no, coupon_status, message_status, message_id,
+               coupon_task_no, coupon_no, coupon_issued_at, coupon_expired_at,
+               coupon_status, message_status, message_id,
                message_error_code, message_error_message
           FROM admin_marketing_coupon_notification_operation
          WHERE idempotency_key = #{idempotencyKey}
@@ -500,7 +510,8 @@
 
     <select id="findCouponNotificationOperationForUpdate" resultMap="CouponNotificationOperationRowMap">
         SELECT idempotency_key, request_fingerprint, member_no, coupon_template_id,
-               coupon_task_no, coupon_no, coupon_status, message_status, message_id,
+               coupon_task_no, coupon_no, coupon_issued_at, coupon_expired_at,
+               coupon_status, message_status, message_id,
                message_error_code, message_error_message
           FROM admin_marketing_coupon_notification_operation
          WHERE idempotency_key = #{idempotencyKey}
@@ -511,12 +522,22 @@
         UPDATE admin_marketing_coupon_notification_operation
            SET coupon_task_no = COALESCE(#{couponTaskNo}, ''),
                coupon_no = COALESCE(#{couponNo}, ''),
+               coupon_issued_at = #{couponIssuedAt},
+               coupon_expired_at = #{couponExpiredAt},
                coupon_status = #{couponStatus},
                updated_at = #{now},
                version = version + 1
          WHERE idempotency_key = #{idempotencyKey}
            AND coupon_status = 'PENDING'
     </update>
+
+    <select id="findCouponIssueTimingByCouponNo" resultMap="CouponIssueTimingRowMap">
+        SELECT issued_at, valid_end_at AS expired_at
+          FROM crm_member_coupon_instance
+         WHERE coupon_instance_no = #{couponNo}
+           AND deleted = FALSE
+         LIMIT 1
+    </select>
 
     <update id="updateCouponNotificationMessageResult">
         UPDATE admin_marketing_coupon_notification_operation
