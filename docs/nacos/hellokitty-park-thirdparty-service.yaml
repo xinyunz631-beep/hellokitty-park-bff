@@ -102,6 +102,30 @@ hellokitty:
         # ${deviceNo}/${deviceCode}/${terminalNo} 占位符。
         # 未配置时服务内置模板：<orderRequest><order><orderCode>${couponCode}</orderCode></order></orderRequest>
         payload-template: ${ZHIYOUBAO_VERIFY_PAYLOAD_TEMPLATE:}
+    wechat:
+      mini-program:
+        # 微信小程序订阅消息发送适配；默认关闭，所有真实凭证和模板需在 Nacos/环境变量配置。
+        enabled: ${WECHAT_MINIPROGRAM_SUBSCRIBE_ENABLED:false}
+        # stable_token 与 subscribe-message.send 完整 URL，不在 Java 中硬编码 URL/path。
+        stable-token-url: ${WECHAT_MINIPROGRAM_STABLE_TOKEN_URL:}
+        subscribe-message-send-url: ${WECHAT_MINIPROGRAM_SUBSCRIBE_MESSAGE_SEND_URL:}
+        connect-timeout: ${WECHAT_MINIPROGRAM_CONNECT_TIMEOUT:3s}
+        read-timeout: ${WECHAT_MINIPROGRAM_READ_TIMEOUT:10s}
+        token-refresh-margin: ${WECHAT_MINIPROGRAM_TOKEN_REFRESH_MARGIN:5m}
+        # AppSecret 只允许在服务端 Nacos/环境变量中配置，不通过内部 API 传递。
+        apps:
+          - app-id: ${WECHAT_MINIPROGRAM_APP_ID:wx3db156506a4975a5}
+            app-secret: ${WECHAT_MINIPROGRAM_APP_SECRET:}
+        # templateKey 是内部 allowlist key；templateId、data 字段集合须匹配微信后台已审核模板。
+        templates:
+          coupon-issued:
+            template-id: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_TEMPLATE_ID:H0eITDitKIaBfCCbO3CnIWm7iqDtTwAg1SS_S-wf2oc}
+            page: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_PAGE:pkg-member/pages/coupons/index}
+            miniprogram-state: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_STATE:formal}
+            lang: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_LANG:zh_CN}
+            # thing* 为文本，amount* 为金额，time* 为时间；对应的业务标签以微信公众平台模板配置为准。
+            allowed-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_ALLOWED_DATA_FIELDS:thing1,amount2,time3,thing4,time6}
+            required-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_REQUIRED_DATA_FIELDS:thing1,amount2,time3,thing4,time6}
     alert:
       feishu:
         # 深大等三方接口调用异常时的飞书告警（interactive 卡片，与 xxl-job 告警同一个应用机器人）。

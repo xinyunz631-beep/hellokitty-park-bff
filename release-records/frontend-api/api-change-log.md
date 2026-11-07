@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-10-23 | [管理端发券并推送微信订阅消息](changes/2026-10-23-admin-coupon-grant-subscription-message.md) | 后端管理平台、hkp-admin | 新增接口/幂等/部分失败语义 | `/api/admin-config/marketing/member-coupon-assets/{memberNo}/grant-and-notify`；内部 `/api/thirdparty/miniprogram/subscribe-messages/coupon-issued/{preflight,send}` | 以 `memberNo` 解析 CRM 当前微信身份，先预检配置再发一张券并推送；相同幂等键不会重复发券，消息失败单独回报 | 本地编译待验证；待发布 `admin-config,thirdparty` |
 | 2026-10-08 | [酒店离店日期到期的查询与导出完成显示](changes/2026-10-08-hotel-checkout-order-display.md) | 管理后台、订单导出 | 查询状态投影修复 | `/api/admin-config/orders`、`/orders/{id}`、订单导出、`/orders/fulfillment/hotel-stays` | 正常酒店订单所有房间到计划离店日后显示已履约/已完成；入住显示已离店，筛选汇总一致，无任务或数据库状态写入 | 待发生产 `admin-config` |
 | 2026-10-05 | [票务库存统计合并真实订单占用](changes/2026-10-05-ticket-inventory-order-usage.md) | 后台、小程序 | 库存统计修复 | `/api/admin-config/ticket/inventory`、票务日历及 `calendar-batch`、商品列表 | 已售/锁定合并实际订单库存数量，可售与下单口径一致；保存库存不重复计数，前端无需改 | 待发生产 `admin-config,order` |
 | 2026-10-05 | [夜公园提前票与当日票按日期分流](changes/2026-10-05-night-ticket-advance-purchase.md) | 小程序 | 日期可售修复 | `/api/bff/tickets/products`、商品日历及 `calendar-batch`、票务下单 | 无当日标记的夜票只售未来日期，当日票只售今天；列表、日历和下单一致，前端无需改 | 待发生产 `order` |

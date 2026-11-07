@@ -1515,7 +1515,7 @@ public class MarketingAdminRepository {
             taskPayload.put("couponTemplateId", couponTemplateId);
             taskPayload.put("couponTemplateName", issueItemPayload.get("couponTemplateName"));
             taskPayload.put("batchId", issueItemPayload.get("batchId"));
-            taskPayload.put("expiredAt", formatNullableTime(newUserGiftIssueExpiredAt(templatePayload, now)));
+            taskPayload.put("expiredAt", formatNullableTime(couponTemplateIssueExpiredAt(templatePayload, now)));
             IssueExecutionResult result = issueCouponInstances(
                     taskId,
                     "NEW_USER_GIFT",
@@ -1757,9 +1757,9 @@ public class MarketingAdminRepository {
         return result;
     }
 
-    private OffsetDateTime newUserGiftIssueExpiredAt(Map<String, Object> templatePayload, OffsetDateTime now) {
+    private OffsetDateTime couponTemplateIssueExpiredAt(Map<String, Object> templatePayload, OffsetDateTime now) {
         String validityType = firstText(text(templatePayload.get("validityType")), "fixed");
-        if ("afterClaim".equals(validityType)) {
+        if ("afterClaim".equalsIgnoreCase(validityType)) {
             int days = Math.max(0, intValue(templatePayload.get("validDaysAfterClaim"), 0));
             return days > 0 ? now.plusDays(days) : null;
         }
@@ -4252,12 +4252,31 @@ public class MarketingAdminRepository {
         task.put("memberNo", member.memberNo());
         task.put("memberName", member.memberName());
         task.put("memberPhone", member.memberPhone());
-        task.put("couponTemplateId", firstText(
+        String couponTemplateId = firstText(
                 text(request.get("couponTemplateId")),
                 text(request.get("templateId")),
                 firstListText(request.get("couponTemplateIds")),
                 "coupon_template"
+        );
+        task.put("couponTemplateId", couponTemplateId);
+        OffsetDateTime taskExpiredAt = parseApiTime(firstNonBlank(
+                text(request.get("expiredAt")),
+                text(request.get("validUntil")),
+                text(request.get("endAt"))
         ));
+        if (taskExpiredAt == null) {
+            Map<String, Object> templatePayload = cachedRecordPayload(
+                    new HashMap<>(),
+                    RecordType.COUPON_TEMPLATE,
+                    couponTemplateId
+            );
+            taskExpiredAt = couponTemplateIssueExpiredAt(templatePayload, now);
+        }
+        if (taskExpiredAt != null) {
+            // issueCouponInstances reads taskPayload.expiredAt when creating crm_member_coupon_instance.
+            // Keep the offset and seconds so afterClaim is anchored to this issuance time.
+            task.put("expiredAt", taskExpiredAt.toString());
+        }
         task.put("batchId", firstText(text(request.get("batchId")), "batch_default"));
         task.put("estimatedMembers", 1);
         task.put("estimatedCoupons", instanceCount);

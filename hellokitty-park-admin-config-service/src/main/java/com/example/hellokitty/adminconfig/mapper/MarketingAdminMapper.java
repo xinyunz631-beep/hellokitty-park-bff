@@ -120,6 +120,45 @@ public interface MarketingAdminMapper {
 
     MemberProfileRow findMemberProfileByMemberNo(@Param("memberNo") String memberNo);
 
+    MemberMiniProgramIdentityRow findMemberMiniProgramIdentityByMemberNo(@Param("memberNo") String memberNo);
+
+    int insertCouponNotificationOperationIfAbsent(
+            @Param("idempotencyKey") String idempotencyKey,
+            @Param("requestFingerprint") String requestFingerprint,
+            @Param("memberNo") String memberNo,
+            @Param("couponTemplateId") String couponTemplateId,
+            @Param("now") OffsetDateTime now
+    );
+
+    CouponNotificationOperationRow findCouponNotificationOperation(
+            @Param("idempotencyKey") String idempotencyKey
+    );
+
+    CouponNotificationOperationRow findCouponNotificationOperationForUpdate(
+            @Param("idempotencyKey") String idempotencyKey
+    );
+
+    int updateCouponNotificationCouponResult(
+            @Param("idempotencyKey") String idempotencyKey,
+            @Param("couponTaskNo") String couponTaskNo,
+            @Param("couponNo") String couponNo,
+            @Param("couponIssuedAt") OffsetDateTime couponIssuedAt,
+            @Param("couponExpiredAt") OffsetDateTime couponExpiredAt,
+            @Param("couponStatus") String couponStatus,
+            @Param("now") OffsetDateTime now
+    );
+
+    CouponIssueTimingRow findCouponIssueTimingByCouponNo(@Param("couponNo") String couponNo);
+
+    int updateCouponNotificationMessageResult(
+            @Param("idempotencyKey") String idempotencyKey,
+            @Param("messageStatus") String messageStatus,
+            @Param("messageId") String messageId,
+            @Param("messageErrorCode") String messageErrorCode,
+            @Param("messageErrorMessage") String messageErrorMessage,
+            @Param("now") OffsetDateTime now
+    );
+
     List<MemberProfileRow> findMemberProfilesByPhones(@Param("phones") List<String> phones);
 
     int upsertIssueTask(
@@ -507,6 +546,29 @@ public interface MarketingAdminMapper {
     }
 
     record MemberProfileRow(String memberNo, String memberName, String memberPhone, String externalUserId) {
+    }
+
+    record MemberMiniProgramIdentityRow(String memberNo, String platform, String appId, String externalUserId) {
+    }
+
+    record CouponNotificationOperationRow(
+            String idempotencyKey,
+            String requestFingerprint,
+            String memberNo,
+            String couponTemplateId,
+            String couponTaskNo,
+            String couponNo,
+            OffsetDateTime couponIssuedAt,
+            OffsetDateTime couponExpiredAt,
+            String couponStatus,
+            String messageStatus,
+            String messageId,
+            String messageErrorCode,
+            String messageErrorMessage
+    ) {
+    }
+
+    record CouponIssueTimingRow(OffsetDateTime issuedAt, OffsetDateTime expiredAt) {
     }
 
     record ExchangeCodeSnapshotRow(

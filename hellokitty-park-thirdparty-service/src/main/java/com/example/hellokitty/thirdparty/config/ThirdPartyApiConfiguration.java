@@ -5,6 +5,7 @@ import com.example.hellokitty.thirdparty.config.pos.PosMobileApiProperties;
 import com.example.hellokitty.thirdparty.config.chuanglan.ChuanglanSmsProperties;
 import com.example.hellokitty.thirdparty.config.shenda.ShendaMobileApiProperties;
 import com.example.hellokitty.thirdparty.config.zhiyoubao.ZhiyoubaoApiProperties;
+import com.example.hellokitty.thirdparty.config.wechat.WechatMiniProgramProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
@@ -17,7 +18,8 @@ import org.springframework.context.annotation.Configuration;
         FeishuAlertProperties.class,
         PosMobileApiProperties.class,
         ShendaMobileApiProperties.class,
-        ZhiyoubaoApiProperties.class
+        ZhiyoubaoApiProperties.class,
+        WechatMiniProgramProperties.class
 })
 public class ThirdPartyApiConfiguration {
 }
