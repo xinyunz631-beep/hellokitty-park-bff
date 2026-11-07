@@ -7611,6 +7611,129 @@ class UnifiedOrderServiceTest {
     }
 
     @Test
+    void refundShouldAllowAdminAnnualCardAfterZhiyoubaoTicketAlreadyReturned() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);
+        OrderPayClient payClient = mock(OrderPayClient.class);
+        OrderThirdPartyService thirdPartyService = mock(OrderThirdPartyService.class);
+        UnifiedOrderService service = service(lifecycleMapper, promotionClient, payClient, thirdPartyService);
+        OffsetDateTime now = OffsetDateTime.of(2026, 11, 7, 16, 40, 0, 0, ZoneOffset.ofHours(8));
+        String orderNo = "TKT202611062155355369J222S";
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow(orderNo, "WAIT_USE", "REFUNDED", "NONE", now);
+        OrderLifecycleMapper.OrderItemRow annualCardItem = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "11005",
+                "TICKET",
+                "2027特惠家庭三人年卡",
+                "annualPass",
+                "brand",
+                13600L,
+                1,
+                13600L,
+                "{\"fulfillmentType\":\"ANNUAL_CARD_ASSET\",\"productType\":\"annualPass\",\"categorySection\":\"annualPass\"}"
+        );
+        OrderLifecycleMapper.FulfillmentRow annualCardFulfillment = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ANNUAL-1",
+                orderNo,
+                "1",
+                "TICKET",
+                "ANNUAL_CARD_ASSET",
+                "WAIT_USE",
+                "MEMBER",
+                "HKPYP202611062156459849J2233",
+                "HKPYP202611062156459849J2233",
+                "{\"cardNo\":\"HKPYP202611062156459849J2233\",\"status\":\"PENDING_ACTIVATION\"}",
+                null
+        );
+        OrderLifecycleMapper.FulfillmentRow returnedTicket = new OrderLifecycleMapper.FulfillmentRow(
+                "FF-ZYB-1",
+                orderNo,
+                "1",
+                "TICKET",
+                "TICKET_CODE",
+                "REFUNDED",
+                "ZHIYOUBAO",
+                orderNo + "-1",
+                orderNo + "-1",
+                "{\"fields\":{\"status\":\"RETREAT_SUCCESS\",\"returnNum\":1}}",
+                null
+        );
+        when(lifecycleMapper.findOrderForUpdate(orderNo)).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(orderNo)).thenReturn(List.of(annualCardItem));
+        when(lifecycleMapper.findFulfillments(eq(orderNo), eq("TICKET"), nullable(String.class)))
+                .thenAnswer(invocation -> "ZHIYOUBAO".equals(invocation.getArgument(2))
+                        ? List.of(returnedTicket)
+                        : List.of(annualCardFulfillment, returnedTicket));
+        when(payClient.refund(any())).thenReturn(ApiResponse.ok(Map.of(
+                "payRefundNo", "HKP-PAY-ANNUAL-RETURNED",
+                "status", "SUCCESS"
+        )));
+        when(promotionClient.refundReturnCoupons(any())).thenReturn(ApiResponse.ok(Map.of("returnedCount", 0)));
+
+        OrderOperationResponse response = service.refund(
+                "external-user-1",
+                orderNo,
+                new OrderRefundRequest(
+                        13600L,
+                        List.of("1"),
+                        "买错卡，要买双人卡",
+                        List.of(new OrderRefundItemRequest("1", 1))
+                ),
+                "ADMIN",
+                "admin-config"
+        );
+
+        assertThat(response.status()).isEqualTo("REFUNDED");
+        assertThat(response.data().get("refundAmountCent")).isEqualTo(13600L);
+        verify(thirdPartyService, never()).returnZhiyoubaoTicket(any());
+        verify(thirdPartyService, never()).batchReturnZhiyoubaoTickets(any());
+        verify(thirdPartyService, never()).queryZhiyoubaoOrder(any());
+        verify(lifecycleMapper).updateAnnualCardsRefunded(eq(orderNo), eq("order-service"), any());
+        verify(payClient).refund(argThat(payload -> Long.valueOf(13600L).equals(payload.get("amountCent"))));
+    }
+
+    @Test
+    void refundShouldRejectAdminAnnualCardWhenAssetAndZhiyoubaoTicketAlreadyReturned() {
+        OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
+        UnifiedOrderService service = service(lifecycleMapper);
+        OffsetDateTime now = OffsetDateTime.of(2026, 11, 7, 16, 40, 0, 0, ZoneOffset.ofHours(8));
+        String orderNo = "TKT202611062155355369J222S";
+        OrderLifecycleMapper.OrderRow row = ticketOrderRow(orderNo, "WAIT_USE", "REFUNDED", "NONE", now);
+        OrderLifecycleMapper.OrderItemRow annualCardItem = new OrderLifecycleMapper.OrderItemRow(
+                "1",
+                "11005",
+                "TICKET",
+                "2027特惠家庭三人年卡",
+                "annualPass",
+                "brand",
+                99900L,
+                1,
+                99900L,
+                "{\"fulfillmentType\":\"ANNUAL_CARD_ASSET\",\"productType\":\"annualPass\",\"categorySection\":\"annualPass\"}"
+        );
+        when(lifecycleMapper.findOrderForUpdate(orderNo)).thenReturn(row);
+        when(lifecycleMapper.findOrderItems(orderNo)).thenReturn(List.of(annualCardItem));
+        when(lifecycleMapper.findFulfillments(orderNo, "TICKET", null)).thenReturn(List.of(
+                new OrderLifecycleMapper.FulfillmentRow(
+                        "FF-ANNUAL-1", orderNo, "1", "TICKET", "ANNUAL_CARD_ASSET", "REFUNDED",
+                        "MEMBER", "HKPYP202611062156459849J2233", "HKPYP202611062156459849J2233", "{}", null
+                ),
+                new OrderLifecycleMapper.FulfillmentRow(
+                        "FF-ZYB-1", orderNo, "1", "TICKET", "TICKET_CODE", "REFUNDED",
+                        "ZHIYOUBAO", orderNo + "-1", orderNo + "-1", "{}", null
+                )
+        ));
+
+        assertThatThrownBy(() -> service.refund(
+                "external-user-1",
+                orderNo,
+                new OrderRefundRequest(99900L, List.of("1"), "重复审核", List.of(new OrderRefundItemRequest("1", 1))),
+                "ADMIN",
+                "admin-config"
+        )).isInstanceOf(BizException.class).hasMessageContaining("无可退数量");
+    }
+
+    @Test
     void handlePaymentPaidShouldSkipHotelPackageTicketChildWhenSwitchDisabled() {
         OrderLifecycleMapper lifecycleMapper = mock(OrderLifecycleMapper.class);
         OrderPromotionClient promotionClient = mock(OrderPromotionClient.class);

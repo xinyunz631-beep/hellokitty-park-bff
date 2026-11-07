@@ -6370,6 +6370,17 @@ public class UnifiedOrderService {
             }
             return Math.min(item.quantity(), Math.max(refundLineQty.getOrDefault(item.lineNo(), 0), 0));
         }).sum();
+        if (zhiyoubaoLinesAlreadyReturned(row.orderNo(), refundLineQty)) {
+            // 申请退款时已把智游宝票退掉。审核通过只补退资金，不再按整单数量重发退票。
+            return jsonPayload(
+                    "vendor", "ZHIYOUBAO",
+                    "success", true,
+                    "returnTickets", List.of(),
+                    "code", "0",
+                    "description", "供应商已退票",
+                    "fields", Map.of("status", "ALREADY_RETURNED")
+            );
+        }
         List<ZhiyoubaoReturnTicketItem> returnItems = zhiyoubaoReturnTicketItems(row, totalQuantity, refundLineQty);
         int expectedReturnNum = returnItems.stream().mapToInt(ZhiyoubaoReturnTicketItem::returnNum).sum();
         ZhiyoubaoGatewayResponse orderDetail = queryZhiyoubaoOrderForRefund(row.orderNo());
@@ -6659,6 +6670,34 @@ public class UnifiedOrderService {
     private boolean isLikelyZhiyoubaoInternalVoucherCode(String orderCode) {
         String text = firstNonBlank(orderCode).trim();
         return text.matches("\\d{12,}");
+    }
+
+    private boolean zhiyoubaoLinesAlreadyReturned(String orderNo, Map<String, Integer> refundLineQty) {
+        List<OrderLifecycleMapper.FulfillmentRow> fulfillments = lifecycleMapper.findFulfillments(
+                orderNo,
+                "TICKET",
+                "ZHIYOUBAO"
+        );
+        if (fulfillments == null || fulfillments.isEmpty()) {
+            return false;
+        }
+        boolean selective = refundLineQty != null
+                && refundLineQty.values().stream().anyMatch(qty -> qty != null && qty > 0);
+        boolean sawLine = false;
+        for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
+            if (fulfillment == null || isFailedTicketFulfillment(fulfillment)) {
+                continue;
+            }
+            String lineNo = firstNonBlank(fulfillment.lineNo());
+            if (selective && refundLineQty.getOrDefault(lineNo, 0) <= 0) {
+                continue;
+            }
+            sawLine = true;
+            if (!"REFUNDED".equalsIgnoreCase(firstNonBlank(fulfillment.fulfillmentStatus()))) {
+                return false;
+            }
+        }
+        return sawLine;
     }
 
     private boolean zhiyoubaoReturnedEnough(String orderNo, int expectedReturnNum) {
@@ -11653,11 +11692,17 @@ public class UnifiedOrderService {
         }
         Map<String, Integer> openByLine = new LinkedHashMap<>();
         Map<String, Integer> totalByLine = new LinkedHashMap<>();
+        Map<String, Integer> annualOpenByLine = new LinkedHashMap<>();
         for (OrderLifecycleMapper.FulfillmentRow fulfillment : fulfillments) {
             if (fulfillment == null
-                    || isAnnualCardFulfillment(fulfillment)
                     || isFailedTicketFulfillment(fulfillment)
                     || !StringUtils.hasText(fulfillment.lineNo())) {
+                continue;
+            }
+            if (isAnnualCardFulfillment(fulfillment)) {
+                if (!"REFUNDED".equalsIgnoreCase(firstNonBlank(fulfillment.fulfillmentStatus()))) {
+                    annualOpenByLine.merge(fulfillment.lineNo(), 1, Integer::sum);
+                }
                 continue;
             }
             totalByLine.merge(fulfillment.lineNo(), 1, Integer::sum);
@@ -11666,7 +11711,16 @@ public class UnifiedOrderService {
             }
         }
         for (Map.Entry<String, Integer> entry : totalByLine.entrySet()) {
-            refundable.put(entry.getKey(), Math.max(openByLine.getOrDefault(entry.getKey(), 0), 0));
+            int ticketOpen = Math.max(openByLine.getOrDefault(entry.getKey(), 0), 0);
+            int annualOpen = Math.max(annualOpenByLine.getOrDefault(entry.getKey(), 0), 0);
+            if (ticketOpen <= 0 && annualOpen > 0) {
+                // 年卡申请退款会先退智游宝票。票码已退时本地年卡资产仍待关闭，
+                // 可退数量回到商品行数量，避免审核通过报「无可退数量」。
+                int itemQuantity = Math.max(refundable.getOrDefault(entry.getKey(), 0), 0);
+                refundable.put(entry.getKey(), itemQuantity > 0 ? itemQuantity : annualOpen);
+                continue;
+            }
+            refundable.put(entry.getKey(), ticketOpen);
         }
         return refundable;
     }
