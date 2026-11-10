@@ -78,7 +78,7 @@ public class AdminExportCenterController {
     }
 
     @GetMapping("/tasks/{taskId}/download")
-    @Operation(summary = "获取导出任务下载地址", description = "仅 finished 且文件存在时返回 downloadUrl；排队、处理中、失败或过期返回稳定业务错误码。")
+    @Operation(summary = "获取导出任务下载地址", description = "仅 finished 且文件存在时返回 downloadUrl；新生成或已恢复的任务长期有效，排队、处理中、失败或未恢复的历史过期任务返回稳定业务错误码。")
     public ApiResponse<Map<String, Object>> download(@PathVariable String taskId) {
         return ApiResponse.ok(adminExportCenterService.download(taskId));
     }
