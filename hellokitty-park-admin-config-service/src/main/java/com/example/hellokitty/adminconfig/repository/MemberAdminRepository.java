@@ -948,7 +948,7 @@ public class MemberAdminRepository {
                     null,
                     operator,
                     now,
-                    now.plusDays(7)
+                    null
             );
         } catch (Throwable exception) {
             log.error("会员导出任务执行失败 taskId={} exportObject={} exportFormat={}", taskId, exportObject, exportFormat, exception);

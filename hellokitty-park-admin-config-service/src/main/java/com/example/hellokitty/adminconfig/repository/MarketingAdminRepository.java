@@ -622,7 +622,7 @@ public class MarketingAdminRepository {
                     null,
                     operator,
                     now,
-                    now.plusDays(7)
+                    null
             );
         } catch (RuntimeException exception) {
             failCouponExportTask(exportId, operator, exception);
@@ -900,7 +900,7 @@ public class MarketingAdminRepository {
                     null,
                     operator,
                     now,
-                    now.plusDays(7)
+                    null
             );
         } catch (RuntimeException exception) {
             failCouponExportTask(taskId, operator, exception);

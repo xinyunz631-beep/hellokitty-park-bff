@@ -224,7 +224,7 @@ public class AdminExportCenterRepository {
                 null,
                 operatorName,
                 finishedAt,
-                finishedAt.plusDays(7)
+                null
         );
     }
 
