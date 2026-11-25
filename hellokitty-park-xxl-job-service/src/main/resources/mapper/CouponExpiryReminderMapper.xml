@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.xxljob.mapper.CouponExpiryReminderMapper">
+
+    <select id="countCandidates" resultType="long">
+        SELECT COUNT(*)
+          FROM crm_member_coupon_instance c
+          LEFT JOIN promotion_coupon_template template
+                 ON template.template_no = c.template_no
+                AND template.deleted = FALSE
+         WHERE c.deleted = FALSE
+           AND c.coupon_status IN ('AVAILABLE', 'LOCKED')
+           AND COALESCE(c.valid_end_at, c.expired_at, template.valid_end_at) &gt;=
+               (CAST(#{targetDate} AS DATE)::TIMESTAMP AT TIME ZONE 'Asia/Shanghai')
+           AND COALESCE(c.valid_end_at, c.expired_at, template.valid_end_at) &lt;
+               ((CAST(#{targetDate} AS DATE) + 1)::TIMESTAMP AT TIME ZONE 'Asia/Shanghai')
+    </select>
+
+    <insert id="enqueueExpiryReminders">
+        INSERT INTO admin_marketing_coupon_notification_event (
+            event_id,
+            coupon_no,
+            event_type,
+            target_expiry_date,
+            notification_status,
+            next_attempt_at,
+            created_at,
+            updated_at
+        )
+        SELECT 'HKP-COUPON-EXPIRY:' || c.coupon_instance_no || ':' || TO_CHAR(CAST(#{targetDate} AS DATE), 'YYYYMMDD'),
+               c.coupon_instance_no,
+               'COUPON_EXPIRY_REMINDER',
+               CAST(#{targetDate} AS DATE),
+               'PENDING',
+               CURRENT_TIMESTAMP,
+               CURRENT_TIMESTAMP,
+               CURRENT_TIMESTAMP
+          FROM crm_member_coupon_instance c
+          LEFT JOIN promotion_coupon_template template
+                 ON template.template_no = c.template_no
+                AND template.deleted = FALSE
+         WHERE c.deleted = FALSE
+           AND c.coupon_status IN ('AVAILABLE', 'LOCKED')
+           AND COALESCE(c.valid_end_at, c.expired_at, template.valid_end_at) &gt;=
+               (CAST(#{targetDate} AS DATE)::TIMESTAMP AT TIME ZONE 'Asia/Shanghai')
+           AND COALESCE(c.valid_end_at, c.expired_at, template.valid_end_at) &lt;
+               ((CAST(#{targetDate} AS DATE) + 1)::TIMESTAMP AT TIME ZONE 'Asia/Shanghai')
+        ON CONFLICT (event_id) DO NOTHING
+    </insert>
+</mapper>

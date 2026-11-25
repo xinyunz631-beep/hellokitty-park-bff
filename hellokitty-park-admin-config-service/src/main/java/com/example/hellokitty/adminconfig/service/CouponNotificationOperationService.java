@@ -5,7 +5,6 @@ import com.example.hellokitty.adminconfig.dto.marketing.MarketingAdminRecords;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponIssueTimingRow;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponNotificationOperationRow;
-import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberMiniProgramIdentityRow;
 import com.example.hellokitty.adminconfig.repository.MarketingAdminRepository;
 import com.example.hellokitty.common.error.BizException;
 import org.springframework.stereotype.Service;
@@ -43,10 +42,6 @@ public class CouponNotificationOperationService {
         return row;
     }
 
-    public MemberMiniProgramIdentityRow requireWechatIdentity(String memberNo) {
-        return requireWechatIdentity(mapper.findMemberMiniProgramIdentityByMemberNo(memberNo));
-    }
-
     @Transactional
     public PreparedOperation prepare(
             String memberNo,
@@ -67,9 +62,7 @@ public class CouponNotificationOperationService {
         }
         assertSameRequest(row, requestFingerprint);
 
-        MemberMiniProgramIdentityRow identity = null;
         if ("PENDING".equals(row.couponStatus())) {
-            identity = requireWechatIdentity(mapper.findMemberMiniProgramIdentityByMemberNo(memberNo));
             MarketingAdminRecords.MarketingRecord issueResult = marketingAdminRepository.grantMemberCouponAsset(
                     memberNo,
                     couponGrantPayload(request)
@@ -87,12 +80,6 @@ public class CouponNotificationOperationService {
             }
             if ("ISSUED".equals(couponStatus)) {
                 couponTiming = mapper.findCouponIssueTimingByCouponNo(couponNo);
-                if (couponTiming == null || couponTiming.issuedAt() == null || couponTiming.expiredAt() == null) {
-                    throw new BizException(
-                            "ADMIN_MARKETING_COUPON_NOTIFICATION_EXPIRY_REQUIRED",
-                            "优惠券实例缺少实际发券或到期时间，已回滚发券"
-                    );
-                }
             }
             int updated = mapper.updateCouponNotificationCouponResult(
                     request.idempotencyKey(),
@@ -110,12 +97,8 @@ public class CouponNotificationOperationService {
                 );
             }
             row = mapper.findCouponNotificationOperationForUpdate(request.idempotencyKey());
-        } else if ("ISSUED".equals(row.couponStatus())
-                && !"SENT".equals(row.messageStatus())
-                && !"FAILED".equals(row.messageStatus())) {
-            identity = mapper.findMemberMiniProgramIdentityByMemberNo(memberNo);
         }
-        return new PreparedOperation(row, identity);
+        return new PreparedOperation(row);
     }
 
     @Transactional
@@ -145,19 +128,6 @@ public class CouponNotificationOperationService {
         payload.put("operator", firstText(request.operator(), "admin"));
         payload.put("remark", firstText(request.remark(), "发券并推送订阅消息"));
         return payload;
-    }
-
-    private static MemberMiniProgramIdentityRow requireWechatIdentity(MemberMiniProgramIdentityRow identity) {
-        if (identity == null) {
-            throw new BizException("ADMIN_MARKETING_MEMBER_NOT_FOUND", "会员不存在或已停用");
-        }
-        if (!"WECHAT".equalsIgnoreCase(identity.platform())) {
-            throw new BizException("ADMIN_MARKETING_MEMBER_WECHAT_IDENTITY_REQUIRED", "目标会员未绑定微信小程序身份");
-        }
-        if (!hasText(identity.appId()) || !hasText(identity.externalUserId())) {
-            throw new BizException("ADMIN_MARKETING_MEMBER_EXTERNAL_USER_ID_REQUIRED", "目标会员未绑定完整微信小程序身份");
-        }
-        return identity;
     }
 
     private static void assertSameRequest(CouponNotificationOperationRow row, String requestFingerprint) {
@@ -203,8 +173,7 @@ public class CouponNotificationOperationService {
     }
 
     public record PreparedOperation(
-            CouponNotificationOperationRow operation,
-            MemberMiniProgramIdentityRow identity
+            CouponNotificationOperationRow operation
     ) {
     }
 }

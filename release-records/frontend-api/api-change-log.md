@@ -4,6 +4,7 @@
 
 | 日期 | 记录 | 影响端 | 类型 | 涉及接口 | 前端影响 | 发布/验证 |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-25 | [会员券到账与到期订阅通知](changes/2026-11-25-member-coupon-subscription-notifications.md) | 小程序、会员营销后端、XXL-JOB | 异步消息/到期提醒/飞书告警 | 既有管理端发券接口；内部 `coupon-issued` 与 `coupon-expiry-reminder` 订阅消息模板；XXL-JOB `memberCouponExpiryReminderJobHandler` | 领券/兑换前申请两个模板授权；到账消息经 MQ 异步发送；券到期前三天 09:00（Asia/Shanghai）提醒；拒绝授权不影响券业务 | 代码完成，待 UAT 发布；UAT 模板凭证和 XXL-JOB 执行验收待补 |
 | 2026-10-23 | [管理端发券并推送微信订阅消息](changes/2026-10-23-admin-coupon-grant-subscription-message.md) | 后端管理平台、hkp-admin | 新增接口/幂等/部分失败语义 | `/api/admin-config/marketing/member-coupon-assets/{memberNo}/grant-and-notify`；内部 `/api/thirdparty/miniprogram/subscribe-messages/coupon-issued/{preflight,send}` | 以 `memberNo` 解析 CRM 当前微信身份，先预检配置再发一张券并推送；相同幂等键不会重复发券，消息失败单独回报 | 本地编译待验证；待发布 `admin-config,thirdparty` |
 | 2026-10-08 | [酒店离店日期到期的查询与导出完成显示](changes/2026-10-08-hotel-checkout-order-display.md) | 管理后台、订单导出 | 查询状态投影修复 | `/api/admin-config/orders`、`/orders/{id}`、订单导出、`/orders/fulfillment/hotel-stays` | 正常酒店订单所有房间到计划离店日后显示已履约/已完成；入住显示已离店，筛选汇总一致，无任务或数据库状态写入 | 待发生产 `admin-config` |
 | 2026-10-05 | [票务库存统计合并真实订单占用](changes/2026-10-05-ticket-inventory-order-usage.md) | 后台、小程序 | 库存统计修复 | `/api/admin-config/ticket/inventory`、票务日历及 `calendar-batch`、商品列表 | 已售/锁定合并实际订单库存数量，可售与下单口径一致；保存库存不重复计数，前端无需改 | 待发生产 `admin-config,order` |
