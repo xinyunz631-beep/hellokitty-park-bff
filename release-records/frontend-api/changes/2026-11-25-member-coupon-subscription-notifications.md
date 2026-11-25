@@ -32,14 +32,14 @@
 
 ## UAT 配置与验收
 
-- 后端提交：`309cdd55`，分支 `uat`；未合入或发布 `prod`。
-- UAT Jenkins：`hellokitty-park-uat-deploy #71`（`admin-config,thirdparty,xxl-job`）和 `#72`（仅 `xxl-job`）均为 `SUCCESS`。
+- 后端提交：`309cdd55`，分支 `uat`；飞书卡片时区修复 `4ee60de2`；未合入或发布 `prod`。
+- UAT Jenkins：`hellokitty-park-uat-deploy #71`（`admin-config,thirdparty,xxl-job`）、`#72`、`#73`（均为 `xxl-job`）均为 `SUCCESS`。
 - UAT 运行核验：`admin-config/status` 返回 `200 UP`；`xxl-job:8087/actuator/health` 与 `thirdparty:8089/actuator/health` 均返回 `200 UP`；Flyway `V129` 成功；RabbitMQ 队列 `hellokitty.marketing.coupon-notification.queue` 已创建。
 - UAT XXL-JOB 元数据库与 Admin 容器此前为 `Exited (137)`，本次按任务发布需要启动；两个容器当前均为 `RUNNING`。UAT 主机可用内存较低，启动后容器仍受原有 memory limits 限制。
 - UAT 执行器环境备份：`/opt/hellokitty-park/apps/xxl-job/xxl-job.env.bak.20261125-1825`；新增 `XXL_JOB_EXECUTOR_IP=172.18.0.1`。XXL 执行器组地址从旧 `host.docker.internal:9997` 修正为 `172.18.0.1:9997`，回滚记录保存在本机 `/tmp/hkp-uat-xxl-job-group-1-20261125-rollback.json`。
 - 为发送用户要求的 UAT 飞书告警，在 UAT 创建 `/etc/hellokitty-alerting/feishu.env`，权限 `0640 root:ubuntu`；UAT 服务 `ALERT_ENV=UAT`。
 - XXL-JOB：注册 `id=3`、`jobHandler=memberCouponExpiryReminderJobHandler`、Cron `0 0 9 * * ?`、任务组 `hellokitty-park-xxl-job-service`。UAT 执行器地址修正为 `172.18.0.1:9997`；旧任务原本均禁用。新任务当前 `trigger_status=0`，等待 UAT 模板配置后启用。
-- Feishu dry-run：手动参数 `{"dryRun":true,"targetDate":"2026-11-28"}` 执行成功，`candidateCount=0`、`queuedCount=0`；UAT Feishu 卡片已发送到 HelloKitty 告警群，事件 ID `HKP-XXL-20261125183453976-4EC6E472`，截图由用户在对话中提供。
+- Feishu dry-run：手动参数 `{"dryRun":true,"targetDate":"2026-11-28"}` 执行成功，`candidateCount=0`、`queuedCount=0`；UAT Feishu 卡片已发送到 HelloKitty 告警群。时区修复后事件 ID `HKP-XXL-20261125191117790-0510F0E0`，开始/结束时间按 Asia/Shanghai 格式化；截图由用户在对话中提供。
 - UAT 小程序 AppID `wx72b9e08ce45d3e79` 的微信模板列表当前为 0，两个用户提供的模板 ID 都未登记；UAT Nacos 中也没有 `hellokitty-park-thirdparty-service.yaml`。因此本次未启用定时任务，也未执行真实微信发送。需先在 UAT 小程序登记到账和到期模板，并配置匹配的模板 ID / AppID allowlist 后再启用。
 - 小程序授权入口已提交到 `hkp-mp` 分支 `feature/coupon-subscribe-notifications-uat`（`bc6d533`），尚未上传 UAT/微信预览版；`check:package-boundary` 通过，整体 `typecheck` 仍被未修改的订单详情类型错误阻断。
 - 外部 UAT HTTPS 健康检查因证书过期未通过；本次服务健康核验使用 UAT 主机内网端口完成。
