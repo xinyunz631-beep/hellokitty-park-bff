@@ -2,6 +2,7 @@ package com.example.hellokitty.xxljob.alert;
 
 import org.springframework.stereotype.Component;
 
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -15,7 +16,10 @@ import java.util.stream.Collectors;
 @Component
 public class XxlJobFeishuCardBuilder {
 
-    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
+
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(SHANGHAI);
 
     public Map<String, Object> build(XxlJobExecutionAlertMessage message) {
         String statusText = message.status() == XxlJobExecutionStatus.SUCCESS ? "成功" : "失败";
