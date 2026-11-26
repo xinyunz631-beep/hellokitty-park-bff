@@ -20,9 +20,13 @@ import com.example.hellokitty.common.crm.CrmMemberGrowthView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
+import com.example.hellokitty.common.crm.CrmMemberSubscribeQuotaIncrementRequest;
+import com.example.hellokitty.common.crm.CrmMemberSubscribeQuotaQueryRequest;
+import com.example.hellokitty.common.crm.CrmMemberSubscribeQuotaView;
 import com.example.hellokitty.common.crm.CrmPosKcoinTransactionRequest;
 import com.example.hellokitty.common.crm.CrmPosKcoinTransactionView;
 import com.example.hellokitty.member.service.MemberService;
+import com.example.hellokitty.member.service.MemberSubscribeQuotaService;
 import com.example.hellokitty.member.service.PosKcoinService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -52,9 +56,16 @@ public class MemberController {
 
     private final PosKcoinService posKcoinService;
 
-    public MemberController(MemberService memberService, PosKcoinService posKcoinService) {
+    private final MemberSubscribeQuotaService memberSubscribeQuotaService;
+
+    public MemberController(
+            MemberService memberService,
+            PosKcoinService posKcoinService,
+            MemberSubscribeQuotaService memberSubscribeQuotaService
+    ) {
         this.memberService = memberService;
         this.posKcoinService = posKcoinService;
+        this.memberSubscribeQuotaService = memberSubscribeQuotaService;
     }
 
     @GetMapping("/status")
@@ -268,5 +279,25 @@ public class MemberController {
         log.info("member.crm.kcoin.pos.refund orderNo={} transactionNo={}",
                 request.orderNo(), request.transactionNo());
         return ApiResponse.ok(posKcoinService.refund(request));
+    }
+
+    @PostMapping("/crm/subscribe-messages/quota/query")
+    @Operation(summary = "查询订阅消息可用次数", description = "内部接口，按当前小程序身份与 templateId 列表查询剩余订阅次数。")
+    public ApiResponse<CrmMemberSubscribeQuotaView> querySubscribeQuota(
+            @Valid @RequestBody CrmMemberSubscribeQuotaQueryRequest request
+    ) {
+        log.info("member.crm.subscribe-quota.query platform={} appId={} templateCount={}",
+                request.identity().platform(), request.identity().appId(), request.templateIds().size());
+        return ApiResponse.ok(memberSubscribeQuotaService.queryQuota(request));
+    }
+
+    @PostMapping("/crm/subscribe-messages/quota/increment")
+    @Operation(summary = "累加订阅消息可用次数", description = "内部接口，小程序授权成功后按 templateId 将当前用户的订阅次数 +1。")
+    public ApiResponse<CrmMemberSubscribeQuotaView> incrementSubscribeQuota(
+            @Valid @RequestBody CrmMemberSubscribeQuotaIncrementRequest request
+    ) {
+        log.info("member.crm.subscribe-quota.increment platform={} appId={} templateCount={} delta={}",
+                request.identity().platform(), request.identity().appId(), request.templateIds().size(), request.delta());
+        return ApiResponse.ok(memberSubscribeQuotaService.incrementQuota(request));
     }
 }
