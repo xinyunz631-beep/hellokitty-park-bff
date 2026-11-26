@@ -34,6 +34,11 @@ spring:
     username: ${POSTGRES_USER:hellokitty}
     password: ${POSTGRES_PASSWORD:hellokitty}
     driver-class-name: org.postgresql.Driver
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:hellokitty}
+    password: ${RABBITMQ_PASSWORD:hellokitty}
   flyway:
     table: flyway_schema_history_admin_config
     baseline-on-migrate: true

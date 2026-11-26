@@ -126,6 +126,13 @@ hellokitty:
             # thing* 为文本，amount* 为金额，time* 为时间；对应的业务标签以微信公众平台模板配置为准。
             allowed-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_ALLOWED_DATA_FIELDS:thing1,amount2,time3,thing4,time6}
             required-data-fields: ${WECHAT_MINIPROGRAM_COUPON_ISSUED_REQUIRED_DATA_FIELDS:thing1,amount2,time3,thing4,time6}
+          coupon-expiry-reminder:
+            template-id: ${WECHAT_MINIPROGRAM_COUPON_EXPIRY_TEMPLATE_ID:P3XQDhzLckqPwjXpIltmK6edTDJQ0xxlIOJt4C1u7KQ}
+            page: ${WECHAT_MINIPROGRAM_COUPON_EXPIRY_PAGE:pkg-member/pages/coupons/index}
+            miniprogram-state: ${WECHAT_MINIPROGRAM_COUPON_EXPIRY_STATE:formal}
+            lang: ${WECHAT_MINIPROGRAM_COUPON_EXPIRY_LANG:zh_CN}
+            allowed-data-fields: ${WECHAT_MINIPROGRAM_COUPON_EXPIRY_ALLOWED_DATA_FIELDS:thing1,time3,number5,thing4}
+            required-data-fields: ${WECHAT_MINIPROGRAM_COUPON_EXPIRY_REQUIRED_DATA_FIELDS:thing1,time3,number5,thing4}
     alert:
       feishu:
         # 深大等三方接口调用异常时的飞书告警（interactive 卡片，与 xxl-job 告警同一个应用机器人）。

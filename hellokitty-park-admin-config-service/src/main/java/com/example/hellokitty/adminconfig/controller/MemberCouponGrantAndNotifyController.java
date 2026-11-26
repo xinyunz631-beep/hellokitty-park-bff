@@ -30,7 +30,7 @@ public class MemberCouponGrantAndNotifyController {
     @PostMapping("/{memberNo}/grant-and-notify")
     @Operation(
             summary = "给会员发券并发送小程序订阅消息",
-            description = "仅接受 memberNo，不接受前端 openId/phone。首次请求先预检 thirdparty 模板配置，再在数据库事务内幂等发放一张券，最后发送 coupon-issued 订阅消息。"
+            description = "仅接受 memberNo，不接受前端 openId/phone。发券事务内记录到账通知 outbox，接口返回后由 RabbitMQ 异步发送 coupon-issued；消息失败不回滚已发优惠券。"
     )
     @RateLimited(resource = "admin-config-http-marketing-member-coupon-grant-and-notify")
     public ApiResponse<GrantAndNotifyMemberCouponResponse> grantAndNotify(

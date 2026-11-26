@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.member.mapper.MemberSubscribeQuotaMapper">
+
+    <resultMap id="QuotaRowMap" type="com.example.hellokitty.member.mapper.MemberSubscribeQuotaMapper$QuotaRow">
+        <constructor>
+            <arg column="template_id" javaType="java.lang.String"/>
+            <arg column="remaining_count" javaType="_int"/>
+            <arg column="total_granted_count" javaType="_int"/>
+            <arg column="total_consumed_count" javaType="_int"/>
+            <arg column="last_subscribed_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="last_consumed_at" javaType="java.time.OffsetDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findByIdentityAndTemplates" resultMap="QuotaRowMap">
+        SELECT template_id,
+               remaining_count,
+               total_granted_count,
+               total_consumed_count,
+               last_subscribed_at,
+               last_consumed_at
+          FROM crm_member_subscribe_message_quota
+         WHERE platform = #{platform}
+           AND app_id = #{appId}
+           AND external_user_id = #{externalUserId}
+           AND template_id IN
+           <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">
+               #{templateId}
+           </foreach>
+    </select>
+
+    <insert id="incrementQuota">
+        INSERT INTO crm_member_subscribe_message_quota (
+            platform,
+            app_id,
+            external_user_id,
+            template_id,
+            remaining_count,
+            total_granted_count,
+            total_consumed_count,
+            last_subscribed_at,
+            created_at,
+            updated_at
+        ) VALUES (
+            #{platform},
+            #{appId},
+            #{externalUserId},
+            #{templateId},
+            #{delta},
+            #{delta},
+            0,
+            #{now},
+            #{now},
+            #{now}
+        )
+        ON CONFLICT (platform, app_id, external_user_id, template_id) DO UPDATE SET
+            remaining_count = crm_member_subscribe_message_quota.remaining_count + #{delta},
+            total_granted_count = crm_member_subscribe_message_quota.total_granted_count + #{delta},
+            last_subscribed_at = #{now},
+            updated_at = #{now}
+    </insert>
+</mapper>

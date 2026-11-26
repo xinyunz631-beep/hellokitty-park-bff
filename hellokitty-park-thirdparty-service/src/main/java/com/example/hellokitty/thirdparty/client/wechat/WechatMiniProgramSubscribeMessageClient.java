@@ -11,6 +11,7 @@ import com.example.hellokitty.thirdparty.dto.wechat.WechatSubscribeMessagePrefli
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRecord;
 import com.example.hellokitty.thirdparty.repository.ThirdPartyApiCallLogRepository;
 import com.example.hellokitty.thirdparty.repository.WechatSubscribeMessageIdempotencyRepository;
+import com.example.hellokitty.thirdparty.repository.WechatSubscribeMessageQuotaRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -48,6 +49,7 @@ public class WechatMiniProgramSubscribeMessageClient {
     private static final Logger log = LoggerFactory.getLogger(WechatMiniProgramSubscribeMessageClient.class);
 
     private static final String VENDOR = "WECHAT";
+    private static final int WECHAT_ERRCODE_USER_REFUSE = 43101;
 
     private static final MediaType WECHAT_JSON_CONTENT_TYPE =
             MediaType.parseMediaType("application/json;charset=UTF-8");
@@ -63,6 +65,8 @@ public class WechatMiniProgramSubscribeMessageClient {
 
     private final WechatSubscribeMessageIdempotencyRepository idempotencyRepository;
 
+    private final WechatSubscribeMessageQuotaRepository quotaRepository;
+
     private final Map<String, CachedAccessToken> accessTokens = new ConcurrentHashMap<>();
 
     private final Object tokenLock = new Object();
@@ -70,11 +74,13 @@ public class WechatMiniProgramSubscribeMessageClient {
     public WechatMiniProgramSubscribeMessageClient(WechatMiniProgramProperties properties,
                                                    ObjectMapper objectMapper,
                                                    ThirdPartyApiCallLogRepository callLogRepository,
-                                                   WechatSubscribeMessageIdempotencyRepository idempotencyRepository) {
+                                                   WechatSubscribeMessageIdempotencyRepository idempotencyRepository,
+                                                   WechatSubscribeMessageQuotaRepository quotaRepository) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.callLogRepository = callLogRepository;
         this.idempotencyRepository = idempotencyRepository;
+        this.quotaRepository = quotaRepository;
     }
 
     /**
@@ -128,11 +134,16 @@ public class WechatMiniProgramSubscribeMessageClient {
         }
 
         if (reply.errcode() != 0) {
+            if (reply.errcode() == WECHAT_ERRCODE_USER_REFUSE) {
+                syncQuotaOnRefused(credential.getAppId(), validRequest.openId(), template.getTemplateId(), normalizedTemplateKey);
+            }
             String errorCode = "WECHAT_SUBSCRIBE_MESSAGE_SEND_REJECTED";
             String errorMessage = "微信订阅消息发送失败，errcode=" + reply.errcode();
             idempotencyRepository.markFailed(validRequest.idempotencyKey(), errorCode, errorMessage);
             throw new BizException(errorCode, errorMessage);
         }
+
+        syncQuotaOnSent(credential.getAppId(), validRequest.openId(), template.getTemplateId(), normalizedTemplateKey);
 
         WechatSubscribeMessageResponse response = new WechatSubscribeMessageResponse(
                 true,
@@ -701,6 +712,24 @@ public class WechatMiniProgramSubscribeMessageClient {
                 errorMessage,
                 Duration.between(start, Instant.now()).toMillis()
         ));
+    }
+
+    private void syncQuotaOnSent(String appId, String openId, String templateId, String templateKey) {
+        try {
+            quotaRepository.consumeOne(appId, openId, templateId);
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.wechat.subscribe-message.quota.consume-failed appId={} templateKey={} errorType={}",
+                    appId, templateKey, exception.getClass().getSimpleName());
+        }
+    }
+
+    private void syncQuotaOnRefused(String appId, String openId, String templateId, String templateKey) {
+        try {
+            quotaRepository.clearRemaining(appId, openId, templateId);
+        } catch (RuntimeException exception) {
+            log.warn("thirdparty.wechat.subscribe-message.quota.clear-failed appId={} templateKey={} errorType={}",
+                    appId, templateKey, exception.getClass().getSimpleName());
+        }
     }
 
     private void saveCallLog(String operation, ThirdPartyApiCallLogRecord record) {

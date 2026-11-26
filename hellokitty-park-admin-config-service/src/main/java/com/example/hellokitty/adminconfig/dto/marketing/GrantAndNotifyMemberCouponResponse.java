@@ -5,9 +5,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
 /**
- * 发券和订阅消息的组合结果；消息失败不会回滚已经提交的会员券。
+ * 发券和订阅消息的组合结果；消息先异步排队，后续可返回 SENT/FAILED/UNKNOWN。
  */
-@Schema(description = "优惠券发放与订阅消息发送结果")
+@Schema(description = "优惠券发放与订阅消息异步发送结果")
 public record GrantAndNotifyMemberCouponResponse(
         String idempotencyKey,
         String memberNo,

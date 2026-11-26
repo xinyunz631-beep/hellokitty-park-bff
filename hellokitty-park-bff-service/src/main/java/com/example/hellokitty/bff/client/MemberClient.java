@@ -18,6 +18,9 @@ import com.example.hellokitty.common.crm.CrmMemberGrowthView;
 import com.example.hellokitty.common.crm.CrmMemberIdentity;
 import com.example.hellokitty.common.crm.CrmMemberProfileSaveRequest;
 import com.example.hellokitty.common.crm.CrmMemberProfileView;
+import com.example.hellokitty.common.crm.CrmMemberSubscribeQuotaIncrementRequest;
+import com.example.hellokitty.common.crm.CrmMemberSubscribeQuotaQueryRequest;
+import com.example.hellokitty.common.crm.CrmMemberSubscribeQuotaView;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -93,4 +96,14 @@ public interface MemberClient extends ModuleStatusClient {
 
     @GetMapping("/runtime/crm/entries/items/{itemNo}")
     ApiResponse<CrmEntryConfigItemView> crmEntryItem(@PathVariable("itemNo") String itemNo);
+
+    @PostMapping("/crm/subscribe-messages/quota/query")
+    ApiResponse<CrmMemberSubscribeQuotaView> querySubscribeQuota(
+            @RequestBody CrmMemberSubscribeQuotaQueryRequest request
+    );
+
+    @PostMapping("/crm/subscribe-messages/quota/increment")
+    ApiResponse<CrmMemberSubscribeQuotaView> incrementSubscribeQuota(
+            @RequestBody CrmMemberSubscribeQuotaIncrementRequest request
+    );
 }

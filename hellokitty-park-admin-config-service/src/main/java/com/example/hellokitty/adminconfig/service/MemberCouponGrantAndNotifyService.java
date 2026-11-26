@@ -1,64 +1,33 @@
 package com.example.hellokitty.adminconfig.service;
 
-import com.example.hellokitty.adminconfig.client.AdminWechatSubscribeMessageClient;
 import com.example.hellokitty.adminconfig.dto.marketing.GrantAndNotifyMemberCouponRequest;
 import com.example.hellokitty.adminconfig.dto.marketing.GrantAndNotifyMemberCouponResponse;
-import com.example.hellokitty.adminconfig.dto.thirdparty.WechatSubscribeMessagePreflightRequest;
-import com.example.hellokitty.adminconfig.dto.thirdparty.WechatSubscribeMessageSendRequest;
-import com.example.hellokitty.adminconfig.dto.thirdparty.WechatSubscribeMessageSendResult;
 import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.CouponNotificationOperationRow;
-import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberMiniProgramIdentityRow;
 import com.example.hellokitty.adminconfig.security.AdminConsoleUser;
 import com.example.hellokitty.adminconfig.security.AdminCouponGrantAnonymousTestAccess;
-import com.example.hellokitty.common.api.ApiResponse;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ratelimit.RateLimited;
-import feign.FeignException;
-import feign.RetryableException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.OffsetDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * 给指定会员发券并发送小程序订阅消息。
+ * 给指定会员发券并将到账通知异步写入消息队列。
  */
 @Service
 public class MemberCouponGrantAndNotifyService {
 
-    private static final String TEMPLATE_KEY = "coupon-issued";
-    private static final String MESSAGE_IDEMPOTENCY_IN_PROGRESS = "WECHAT_SUBSCRIBE_MESSAGE_IDEMPOTENCY_IN_PROGRESS";
-    private static final String MESSAGE_RESULT_UNKNOWN = "WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN";
-    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
-    private static final DateTimeFormatter WECHAT_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-            .withZone(DEFAULT_ZONE);
-    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
-    };
-
     private final CouponNotificationOperationService operationService;
-    private final AdminWechatSubscribeMessageClient subscribeMessageClient;
-    private final ObjectMapper objectMapper;
 
-    public MemberCouponGrantAndNotifyService(
-            CouponNotificationOperationService operationService,
-            AdminWechatSubscribeMessageClient subscribeMessageClient,
-            ObjectMapper objectMapper
-    ) {
+    public MemberCouponGrantAndNotifyService(CouponNotificationOperationService operationService) {
         this.operationService = operationService;
-        this.subscribeMessageClient = subscribeMessageClient;
-        this.objectMapper = objectMapper;
     }
 
     @RateLimited(resource = "admin-config-marketing-coupon-grant-and-notify")
@@ -71,10 +40,8 @@ public class MemberCouponGrantAndNotifyService {
         validateAnonymousTestRequest(normalizedMemberNo, request);
         String fingerprint = requestFingerprint(normalizedMemberNo, request);
         CouponNotificationOperationRow existing = operationService.findExisting(request.idempotencyKey(), fingerprint);
-
-        if (existing == null) {
-            MemberMiniProgramIdentityRow identity = operationService.requireWechatIdentity(normalizedMemberNo);
-            preflight(identity.appId(), request);
+        if (existing != null && !"PENDING".equals(existing.couponStatus())) {
+            return toResponse(existing);
         }
 
         CouponNotificationOperationService.PreparedOperation prepared = operationService.prepare(
@@ -83,137 +50,7 @@ public class MemberCouponGrantAndNotifyService {
                 fingerprint
         );
         CouponNotificationOperationRow operation = prepared.operation();
-        if (!"ISSUED".equals(operation.couponStatus())
-                || "SENT".equals(operation.messageStatus())
-                || "FAILED".equals(operation.messageStatus())) {
-            return toResponse(operation);
-        }
-
-        MemberMiniProgramIdentityRow identity = prepared.identity();
-        if (identity == null || !"WECHAT".equalsIgnoreCase(identity.platform())
-                || !StringUtils.hasText(identity.appId()) || !StringUtils.hasText(identity.externalUserId())) {
-            operation = operationService.updateMessageResult(
-                    operation.idempotencyKey(),
-                    "FAILED",
-                    null,
-                    "ADMIN_MARKETING_MEMBER_WECHAT_IDENTITY_REQUIRED",
-                    "会员已发券，但当前微信身份不可用，未发送订阅消息"
-            );
-            return toResponse(operation);
-        }
-
-        if (operation.couponIssuedAt() == null || operation.couponExpiredAt() == null) {
-            operation = operationService.updateMessageResult(
-                    operation.idempotencyKey(),
-                    "FAILED",
-                    null,
-                    "ADMIN_MARKETING_COUPON_NOTIFICATION_EXPIRY_REQUIRED",
-                    "会员已发券，但券实例缺少实际发券或到期时间，未发送订阅消息"
-            );
-            return toResponse(operation);
-        }
-
-        try {
-            ApiResponse<WechatSubscribeMessageSendResult> sent = subscribeMessageClient.send(
-                    TEMPLATE_KEY,
-                    new WechatSubscribeMessageSendRequest(
-                            identity.appId(),
-                            identity.externalUserId(),
-                            sendDataWithCouponTimes(request.data(), operation),
-                            request.page(),
-                            request.miniprogramState(),
-                            request.lang(),
-                            request.idempotencyKey()
-                    )
-            );
-            if (sent == null || !sent.success() || sent.data() == null || !sent.data().accepted()) {
-                String errorCode = sent == null || !StringUtils.hasText(sent.code())
-                        ? "WECHAT_SUBSCRIBE_MESSAGE_SEND_FAILED"
-                        : sent.code();
-                String errorMessage = sent == null ? "订阅消息发送没有返回结果" : sent.message();
-                operation = saveMessageError(operation, errorCode, errorMessage, false);
-                return toResponse(operation);
-            }
-            operation = operationService.updateMessageResult(
-                    operation.idempotencyKey(),
-                    "SENT",
-                    sent.data().msgid(),
-                    null,
-                    null
-            );
-            return toResponse(operation);
-        } catch (RuntimeException exception) {
-            MessageError error = messageError(exception);
-            operation = saveMessageError(operation, error.code(), error.message(), error.unknown());
-            return toResponse(operation);
-        }
-    }
-
-    private void preflight(String appId, GrantAndNotifyMemberCouponRequest request) {
-        try {
-            ApiResponse<Map<String, Object>> result = subscribeMessageClient.preflight(
-                    TEMPLATE_KEY,
-                    new WechatSubscribeMessagePreflightRequest(appId, preflightData(request.data()))
-            );
-            if (result == null || !result.success() || result.data() == null
-                    || !Boolean.TRUE.equals(result.data().get("ready"))) {
-                String code = result == null || !StringUtils.hasText(result.code())
-                        ? "WECHAT_SUBSCRIBE_MESSAGE_PREFLIGHT_FAILED"
-                        : result.code();
-                String message = result == null ? "订阅消息模板预检没有返回结果" : result.message();
-                throw new BizException(code, message);
-            }
-        } catch (FeignException exception) {
-            MessageError error = messageError(exception);
-            throw new BizException(error.code(), error.message());
-        }
-    }
-
-    private CouponNotificationOperationRow saveMessageError(
-            CouponNotificationOperationRow operation,
-            String errorCode,
-            String errorMessage,
-            boolean unknown
-    ) {
-        String messageStatus = MESSAGE_IDEMPOTENCY_IN_PROGRESS.equals(errorCode)
-                ? "IN_PROGRESS"
-                : unknown || MESSAGE_RESULT_UNKNOWN.equals(errorCode) ? "UNKNOWN" : "FAILED";
-        return operationService.updateMessageResult(
-                operation.idempotencyKey(),
-                messageStatus,
-                null,
-                errorCode,
-                limit(errorMessage, 512)
-        );
-    }
-
-    private MessageError messageError(RuntimeException exception) {
-        if (exception instanceof FeignException feignException) {
-            String body = feignException.contentUTF8();
-            try {
-                Map<String, Object> response = objectMapper.readValue(body, MAP_TYPE);
-                String code = text(response.get("code"));
-                String message = text(response.get("message"));
-                if (StringUtils.hasText(code)) {
-                    boolean unknown = MESSAGE_RESULT_UNKNOWN.equals(code)
-                            || MESSAGE_IDEMPOTENCY_IN_PROGRESS.equals(code)
-                            || feignException.status() >= 500;
-                    return new MessageError(code, firstText(message, "微信订阅消息发送结果未确认"), unknown);
-                }
-            } catch (Exception ignored) {
-                // Do not include raw Feign bodies because they can contain provider details.
-            }
-            boolean unknown = feignException.status() < 0 || feignException.status() >= 500;
-            return new MessageError(
-                    unknown ? MESSAGE_RESULT_UNKNOWN : "WECHAT_SUBSCRIBE_MESSAGE_SEND_REJECTED",
-                    unknown ? "微信订阅消息发送结果未确认" : "微信订阅消息发送被拒绝",
-                    unknown
-            );
-        }
-        if (exception instanceof RetryableException) {
-            return new MessageError(MESSAGE_RESULT_UNKNOWN, "微信订阅消息发送结果未确认", true);
-        }
-        return new MessageError(MESSAGE_RESULT_UNKNOWN, "微信订阅消息发送结果未确认", true);
+        return toResponse(operation);
     }
 
     private static GrantAndNotifyMemberCouponResponse toResponse(CouponNotificationOperationRow operation) {
@@ -229,27 +66,6 @@ public class MemberCouponGrantAndNotifyService {
                 emptyToNull(operation.messageErrorCode()),
                 emptyToNull(operation.messageErrorMessage())
         );
-    }
-
-    private static Map<String, Map<String, String>> preflightData(Map<String, Map<String, String>> requestData) {
-        Map<String, Map<String, String>> data = new LinkedHashMap<>(requestData);
-        String placeholderTime = WECHAT_TIME_FORMATTER.format(OffsetDateTime.now(DEFAULT_ZONE));
-        data.put("time3", Map.of("value", placeholderTime));
-        data.put("time6", Map.of("value", placeholderTime));
-        if (data.size() > 20) {
-            throw new BizException("ADMIN_MARKETING_COUPON_NOTIFICATION_DATA_INVALID", "订阅消息字段不能为空，且最多支持 20 个字段");
-        }
-        return data;
-    }
-
-    private static Map<String, Map<String, String>> sendDataWithCouponTimes(
-            Map<String, Map<String, String>> requestData,
-            CouponNotificationOperationRow operation
-    ) {
-        Map<String, Map<String, String>> data = new LinkedHashMap<>(requestData);
-        data.put("time3", Map.of("value", WECHAT_TIME_FORMATTER.format(operation.couponExpiredAt())));
-        data.put("time6", Map.of("value", WECHAT_TIME_FORMATTER.format(operation.couponIssuedAt())));
-        return data;
     }
 
     private static void validateRequest(String memberNo, GrantAndNotifyMemberCouponRequest request) {
@@ -395,13 +211,4 @@ public class MemberCouponGrantAndNotifyService {
         return StringUtils.hasText(value) ? value : null;
     }
 
-    private static String limit(String value, int maxLength) {
-        if (value == null || value.length() <= maxLength) {
-            return value;
-        }
-        return value.substring(0, maxLength);
-    }
-
-    private record MessageError(String code, String message, boolean unknown) {
-    }
 }

@@ -152,6 +152,8 @@ X-Body-Sha256
 | 会员券 | GET | `/api/bff/member/coupon-packages` | 登录 | query `sceneType?` | `PromotionCouponPackagesResponse` | 查询当前 token 用户已拥有的真实券包实例；`packages[]` 按 `packageNo` 聚合后台券包赠送、CRM 历史券懒同步和 promotion 同源券资产，返回 `packageId/packageStatus/packageItems[].couponNo`；旧领券中心可领取模板包移到 `claimablePackages[]` |
 | 会员券 | GET | `/api/bff/member/new-user-gift` | 登录 | 无 | `MiniProgramNewUserGiftView \| null` | 查询当前 token 用户待展示新人礼；没有待展示记录时返回 `null` |
 | 会员券 | POST | `/api/bff/member/new-user-gift/{activityId}/confirm` | 登录+签名 | `{ "recordId": "...", "action": "shown\|confirmed\|closed" }` | `{ popupStatus, confirmedAt? }` | 回写新人礼弹窗状态；当前用户身份由 token 推导，不接收 `memberNo` |
+| 订阅消息 | GET | `/api/bff/member/subscribe-messages/quota` | 登录 | query `templateId?`, `templateIds?`（至少传一个，支持逗号分隔或多参，最多 20 个） | `CrmMemberSubscribeQuotaView` | 按 `templateId` 检查当前 token 用户是否还有微信一次性订阅消息可用次数；BFF 从登录态推导 `(platform, appId, openId)`，不接受前端传 `memberNo/openId/externalUserId`；单个查询时顶层返回 `templateId/hasQuota/remainingCount`，批量查询时 `templateId=null`、`hasQuota` 表示全部模板均 `> 0`、逐项结果在 `items[]`；未订阅过的模板返回 `hasQuota=false/remainingCount=0`；详见 [2026-11-26 订阅消息可用次数接口](changes/2026-11-26-member-subscribe-message-quota.md) |
+| 订阅消息 | POST | `/api/bff/member/subscribe-messages/quota/increment` | 登录+签名 | `{ "templateId?": "...", "templateIds?": ["..."], "delta?": 1 }`（`templateId` 与 `templateIds` 至少传一个，`delta` 默认 `1`，范围 `1..10`） | `CrmMemberSubscribeQuotaView` | 小程序 `requestSubscribeMessage` 授权成功后上报对应 `templateId` 次数 `+1`（支持一次批量上报多个 `accept` 模板）；服务端原子累加并返回最新 `hasQuota/remainingCount/items[]`；`thirdparty-service` 真实发送成功（`errcode=0`）后自动扣减 `1` 次，微信返回 `43101` 时自动将本地剩余次数清零；详见 [2026-11-26 订阅消息可用次数接口](changes/2026-11-26-member-subscribe-message-quota.md) |
 
 ### CRM 会员功能入口
 

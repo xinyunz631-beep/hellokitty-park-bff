@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.hellokitty.adminconfig.mapper.CouponNotificationMapper">
+
+    <resultMap id="CouponNotificationEventRowMap" type="com.example.hellokitty.adminconfig.mapper.CouponNotificationEventRow">
+        <constructor>
+            <arg column="event_id" javaType="java.lang.String"/>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="event_type" javaType="java.lang.String"/>
+            <arg column="target_expiry_date" javaType="java.time.LocalDate"/>
+            <arg column="notification_status" javaType="java.lang.String"/>
+            <arg column="attempt_count" javaType="java.lang.Integer"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="CouponNotificationCouponRowMap" type="com.example.hellokitty.adminconfig.mapper.CouponNotificationCouponRow">
+        <constructor>
+            <arg column="coupon_no" javaType="java.lang.String"/>
+            <arg column="member_no" javaType="java.lang.String"/>
+            <arg column="platform" javaType="java.lang.String"/>
+            <arg column="app_id" javaType="java.lang.String"/>
+            <arg column="open_id" javaType="java.lang.String"/>
+            <arg column="coupon_name" javaType="java.lang.String"/>
+            <arg column="coupon_type" javaType="java.lang.String"/>
+            <arg column="discount_percent" javaType="java.math.BigDecimal"/>
+            <arg column="discount_amount_cent" javaType="java.lang.Long"/>
+            <arg column="usage_threshold_text" javaType="java.lang.String"/>
+            <arg column="applicable_scope_text" javaType="java.lang.String"/>
+            <arg column="claim_source_text" javaType="java.lang.String"/>
+            <arg column="issued_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="valid_end_at" javaType="java.time.OffsetDateTime"/>
+            <arg column="coupon_status" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <select id="findPendingEvents" resultMap="CouponNotificationEventRowMap">
+        SELECT event_id, coupon_no, event_type, target_expiry_date, notification_status, attempt_count
+          FROM admin_marketing_coupon_notification_event
+         WHERE notification_status = 'PENDING'
+           AND next_attempt_at &lt;= #{now}
+         ORDER BY next_attempt_at, id
+         LIMIT #{limit}
+    </select>
+
+    <select id="findEventById" resultMap="CouponNotificationEventRowMap">
+        SELECT event_id, coupon_no, event_type, target_expiry_date, notification_status, attempt_count
+          FROM admin_marketing_coupon_notification_event
+         WHERE event_id = #{eventId}
+    </select>
+
+    <select id="findCouponDetailsByCouponNo" resultMap="CouponNotificationCouponRowMap">
+        SELECT c.coupon_instance_no AS coupon_no,
+               c.member_no,
+               profile.platform,
+               profile.app_id,
+               profile.external_user_id AS open_id,
+               COALESCE(
+                   NULLIF(c.extra_payload -&gt;&gt; 'couponTemplateName', ''),
+                   NULLIF(c.extra_payload -&gt;&gt; 'templateName', ''),
+                   template.template_name,
+                   '优惠券'
+               ) AS coupon_name,
+               COALESCE(template.coupon_type, 'AMOUNT') AS coupon_type,
+               template.discount_percent,
+               template.discount_amount_cent,
+               template.usage_threshold_text,
+               template.applicable_scope_text,
+               template.claim_source_text,
+               c.issued_at,
+               COALESCE(c.valid_end_at, c.expired_at, template.valid_end_at) AS valid_end_at,
+               c.coupon_status
+          FROM crm_member_coupon_instance c
+          LEFT JOIN promotion_coupon_template template
+                 ON template.template_no = c.template_no
+                AND template.deleted = FALSE
+          LEFT JOIN LATERAL (
+                SELECT member.platform, member.app_id, member.external_user_id
+                  FROM crm_member_profile member
+                 WHERE member.member_no = c.member_no
+                   AND member.deleted = FALSE
+                   AND member.status = 'ENABLED'
+                 ORDER BY member.updated_at DESC, member.id DESC
+                 LIMIT 1
+          ) profile ON TRUE
+         WHERE c.coupon_instance_no = #{couponNo}
+           AND c.deleted = FALSE
+         LIMIT 1
+    </select>
+
+    <update id="markQueued">
+        UPDATE admin_marketing_coupon_notification_event
+           SET notification_status = 'QUEUED',
+               published_at = #{now},
+               updated_at = #{now}
+         WHERE event_id = #{eventId}
+           AND notification_status = 'PENDING'
+    </update>
+
+    <update id="schedulePublishRetry">
+        UPDATE admin_marketing_coupon_notification_event
+           SET attempt_count = attempt_count + 1,
+               next_attempt_at = #{nextAttemptAt},
+               error_code = #{errorCode},
+               error_message = #{errorMessage},
+               updated_at = #{now}
+         WHERE event_id = #{eventId}
+           AND notification_status = 'PENDING'
+    </update>
+
+    <update id="completeEvent">
+        UPDATE admin_marketing_coupon_notification_event
+           SET notification_status = #{status},
+               sent_at = CASE WHEN #{status} = 'SENT' THEN #{now} ELSE sent_at END,
+               message_id = COALESCE(#{messageId}, ''),
+               error_code = COALESCE(#{errorCode}, ''),
+               error_message = COALESCE(#{errorMessage}, ''),
+               updated_at = #{now}
+         WHERE event_id = #{eventId}
+           AND notification_status IN ('PENDING', 'QUEUED')
+    </update>
+
+    <update id="updateGrantOperationResult">
+        UPDATE admin_marketing_coupon_notification_operation
+           SET message_status = #{messageStatus},
+               message_id = COALESCE(#{messageId}, ''),
+               message_error_code = COALESCE(#{errorCode}, ''),
+               message_error_message = COALESCE(#{errorMessage}, ''),
+               updated_at = #{now},
+               version = version + 1
+         WHERE coupon_no = #{couponNo}
+           AND coupon_status = 'ISSUED'
+           AND message_status IN ('NOT_ATTEMPTED', 'IN_PROGRESS')
+    </update>
+</mapper>

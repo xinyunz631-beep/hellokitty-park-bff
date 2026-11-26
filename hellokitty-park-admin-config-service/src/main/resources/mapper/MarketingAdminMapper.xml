@@ -525,6 +525,7 @@
                coupon_issued_at = #{couponIssuedAt},
                coupon_expired_at = #{couponExpiredAt},
                coupon_status = #{couponStatus},
+               message_status = CASE WHEN #{couponStatus} = 'ISSUED' THEN 'IN_PROGRESS' ELSE message_status END,
                updated_at = #{now},
                version = version + 1
          WHERE idempotency_key = #{idempotencyKey}

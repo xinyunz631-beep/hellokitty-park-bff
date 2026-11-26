@@ -5,6 +5,7 @@ import com.example.hellokitty.common.order.OrderAutoRefundResult;
 import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncFailure;
 import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncOrder;
 import com.example.hellokitty.common.order.ZhiyoubaoStatusSyncResult;
+import com.example.hellokitty.xxljob.coupon.CouponExpiryReminderResult;
 import com.example.hellokitty.xxljob.holiday.HolidaySyncResult;
 import com.example.hellokitty.xxljob.inventory.InventoryReplenishmentResult;
 import com.example.hellokitty.xxljob.order.OrderUnpaidTimeoutCloseResult;
@@ -29,6 +30,19 @@ public final class XxlJobExecutionSummaries {
         summary.put("fetchedCount", result.fetchedCount());
         summary.put("savedCount", result.savedCount());
         summary.put("cacheCount", result.cacheCount());
+        return summary;
+    }
+
+    public static Map<String, Object> couponExpiryReminder(CouponExpiryReminderResult result) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("targetDate", result.targetDate());
+        summary.put("candidateCount", result.candidateCount());
+        summary.put("queuedCount", result.queuedCount());
+        summary.put("alreadyQueuedCount", result.dryRun()
+                ? 0
+                : Math.max(0, result.candidateCount() - result.queuedCount()));
+        summary.put("wouldQueueCount", result.dryRun() ? result.candidateCount() : 0);
+        summary.put("dryRun", result.dryRun());
         return summary;
     }
 
