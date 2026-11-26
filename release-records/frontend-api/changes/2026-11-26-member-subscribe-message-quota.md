@@ -13,16 +13,18 @@
 
 ## 涉及接口
 
-| 方法 | Path | 请求 | 响应 |
-| --- | --- | --- | --- |
-| GET | `/api/bff/member/subscribe-messages/quota` | Query：`templateId` 或 `templateIds`（支持逗号分隔或多参，最多 20 个） | `ApiResponse<CrmMemberSubscribeQuotaView>` |
-| POST | `/api/bff/member/subscribe-messages/quota/increment` | JSON：`{ "templateId": "...", "templateIds": ["..."], "delta": 1 }`（`templateId` 与 `templateIds` 至少传一个，`delta` 可选默认 `1`，范围 `1..10`） | `ApiResponse<CrmMemberSubscribeQuotaView>` |
-| POST（内部） | `/api/member/crm/subscribe-messages/quota/query` | `{ identity, templateIds }` | `ApiResponse<CrmMemberSubscribeQuotaView>` |
-| POST（内部） | `/api/member/crm/subscribe-messages/quota/increment` | `{ identity, templateIds, delta? }` | `ApiResponse<CrmMemberSubscribeQuotaView>` |
+| 方法 | Path | 鉴权 | 请求 | 响应 |
+| --- | --- | --- | --- | --- |
+| GET | `/api/bff/member/subscribe-messages/quota` | 登录 | Query：`templateId` 或 `templateIds`（支持逗号分隔或多参，最多 20 个） | `ApiResponse<CrmMemberSubscribeQuotaView>` |
+| POST | `/api/bff/member/subscribe-messages/quota/increment` | 登录+签名 | JSON：`{ "templateId": "...", "templateIds": ["..."], "delta": 1 }`（`templateId` 与 `templateIds` 至少传一个，`delta` 可选默认 `1`，范围 `1..10`） | `ApiResponse<CrmMemberSubscribeQuotaView>` |
+| POST（内部） | `/api/member/crm/subscribe-messages/quota/query` | 内部（BFF 转发） | `{ identity, templateIds }` | `ApiResponse<CrmMemberSubscribeQuotaView>` |
+| POST（内部） | `/api/member/crm/subscribe-messages/quota/increment` | 内部（BFF 转发） | `{ identity, templateIds, delta? }` | `ApiResponse<CrmMemberSubscribeQuotaView>` |
 
 ## 鉴权与身份口径
 
-- 两个 BFF 接口沿用小程序现有 Bearer JWT 鉴权；当前用户 `(platform, appId, openId)` 完全由服务端登录态推导，不接受前端传入 `memberNo`、`openId`、`externalUserId`。
+- `GET /api/bff/member/subscribe-messages/quota` 为 **`登录`** 接口：必须带 `Authorization: Bearer <accessToken>`，GET 不需要签名；未携带 Token 返回 `401 AUTH_TOKEN_MISSING`。
+- `POST /api/bff/member/subscribe-messages/quota/increment` 为 **`登录+签名`** 接口：必须带 `Authorization: Bearer <accessToken>`，以及 `X-Timestamp`、`X-Nonce`、`X-Body-Sha256`、`X-Signature`。
+- 当前用户 `(platform, appId, openId)` 完全由服务端登录态推导，不接受前端传入 `memberNo`、`openId`、`externalUserId`。
 - 响应不返回 `openId`、`externalUserId`、`appId` 或手机号等敏感字段。
 
 ## 响应结构
@@ -69,4 +71,11 @@
 ## 前端调用建议
 
 1. 业务操作前调 `GET /api/bff/member/subscribe-messages/quota?templateIds=tpl1,tpl2`，筛出 `items` 中 `hasQuota === false` 的模板再拉起 `Taro.requestSubscribeMessage`。
-2. 弹窗回调中筛选结果为 `'accept'` 的模板 ID，调 `POST /api/bff/member/subscribe-messages/quota/increment` 传入 `{ "templateIds": acceptedIds }` 即可一次完成 `+1`。
+2. 弹窗回调中筛选结果为 `'accept'` 的模板 ID，调 `POST /api/bff/member/subscribe-messages/quota/increment`（带 BFF 登录态与写接口签名 Header）传入 `{ "templateIds": acceptedIds }` 即可一次完成 `+1`。
+
+## 验证记录
+
+- 后端代码提交：`45ffc7e8`（`uat` 分支，尚未合入 `prod`）。
+- 本地编译：`mvn -q -Dcode.quality.skip=true -pl hellokitty-park-common,hellokitty-park-member-service,hellokitty-park-bff-service,hellokitty-park-thirdparty-service,hellokitty-park-admin-config-service -am test-compile` 通过。
+- 单元测试：`MemberSubscribeQuotaServiceTest`、`BffMemberSubscribeMessageControllerTest` 全部通过。
+- 契约核对：已对齐 `BffMemberSubscribeMessageController`、BFF `ApiSignatureFilter`（写接口 `POST` 走 `登录+签名`）与 `mini-program-api.md`、`api-change-log.md`。
