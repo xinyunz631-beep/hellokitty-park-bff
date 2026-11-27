@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * 微信小程序订阅消息的 access_token 缓存及发送客户端。
@@ -50,6 +51,9 @@ public class WechatMiniProgramSubscribeMessageClient {
 
     private static final String VENDOR = "WECHAT";
     private static final int WECHAT_ERRCODE_USER_REFUSE = 43101;
+    private static final int WECHAT_ERRCODE_ARGUMENT_INVALID = 47003;
+    private static final String NUMERIC_AMOUNT_FALLBACK = "0元";
+    private static final Pattern STANDARD_WECHAT_AMOUNT = Pattern.compile("^[￥¥$]?\\d+(\\.\\d+)?元?$");
 
     private static final MediaType WECHAT_JSON_CONTENT_TYPE =
             MediaType.parseMediaType("application/json;charset=UTF-8");
@@ -122,6 +126,15 @@ public class WechatMiniProgramSubscribeMessageClient {
         try {
             reply = postSubscribeMessage(normalizedTemplateKey, template, validRequest, page,
                     miniprogramState, lang, accessToken);
+            if (reply.errcode() == WECHAT_ERRCODE_ARGUMENT_INVALID) {
+                WechatSubscribeMessageRequest fallbackRequest = withNumericAmountFallback(validRequest);
+                if (fallbackRequest != null) {
+                    log.warn("thirdparty.wechat.subscribe-message.http.fallback-amount templateKey={} appId={} errcode={}",
+                            normalizedTemplateKey, validRequest.appId(), reply.errcode());
+                    reply = postSubscribeMessage(normalizedTemplateKey, template, fallbackRequest, page,
+                            miniprogramState, lang, accessToken);
+                }
+            }
         } catch (BizException exception) {
             if ("WECHAT_SUBSCRIBE_MESSAGE_RESULT_UNKNOWN".equals(exception.code())) {
                 idempotencyRepository.markUnknown(validRequest.idempotencyKey(), exception.code(),
@@ -601,6 +614,41 @@ public class WechatMiniProgramSubscribeMessageClient {
             result.put("msgid", responseFields.get("msgid"));
         }
         return result;
+    }
+
+    static WechatSubscribeMessageRequest withNumericAmountFallback(WechatSubscribeMessageRequest request) {
+        if (request == null || request.data() == null || request.data().isEmpty()) {
+            return null;
+        }
+        boolean changed = false;
+        Map<String, Map<String, String>> fallbackData = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<String, String>> entry : request.data().entrySet()) {
+            String fieldName = entry.getKey();
+            Map<String, String> fieldValue = entry.getValue();
+            if (fieldName != null && fieldName.startsWith("amount") && fieldValue != null) {
+                String current = fieldValue.get("value");
+                if (StringUtils.hasText(current) && !STANDARD_WECHAT_AMOUNT.matcher(current.trim()).matches()) {
+                    Map<String, String> replaced = new LinkedHashMap<>(fieldValue);
+                    replaced.put("value", NUMERIC_AMOUNT_FALLBACK);
+                    fallbackData.put(fieldName, replaced);
+                    changed = true;
+                    continue;
+                }
+            }
+            fallbackData.put(fieldName, fieldValue);
+        }
+        if (!changed) {
+            return null;
+        }
+        return new WechatSubscribeMessageRequest(
+                request.appId(),
+                request.openId(),
+                fallbackData,
+                request.page(),
+                request.miniprogramState(),
+                request.lang(),
+                request.idempotencyKey()
+        );
     }
 
     private static String safeErrmsg(String errmsg) {
