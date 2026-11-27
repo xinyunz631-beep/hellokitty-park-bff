@@ -47,15 +47,14 @@ public class CouponNotificationMessageDataFactory {
     }
 
     /**
-     * 微信订阅消息 amount.DATA 只允许“币种符号 + 纯数字（可带小数）”或“纯数字 + 元”，
-     * 传“5折”等非金额单位会触发微信 47003 参数错误；折扣券/礼品券等无固定面额券统一输出 0元。
+     * 现金面额券输出 ￥XX；折扣券/礼品券等无固定金额券输出“专享”（实测微信放行，且 thirdparty 遇到 47003 会自动降级为 0元 重试）。
      */
     private String amountText(CouponNotificationCouponRow coupon) {
         Long amountCent = coupon.discountAmountCent();
         if (amountCent != null && amountCent > 0) {
             return "￥" + BigDecimal.valueOf(amountCent, 2).stripTrailingZeros().toPlainString();
         }
-        return "0元";
+        return "专享";
     }
 
     private String issuedUsageHint(CouponNotificationCouponRow coupon) {
