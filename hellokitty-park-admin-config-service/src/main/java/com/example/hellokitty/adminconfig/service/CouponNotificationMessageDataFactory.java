@@ -27,7 +27,7 @@ public class CouponNotificationMessageDataFactory {
         data.put("thing1", value(limit(coupon.couponName(), 20)));
         data.put("amount2", value(limit(amountText(coupon), 10)));
         data.put("time3", value(formatTime(coupon)));
-        data.put("thing4", value(limit(usageHint(coupon), 20)));
+        data.put("thing4", value(limit(issuedUsageHint(coupon), 20)));
         data.put("time6", value(TIME_FORMAT.format(coupon.issuedAt())));
         return data;
     }
@@ -46,26 +46,40 @@ public class CouponNotificationMessageDataFactory {
         return coupon.validEndAt() == null ? "" : TIME_FORMAT.format(coupon.validEndAt());
     }
 
+    /**
+     * 微信订阅消息 amount.DATA 只允许“币种符号 + 纯数字（可带小数）”或“纯数字 + 元”，
+     * 传“5折”等非金额单位会触发微信 47003 参数错误；折扣券/礼品券等无固定面额券统一输出 0元。
+     */
     private String amountText(CouponNotificationCouponRow coupon) {
-        String type = coupon.couponType() == null ? "" : coupon.couponType().trim().toLowerCase();
-        if (type.contains("gift")) {
-            return "专享";
-        }
-        if (type.contains("percent") || type.contains("discount")) {
-            BigDecimal percent = coupon.discountPercent();
-            if (percent == null || percent.signum() <= 0) {
-                return "折扣券";
-            }
-            BigDecimal rate = percent.compareTo(BigDecimal.TEN) > 0
-                    ? percent.divide(BigDecimal.TEN, 1, RoundingMode.HALF_UP)
-                    : percent.stripTrailingZeros();
-            return rate.stripTrailingZeros().toPlainString() + "折";
-        }
         Long amountCent = coupon.discountAmountCent();
         if (amountCent != null && amountCent > 0) {
             return "￥" + BigDecimal.valueOf(amountCent, 2).stripTrailingZeros().toPlainString();
         }
-        return "优惠券";
+        return "0元";
+    }
+
+    private String issuedUsageHint(CouponNotificationCouponRow coupon) {
+        String hint = usageHint(coupon);
+        String discountRate = discountRateText(coupon);
+        if (discountRate == null || hint.contains("折")) {
+            return hint;
+        }
+        return discountRate + "，" + hint;
+    }
+
+    private String discountRateText(CouponNotificationCouponRow coupon) {
+        String type = coupon.couponType() == null ? "" : coupon.couponType().trim().toLowerCase();
+        if (!type.contains("percent") && !type.contains("discount")) {
+            return null;
+        }
+        BigDecimal percent = coupon.discountPercent();
+        if (percent == null || percent.signum() <= 0) {
+            return null;
+        }
+        BigDecimal rate = percent.compareTo(BigDecimal.TEN) > 0
+                ? percent.divide(BigDecimal.TEN, 1, RoundingMode.HALF_UP)
+                : percent.stripTrailingZeros();
+        return rate.stripTrailingZeros().toPlainString() + "折";
     }
 
     private String usageHint(CouponNotificationCouponRow coupon) {
