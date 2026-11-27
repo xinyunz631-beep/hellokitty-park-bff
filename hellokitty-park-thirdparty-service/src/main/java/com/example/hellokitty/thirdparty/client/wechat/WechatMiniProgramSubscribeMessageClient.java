@@ -326,8 +326,8 @@ public class WechatMiniProgramSubscribeMessageClient {
                     withTransportSummary(sanitizedRequest, httpResult.requestTransportSummary()), safeResponseSummary,
                     "FAILED", String.valueOf(errcode), "WECHAT_SUBSCRIBE_MESSAGE_SEND_REJECTED",
                     "wechat_rejected", start);
-            log.warn("thirdparty.wechat.subscribe-message.http.rejected templateKey={} appId={} errcode={} elapsedMs={}",
-                    templateKey, request.appId(), errcode, Duration.between(start, Instant.now()).toMillis());
+            log.warn("thirdparty.wechat.subscribe-message.http.rejected templateKey={} appId={} errcode={} errmsg={} elapsedMs={}",
+                    templateKey, request.appId(), errcode, safeErrmsg(errmsg), Duration.between(start, Instant.now()).toMillis());
         }
         return new WechatReply(errcode, errmsg, msgid);
     }
@@ -593,10 +593,22 @@ public class WechatMiniProgramSubscribeMessageClient {
         if (responseFields.containsKey("errcode")) {
             result.put("errcode", responseFields.get("errcode"));
         }
+        String errmsg = safeErrmsg(textValue(responseFields.get("errmsg")));
+        if (StringUtils.hasText(errmsg)) {
+            result.put("errmsg", errmsg);
+        }
         if (responseFields.containsKey("msgid")) {
             result.put("msgid", responseFields.get("msgid"));
         }
         return result;
+    }
+
+    private static String safeErrmsg(String errmsg) {
+        if (!StringUtils.hasText(errmsg)) {
+            return "";
+        }
+        String cleaned = errmsg.replace('\r', ' ').replace('\n', ' ').trim();
+        return cleaned.length() <= 256 ? cleaned : cleaned.substring(0, 256);
     }
 
     private static Map<String, Object> withTransportSummary(
