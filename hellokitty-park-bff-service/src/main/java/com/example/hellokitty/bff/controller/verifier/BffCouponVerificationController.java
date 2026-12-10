@@ -60,8 +60,24 @@ public class BffCouponVerificationController {
                 maskCoupon(request.couponCode()), request.deviceNo(), verifier.username());
         try {
             return orderClient.verifyCoupon(enrichRequest(verifier, request));
-        } catch (FeignException exception) {
-            return upstreamFailure(exception, "BFF_VERIFIER_VERIFY_FAILED", "核销服务暂不可用");
+        } catch (RuntimeException exception) {
+            FeignException feignException = findFeignException(exception);
+            if (feignException == null) {
+                throw exception;
+            }
+            ApiResponse<BffCouponVerificationResponse> failure = upstreamFailure(
+                    feignException,
+                    "BFF_VERIFIER_VERIFY_FAILED",
+                    "核销服务暂不可用"
+            );
+            log.warn("bff.verifier.coupon.verify.failed coupon={} deviceNo={} operator={} status={} code={} message={}",
+                    maskCoupon(request.couponCode()),
+                    request.deviceNo(),
+                    verifier.username(),
+                    feignException.status(),
+                    failure.code(),
+                    failure.message());
+            return failure;
         }
     }
 
@@ -77,8 +93,23 @@ public class BffCouponVerificationController {
                 deviceNo, page, pageSize, verifier.username());
         try {
             return orderClient.couponVerificationRecords(page, pageSize, deviceNo);
-        } catch (FeignException exception) {
-            return upstreamFailure(exception, "BFF_VERIFIER_RECORDS_FAILED", "核销记录服务暂不可用");
+        } catch (RuntimeException exception) {
+            FeignException feignException = findFeignException(exception);
+            if (feignException == null) {
+                throw exception;
+            }
+            ApiResponse<List<BffCouponVerificationResponse>> failure = upstreamFailure(
+                    feignException,
+                    "BFF_VERIFIER_RECORDS_FAILED",
+                    "核销记录服务暂不可用"
+            );
+            log.warn("bff.verifier.coupon.records.failed deviceNo={} operator={} status={} code={} message={}",
+                    deviceNo,
+                    verifier.username(),
+                    feignException.status(),
+                    failure.code(),
+                    failure.message());
+            return failure;
         }
     }
 
@@ -88,6 +119,17 @@ public class BffCouponVerificationController {
                 request.deviceNo(),
                 verifier.username() + "@" + request.deviceNo()
         );
+    }
+
+    private FeignException findFeignException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof FeignException feignException) {
+                return feignException;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {

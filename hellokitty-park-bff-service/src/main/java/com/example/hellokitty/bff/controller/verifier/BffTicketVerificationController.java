@@ -65,8 +65,24 @@ public class BffTicketVerificationController {
                 maskTicketCode(request.couponCode()), request.deviceNo(), verifier.username());
         try {
             return orderClient.verifyTicket(enrichRequest(verifier, request));
-        } catch (FeignException exception) {
-            return upstreamFailure(exception, "BFF_VERIFIER_TICKET_VERIFY_FAILED", "票码核销服务暂不可用");
+        } catch (RuntimeException exception) {
+            FeignException feignException = findFeignException(exception);
+            if (feignException == null) {
+                throw exception;
+            }
+            ApiResponse<BffTicketVerificationResponse> failure = upstreamFailure(
+                    feignException,
+                    "BFF_VERIFIER_TICKET_VERIFY_FAILED",
+                    "票码核销服务暂不可用"
+            );
+            log.warn("bff.verifier.ticket.verify.failed ticketNo={} deviceNo={} operator={} status={} code={} message={}",
+                    maskTicketCode(request.couponCode()),
+                    request.deviceNo(),
+                    verifier.username(),
+                    feignException.status(),
+                    failure.code(),
+                    failure.message());
+            return failure;
         }
     }
 
@@ -88,8 +104,24 @@ public class BffTicketVerificationController {
                 deviceNo, targetDate, page, pageSize, verifier.username());
         try {
             return orderClient.ticketVerificationRecords(page, pageSize, deviceNo, targetDate.toString());
-        } catch (FeignException exception) {
-            return upstreamFailure(exception, "BFF_VERIFIER_TICKET_RECORDS_FAILED", "票码核销记录服务暂不可用");
+        } catch (RuntimeException exception) {
+            FeignException feignException = findFeignException(exception);
+            if (feignException == null) {
+                throw exception;
+            }
+            ApiResponse<List<BffTicketVerificationResponse>> failure = upstreamFailure(
+                    feignException,
+                    "BFF_VERIFIER_TICKET_RECORDS_FAILED",
+                    "票码核销记录服务暂不可用"
+            );
+            log.warn("bff.verifier.ticket.records.failed deviceNo={} verificationDate={} operator={} status={} code={} message={}",
+                    deviceNo,
+                    targetDate,
+                    verifier.username(),
+                    feignException.status(),
+                    failure.code(),
+                    failure.message());
+            return failure;
         }
     }
 
@@ -99,6 +131,17 @@ public class BffTicketVerificationController {
                 request.deviceNo(),
                 verifier.username() + "@" + request.deviceNo()
         );
+    }
+
+    private FeignException findFeignException(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof FeignException feignException) {
+                return feignException;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     private <T> ApiResponse<T> upstreamFailure(FeignException exception, String fallbackCode, String fallbackMessage) {
