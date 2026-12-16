@@ -19,16 +19,27 @@ import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage.StoredE
 import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.id.BusinessNoGenerator;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -635,6 +646,267 @@ public class MarketingAdminRepository {
         request.put("retryFailedOnly", true);
         request.putIfAbsent("remark", "重试失败收件人");
         return operateIssueTask(identity, request);
+    }
+
+    public Map<String, Object> parseIssueTaskImportFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BizException("ADMIN_MARKETING_ISSUE_IMPORT_FILE_REQUIRED", "请上传会员名单文件");
+        }
+        String fileName = firstText(file.getOriginalFilename(), "导入名单.xlsx");
+        String lowerName = fileName.toLowerCase(Locale.ROOT);
+        if (!lowerName.endsWith(".xlsx") && !lowerName.endsWith(".xls")
+                && !lowerName.endsWith(".csv") && !lowerName.endsWith(".txt")) {
+            throw new BizException("ADMIN_MARKETING_ISSUE_IMPORT_FILE_INVALID", "仅支持上传 xlsx、xls、csv、txt 格式的名单文件");
+        }
+        List<List<String>> rawRows = readIssueImportRows(file, lowerName);
+        if (rawRows.isEmpty()) {
+            throw new BizException("ADMIN_MARKETING_ISSUE_IMPORT_EMPTY", "上传文件内容为空，请检查后重试");
+        }
+        List<String> firstRow = rawRows.get(0);
+        int phoneColumnIndex = detectImportPhoneHeaderColumn(firstRow);
+        boolean hasHeader = phoneColumnIndex >= 0 || looksLikeImportHeaderRow(firstRow);
+        int startIndex = hasHeader ? 1 : 0;
+
+        LinkedHashSet<String> uniquePhones = new LinkedHashSet<>();
+        List<String> invalidSamples = new ArrayList<>();
+        int totalRows = 0;
+        int duplicateCount = 0;
+        int invalidCount = 0;
+
+        for (int index = startIndex; index < rawRows.size(); index++) {
+            List<String> cells = rawRows.get(index);
+            if (!hasNonBlankCell(cells)) {
+                continue;
+            }
+            totalRows++;
+            String candidate = extractImportPhoneCandidate(cells, phoneColumnIndex);
+            String phone = normalizeChinaMobile(candidate);
+            if (phone == null) {
+                invalidCount++;
+                if (invalidSamples.size() < 20) {
+                    invalidSamples.add("第" + (index + 1) + "行: " + firstText(candidate, "(空)"));
+                }
+                continue;
+            }
+            if (!uniquePhones.add(phone)) {
+                duplicateCount++;
+            }
+        }
+
+        if (uniquePhones.isEmpty()) {
+            throw new BizException("ADMIN_MARKETING_ISSUE_IMPORT_EMPTY", "未在文件中解析到有效手机号，请检查文件内容");
+        }
+        if (uniquePhones.size() > SMALL_SYNC_LIMIT) {
+            throw new BizException(
+                    ISSUE_TASK_FIELD_INVALID_CODE,
+                    "导入名单去重后共 " + uniquePhones.size() + " 人，当前同步发券最多支持 " + SMALL_SYNC_LIMIT + " 人，请拆分后导入"
+            );
+        }
+
+        List<String> recipientPhones = new ArrayList<>(uniquePhones);
+        List<MemberProfileRow> matchedMembers = resolveMembersForPhones(recipientPhones);
+        Set<String> matchedPhones = new LinkedHashSet<>();
+        for (MemberProfileRow member : matchedMembers) {
+            String phone = normalizePhone(member.memberPhone());
+            if (StringUtils.hasText(phone)) {
+                matchedPhones.add(phone);
+            }
+        }
+        List<String> unmatchedSamples = new ArrayList<>();
+        int unmatchedCount = 0;
+        for (String phone : recipientPhones) {
+            if (!matchedPhones.contains(phone)) {
+                unmatchedCount++;
+                if (unmatchedSamples.size() < 20) {
+                    unmatchedSamples.add(maskPhone(phone));
+                }
+            }
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("fileName", fileName);
+        result.put("hasHeader", hasHeader);
+        result.put("totalRows", totalRows);
+        result.put("validCount", recipientPhones.size());
+        result.put("duplicateCount", duplicateCount);
+        result.put("invalidCount", invalidCount);
+        result.put("matchedMemberCount", matchedPhones.size());
+        result.put("unmatchedCount", unmatchedCount);
+        result.put("recipientPhones", recipientPhones);
+        result.put("invalidSamples", invalidSamples);
+        result.put("unmatchedSamples", unmatchedSamples);
+        return result;
+    }
+
+    private List<List<String>> readIssueImportRows(MultipartFile file, String lowerName) {
+        try {
+            byte[] bytes = file.getBytes();
+            if (lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls")) {
+                return readExcelImportRows(bytes);
+            }
+            return readTextImportRows(new String(bytes, StandardCharsets.UTF_8));
+        } catch (BizException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            log.warn("解析定向发券导入文件失败 fileName={}", file.getOriginalFilename(), exception);
+            throw new BizException("ADMIN_MARKETING_ISSUE_IMPORT_FILE_READ_FAILED", "读取上传名单文件失败，请确认文件未损坏");
+        }
+    }
+
+    private List<List<String>> readExcelImportRows(byte[] bytes) throws IOException {
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            if (workbook.getNumberOfSheets() == 0) {
+                return List.of();
+            }
+            Sheet sheet = workbook.getSheetAt(0);
+            if (sheet == null || sheet.getPhysicalNumberOfRows() == 0) {
+                return List.of();
+            }
+            DataFormatter formatter = new DataFormatter();
+            List<List<String>> rows = new ArrayList<>();
+            int firstRowNum = sheet.getFirstRowNum();
+            int lastRowNum = sheet.getLastRowNum();
+            for (int r = firstRowNum; r <= lastRowNum; r++) {
+                Row row = sheet.getRow(r);
+                if (row == null) {
+                    continue;
+                }
+                int lastCellNum = Math.max(0, row.getLastCellNum());
+                List<String> values = new ArrayList<>(lastCellNum);
+                for (int c = 0; c < lastCellNum; c++) {
+                    values.add(readImportCellText(row.getCell(c), formatter));
+                }
+                if (hasNonBlankCell(values)) {
+                    rows.add(values);
+                }
+            }
+            return rows;
+        }
+    }
+
+    private String readImportCellText(Cell cell, DataFormatter formatter) {
+        if (cell == null) {
+            return "";
+        }
+        if (cell.getCellType() == CellType.NUMERIC) {
+            BigDecimal decimal = BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros();
+            return decimal.toPlainString();
+        }
+        String formatted = formatter.formatCellValue(cell);
+        return formatted == null ? "" : formatted.replace("\uFEFF", "").trim();
+    }
+
+    private List<List<String>> readTextImportRows(String content) {
+        if (!StringUtils.hasText(content)) {
+            return List.of();
+        }
+        String normalized = content.replace("\uFEFF", "").replace("\r\n", "\n").replace('\r', '\n');
+        List<List<String>> rows = new ArrayList<>();
+        for (String line : normalized.split("\n")) {
+            if (!StringUtils.hasText(line)) {
+                continue;
+            }
+            String[] parts = line.split("[,;\t]");
+            List<String> values = new ArrayList<>(parts.length);
+            for (String part : parts) {
+                String cleaned = part == null ? "" : part.trim();
+                if (cleaned.length() >= 2 && cleaned.startsWith("\"") && cleaned.endsWith("\"")) {
+                    cleaned = cleaned.substring(1, cleaned.length() - 1).trim();
+                }
+                values.add(cleaned);
+            }
+            if (hasNonBlankCell(values)) {
+                rows.add(values);
+            }
+        }
+        return rows;
+    }
+
+    private int detectImportPhoneHeaderColumn(List<String> row) {
+        for (int i = 0; i < row.size(); i++) {
+            String normalized = normalizeHeaderToken(row.get(i));
+            if (normalized.isEmpty()) {
+                continue;
+            }
+            if (Set.of("手机号", "手机", "手机号码", "联系电话", "会员手机号", "电话", "电话号码",
+                    "mobile", "phone", "phonenumber", "targetmobile", "memberphone", "tel").contains(normalized)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private boolean looksLikeImportHeaderRow(List<String> row) {
+        for (String cell : row) {
+            if (normalizeChinaMobile(cell) != null) {
+                return false;
+            }
+        }
+        for (String cell : row) {
+            String normalized = normalizeHeaderToken(cell);
+            if (Set.of("会员编号", "会员号", "姓名", "昵称", "跳过原因", "备注",
+                    "memberno", "memberid", "name", "nickname", "reason", "remark").contains(normalized)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String normalizeHeaderToken(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        return value.replace("\uFEFF", "")
+                .replaceAll("[\\s_\\-*（）()【】\\[\\]:：]", "")
+                .toLowerCase(Locale.ROOT);
+    }
+
+    private boolean hasNonBlankCell(List<String> row) {
+        for (String cell : row) {
+            if (StringUtils.hasText(cell)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String extractImportPhoneCandidate(List<String> cells, int phoneColumnIndex) {
+        if (phoneColumnIndex >= 0 && phoneColumnIndex < cells.size()) {
+            return cells.get(phoneColumnIndex);
+        }
+        for (String cell : cells) {
+            if (normalizeChinaMobile(cell) != null) {
+                return cell;
+            }
+        }
+        for (String cell : cells) {
+            if (StringUtils.hasText(cell)) {
+                return cell;
+            }
+        }
+        return "";
+    }
+
+    private String normalizeChinaMobile(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        String trimmed = value.replace("\uFEFF", "").trim();
+        if (trimmed.matches("(?i)^1\\.[3-9]\\d*E\\+?10$")) {
+            try {
+                trimmed = new BigDecimal(trimmed).toPlainString();
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        if (trimmed.endsWith(".0")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 2);
+        }
+        String digits = trimmed.replaceAll("\\D", "");
+        if (digits.length() == 13 && digits.startsWith("861")) {
+            digits = digits.substring(2);
+        }
+        return digits.matches("^1[3-9]\\d{9}$") ? digits : null;
     }
 
     public PageResult<MarketingAdminRecords.MarketingRecord> couponInstances(Map<String, String> query) {
@@ -2644,7 +2916,9 @@ public class MarketingAdminRepository {
         payload.remove("targetMemberNo");
         payload.remove("targetMemberName");
         payload.remove("memberVerifyStatus");
-        payload.remove("importFileName");
+        if (!"importFile".equals(text(payload.get("issueTargetType")))) {
+            payload.remove("importFileName");
+        }
         payload.remove("memberFileList");
         sanitizeIssueTaskItems(payload);
     }
@@ -2692,7 +2966,7 @@ public class MarketingAdminRepository {
         String issueTargetType = requireFieldEnum(
                 payload,
                 "issueTargetType",
-                Set.of("singleMember", "segment", "advisorTask", "automationRule"),
+                Set.of("singleMember", "segment", "importFile", "advisorTask", "automationRule"),
                 ISSUE_TASK_FIELD_REQUIRED_CODE,
                 ISSUE_TASK_FIELD_INVALID_CODE
         );
@@ -2739,6 +3013,21 @@ public class MarketingAdminRepository {
         }
         if ("segment".equals(issueTargetType)) {
             payload.put("segmentId", requireFieldText(payload, "segmentId", ISSUE_TASK_FIELD_REQUIRED_CODE));
+        }
+        if ("importFile".equals(issueTargetType)) {
+            List<String> phones = recipientPhones(payload);
+            if (phones.isEmpty()) {
+                throw new BizException(ISSUE_TASK_FIELD_REQUIRED_CODE, "导入名单发券必须上传并解析至少 1 个有效手机号");
+            }
+            if (phones.size() > SMALL_SYNC_LIMIT) {
+                throw new BizException(
+                        ISSUE_TASK_FIELD_INVALID_CODE,
+                        "导入名单去重后最多支持 " + SMALL_SYNC_LIMIT + " 人同步发券，请拆分后导入"
+                );
+            }
+            payload.put("recipientPhones", phones);
+            payload.put("importFileName", firstText(text(payload.get("importFileName")), "导入名单"));
+            payload.put("estimatedMembers", phones.size());
         }
         String validityType = text(payload.get("validityType"));
         if ("afterIssue".equals(validityType)) {
@@ -3978,8 +4267,15 @@ public class MarketingAdminRepository {
         OffsetDateTime expiredAt = parseApiTime(firstNonBlank(
                 text(taskPayload.get("expiredAt")),
                 text(taskPayload.get("validUntil")),
+                text(taskPayload.get("validEndAt")),
                 text(taskPayload.get("endAt"))
         ));
+        if (expiredAt == null && "afterIssue".equals(text(taskPayload.get("validityType")))) {
+            int validDays = intValue(taskPayload.get("validDaysAfterIssue"), 0);
+            if (validDays > 0) {
+                expiredAt = now.plusDays(validDays);
+            }
+        }
         for (MemberProfileRow member : members) {
             for (CouponIssueItem item : resolvedItems) {
                 for (int index = 0; index < item.quantity(); index++) {
