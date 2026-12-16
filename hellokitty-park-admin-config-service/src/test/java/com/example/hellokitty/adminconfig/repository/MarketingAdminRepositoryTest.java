@@ -8,13 +8,19 @@ import com.example.hellokitty.adminconfig.mapper.MarketingAdminMapper.MemberProf
 import com.example.hellokitty.adminconfig.service.AdminExportTaskDispatcher;
 import com.example.hellokitty.adminconfig.storage.AdminExportFileStorage;
 import com.example.hellokitty.common.error.BizException;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.mock.web.MockMultipartFile;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -2217,6 +2223,102 @@ verify(mapper).upsertPromotionCouponTemplate(anyString(), anyString(), anyString
         )));
         payload.putAll(overrides);
         return payload;
+    }
+
+    @Test
+    void parseIssueTaskImportFileShouldSupportHeaderlessNumericXlsxAndDeduplicate() throws Exception {
+        byte[] bytes;
+        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Sheet1");
+            Row r0 = sheet.createRow(0);
+            r0.createCell(0).setCellValue(18867105330d);
+            Row r1 = sheet.createRow(1);
+            r1.createCell(0).setCellValue("15618789180");
+            Row r2 = sheet.createRow(2);
+            r2.createCell(0).setCellValue(15618789180d);
+            workbook.write(out);
+            bytes = out.toByteArray();
+        }
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "HKP-年卡赠送人群.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                bytes
+        );
+        when(mapper.findMemberProfilesByPhones(List.of("18867105330", "15618789180"))).thenReturn(List.of(
+                new MemberProfileRow("HKP-MBR-001", "会员A", "15618789180", "oHkpOpenId001")
+        ));
+
+        Map<String, Object> result = repository.parseIssueTaskImportFile(file);
+
+        assertThat(result.get("fileName")).isEqualTo("HKP-年卡赠送人群.xlsx");
+        assertThat(result.get("hasHeader")).isEqualTo(false);
+        assertThat(result.get("totalRows")).isEqualTo(3);
+        assertThat(result.get("validCount")).isEqualTo(2);
+        assertThat(result.get("duplicateCount")).isEqualTo(1);
+        assertThat(result.get("invalidCount")).isEqualTo(0);
+        assertThat(result.get("matchedMemberCount")).isEqualTo(1);
+        assertThat(result.get("unmatchedCount")).isEqualTo(1);
+        assertThat(result.get("recipientPhones")).isEqualTo(List.of("18867105330", "15618789180"));
+    }
+
+    @Test
+    void parseIssueTaskImportFileShouldSupportHeaderedCsvAndFilterInvalidRows() {
+        String csv = "\uFEFF手机号,备注\n13800138001,年卡\ninvalid-phone,错行\n+86 13800138001,重复\n13900139002,年卡\n";
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "HKP-import.csv",
+                "text/csv",
+                csv.getBytes(StandardCharsets.UTF_8)
+        );
+        when(mapper.findMemberProfilesByPhones(List.of("13800138001", "13900139002"))).thenReturn(List.of());
+
+        Map<String, Object> result = repository.parseIssueTaskImportFile(file);
+
+        assertThat(result.get("hasHeader")).isEqualTo(true);
+        assertThat(result.get("totalRows")).isEqualTo(4);
+        assertThat(result.get("validCount")).isEqualTo(2);
+        assertThat(result.get("duplicateCount")).isEqualTo(1);
+        assertThat(result.get("invalidCount")).isEqualTo(1);
+        assertThat(result.get("recipientPhones")).isEqualTo(List.of("13800138001", "13900139002"));
+        assertThat((List<?>) result.get("invalidSamples")).hasSize(1);
+    }
+
+    @Test
+    void createIssueTaskShouldAcceptImportFileWithRecipientPhones() throws Exception {
+        installRecordStore(Map.of());
+        when(mapper.upsertIssueTask(anyString(), anyString(), anyString(), anyString(), anyString(),
+                anyInt(), anyInt(), anyInt(), anyInt(), anyString(), anyString(), anyString(),
+                anyString(), any())).thenReturn(1);
+        Map<String, Object> payload = baseIssueTaskPayload(Map.of(
+                "issueMode", "import",
+                "issueTargetType", "importFile",
+                "importFileName", "HKP-年卡赠送人群.xlsx",
+                "recipientPhones", List.of("18867105330", "15618789180", "15618789180")
+        ));
+        payload.remove("targetMobile");
+
+        MarketingAdminRecords.MarketingRecord created = repository.create(RecordType.ISSUE_TASK, payload);
+
+        assertThat(created.get("issueTargetType")).isEqualTo("importFile");
+        assertThat(created.get("importFileName")).isEqualTo("HKP-年卡赠送人群.xlsx");
+        assertThat(created.get("recipientPhones")).isEqualTo(List.of("18867105330", "15618789180"));
+        assertThat(created.get("estimatedMembers")).isEqualTo(2);
+    }
+
+    @Test
+    void createIssueTaskShouldRejectImportFileWithoutRecipientPhones() {
+        Map<String, Object> payload = baseIssueTaskPayload(Map.of(
+                "issueMode", "import",
+                "issueTargetType", "importFile",
+                "importFileName", "HKP-empty.xlsx"
+        ));
+        payload.remove("targetMobile");
+
+        assertThatThrownBy(() -> repository.create(RecordType.ISSUE_TASK, payload))
+                .isInstanceOf(BizException.class)
+                .extracting(ex -> ((BizException) ex).code())
+                .isEqualTo("ADMIN_MARKETING_ISSUE_TASK_FIELD_REQUIRED");
     }
 
     private void installRecordStore(Map<String, Map<String, Object>> seed) throws Exception {

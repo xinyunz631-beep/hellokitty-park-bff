@@ -7,6 +7,7 @@ import com.example.hellokitty.common.api.PageResult;
 import com.example.hellokitty.common.ratelimit.RateLimited;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -128,6 +129,11 @@ public class MarketingAdminService {
     @RateLimited(resource = "admin-config-marketing-task-failure-retry")
     public MarketingAdminRecords.MarketingRecord retryIssueTaskFailures(String id, Map<String, Object> payload) {
         return marketingAdminRepository.retryIssueTaskFailures(id, payload);
+    }
+
+    @RateLimited(resource = "admin-config-marketing-task-import-parse")
+    public Map<String, Object> parseIssueTaskImportFile(MultipartFile file) {
+        return marketingAdminRepository.parseIssueTaskImportFile(file);
     }
 
     @RateLimited(resource = "admin-config-marketing-coupon-instance-list")

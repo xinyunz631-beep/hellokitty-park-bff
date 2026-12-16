@@ -2069,7 +2069,9 @@ public class MarketingRuntimeRepository {
         payload.remove("targetMemberNo");
         payload.remove("targetMemberName");
         payload.remove("memberVerifyStatus");
-        payload.remove("importFileName");
+        if (!"importFile".equals(text(payload.get("issueTargetType")))) {
+            payload.remove("importFileName");
+        }
         payload.remove("memberFileList");
         sanitizeIssueTaskItems(payload);
     }
@@ -2117,7 +2119,7 @@ public class MarketingRuntimeRepository {
         String issueTargetType = requireFieldEnum(
                 payload,
                 "issueTargetType",
-                Set.of("singleMember", "segment", "advisorTask", "automationRule"),
+                Set.of("singleMember", "segment", "importFile", "advisorTask", "automationRule"),
                 ISSUE_TASK_FIELD_REQUIRED_CODE,
                 ISSUE_TASK_FIELD_INVALID_CODE
         );
@@ -2164,6 +2166,21 @@ public class MarketingRuntimeRepository {
         }
         if ("segment".equals(issueTargetType)) {
             payload.put("segmentId", requireFieldText(payload, "segmentId", ISSUE_TASK_FIELD_REQUIRED_CODE));
+        }
+        if ("importFile".equals(issueTargetType)) {
+            List<String> phones = recipientPhones(payload);
+            if (phones.isEmpty()) {
+                throw new BizException(ISSUE_TASK_FIELD_REQUIRED_CODE, "导入名单发券必须上传并解析至少 1 个有效手机号");
+            }
+            if (phones.size() > SMALL_SYNC_LIMIT) {
+                throw new BizException(
+                        ISSUE_TASK_FIELD_INVALID_CODE,
+                        "导入名单去重后最多支持 " + SMALL_SYNC_LIMIT + " 人同步发券，请拆分后导入"
+                );
+            }
+            payload.put("recipientPhones", phones);
+            payload.put("importFileName", firstText(text(payload.get("importFileName")), "导入名单"));
+            payload.put("estimatedMembers", phones.size());
         }
         String validityType = text(payload.get("validityType"));
         if ("afterIssue".equals(validityType)) {
