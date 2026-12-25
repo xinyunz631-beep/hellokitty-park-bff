@@ -48,6 +48,19 @@ class ApiSignatureServiceTest {
     }
 
     @Test
+    void defaultExcludedPathsShouldSkipCheckoutAvailableDatesAndBookingWindow() {
+        MiniProgramSecurityProperties defaults = new MiniProgramSecurityProperties();
+        ApiSignatureService defaultService = new ApiSignatureService(defaults, mock(AuthTokenStore.class));
+
+        assertThat(defaultService.shouldVerify(new MockHttpServletRequest("GET", "/api/bff/tickets/booking-window")))
+                .isFalse();
+        assertThat(defaultService.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/tickets/checkout/available-dates")))
+                .isFalse();
+        assertThat(defaultService.shouldVerify(new MockHttpServletRequest("POST", "/api/bff/orders/confirm")))
+                .isTrue();
+    }
+
+    @Test
     void shouldVerifyOtherProtectedPostRequest() {
         properties.getSignature().setExcludedPaths(List.of("/api/bff/files/images"));
 

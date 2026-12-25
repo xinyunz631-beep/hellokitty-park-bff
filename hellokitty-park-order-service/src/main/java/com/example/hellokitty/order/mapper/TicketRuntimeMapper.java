@@ -121,6 +121,12 @@ public interface TicketRuntimeMapper {
             @Param("saleStatus") String saleStatus
     );
 
+    LocalDate findMaxSaleableVisitDate(
+            @Param("channel") String channel,
+            @Param("today") LocalDate today,
+            @Param("maxEndDate") LocalDate maxEndDate
+    );
+
     TicketInventoryRow findInventoryRowByNo(@Param("inventoryNo") String inventoryNo);
 
     TicketInventoryRow findStoredInventoryRowByNo(@Param("inventoryNo") String inventoryNo);

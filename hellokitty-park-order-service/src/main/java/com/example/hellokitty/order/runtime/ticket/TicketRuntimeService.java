@@ -186,6 +186,16 @@ public class TicketRuntimeService {
         return ticketRuntimeRepository.findInventoryCalendarBatch(request);
     }
 
+    @RateLimited(resource = "order-runtime-ticket-booking-window")
+    public TicketBookingWindowView bookingWindow() {
+        return ticketRuntimeRepository.findBookingWindow();
+    }
+
+    @RateLimited(resource = "order-runtime-ticket-checkout-available-dates")
+    public TicketCheckoutAvailableDatesResponse checkoutAvailableDates(TicketCheckoutAvailableDatesRequest request) {
+        return ticketRuntimeRepository.findCheckoutAvailableDates(request);
+    }
+
     @Transactional
     @RateLimited(resource = "order-runtime-ticket-inventory-update")
     public TicketInventoryDayView updateInventoryDay(String id, TicketInventoryDayUpdateRequest request) {
