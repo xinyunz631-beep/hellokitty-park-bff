@@ -186,7 +186,7 @@ public class TicketRuntimeController {
     }
 
     @GetMapping("/booking-window")
-    @Operation(summary = "查询小程序门票动态售卖窗口", description = "BFF 使用，按已发布小程序门票的有效期与实时可售库存最远日动态下发预订页日历范围（保底 60 天、上限 365 天）。")
+    @Operation(summary = "查询小程序门票动态售卖窗口", description = "BFF 使用，按已发布小程序门票的有效期与实时可售库存最远日动态下发预订页日历范围（保底 60 天、上限 180 天）。")
     @RateLimited(resource = "order-runtime-http-mini-program-ticket-booking-window")
     public ApiResponse<TicketBookingWindowView> bookingWindow() {
         log.info("内部查询小程序门票动态售卖窗口");
