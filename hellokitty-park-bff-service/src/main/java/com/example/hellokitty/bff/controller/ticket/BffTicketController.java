@@ -56,7 +56,7 @@ public class BffTicketController {
 
     private static final int MAX_CHECKOUT_DATES_ITEMS = 20;
 
-    private static final int MAX_CHECKOUT_DATES_RANGE_DAYS = 370;
+    private static final int MAX_CHECKOUT_DATES_RANGE_DAYS = 180;
 
     private final OrderClient orderClient;
 
@@ -159,7 +159,7 @@ public class BffTicketController {
     }
 
     @GetMapping("/booking-window")
-    @Operation(summary = "查询门票动态售卖日期窗口", description = "门票预订页使用，按已发布小程序门票的有效期与实时可售库存最远日动态下发可选日历区间（保底 60 天、上限 365 天）。登录 GET，不签名。")
+    @Operation(summary = "查询门票动态售卖日期窗口", description = "门票预订页使用，按已发布小程序门票的有效期与实时可售库存最远日动态下发可选日历区间（保底 60 天、上限 180 天）。登录 GET，不签名。")
     @RateLimited(resource = "bff-ticket-booking-window")
     public ApiResponse<BffTicketRecords.BookingWindowView> bookingWindow(
             @AuthenticationPrincipal AuthenticatedUser user

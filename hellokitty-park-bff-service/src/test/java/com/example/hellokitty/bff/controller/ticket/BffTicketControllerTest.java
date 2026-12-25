@@ -187,17 +187,17 @@ class BffTicketControllerTest {
         BffTicketRecords.BookingWindowView payload = new BffTicketRecords.BookingWindowView(
                 "2026-12-25",
                 "2026-12-25",
-                "2027-06-30",
-                188,
-                "2027-06-30"
+                "2027-06-22",
+                180,
+                "2027-06-22"
         );
         when(orderClient.miniProgramTicketBookingWindow()).thenReturn(ApiResponse.ok(payload));
 
         ApiResponse<BffTicketRecords.BookingWindowView> response = controller.bookingWindow(null);
 
         assertThat(response.success()).isTrue();
-        assertThat(response.data().availableDays()).isEqualTo(188);
-        assertThat(response.data().endDate()).isEqualTo("2027-06-30");
+        assertThat(response.data().availableDays()).isEqualTo(180);
+        assertThat(response.data().endDate()).isEqualTo("2027-06-22");
     }
 
     @Test
@@ -207,7 +207,7 @@ class BffTicketControllerTest {
         BffTicketRecords.CheckoutAvailableDatesResponse payload = new BffTicketRecords.CheckoutAvailableDatesResponse(
                 "2026-12-25",
                 "2026-12-25",
-                "2027-06-30",
+                "2027-06-22",
                 List.of(new BffTicketRecords.CheckoutAvailableDateDay(
                         "2026-12-25",
                         true,
@@ -232,7 +232,7 @@ class BffTicketControllerTest {
                 new BffTicketRecords.CheckoutAvailableDatesRequest(
                         List.of(new BffTicketRecords.CheckoutAvailableDateItemRequest(" HKP-TICKET-ADULT ", " sku_adult ", 2)),
                         "2026-12-25",
-                        "2027-06-30"
+                        "2027-06-22"
                 )
         );
 
@@ -244,7 +244,7 @@ class BffTicketControllerTest {
                         && "sku_adult".equals(req.safeItems().get(0).skuId())
                         && Integer.valueOf(2).equals(req.safeItems().get(0).quantity())
                         && "2026-12-25".equals(req.startDate())
-                        && "2027-06-30".equals(req.endDate())
+                        && "2027-06-22".equals(req.endDate())
         ));
     }
 
@@ -276,7 +276,7 @@ class BffTicketControllerTest {
                 new BffTicketRecords.CheckoutAvailableDatesRequest(
                         List.of(new BffTicketRecords.CheckoutAvailableDateItemRequest("HKP-1", null, 1)),
                         "2026-12-25",
-                        "2028-01-10"
+                        "2027-06-23"
                 )
         )).isInstanceOf(BizException.class)
                 .extracting(exception -> ((BizException) exception).code())
