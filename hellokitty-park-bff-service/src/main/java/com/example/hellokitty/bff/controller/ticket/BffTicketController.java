@@ -54,6 +54,10 @@ public class BffTicketController {
 
     private static final int MAX_CALENDAR_BATCH_RANGE_DAYS = 62;
 
+    private static final int MAX_CHECKOUT_DATES_ITEMS = 20;
+
+    private static final int MAX_CHECKOUT_DATES_RANGE_DAYS = 370;
+
     private final OrderClient orderClient;
 
     @Autowired
@@ -152,6 +156,59 @@ public class BffTicketController {
                 orderClient.miniProgramTicketCalendarBatch(normalized),
                 "BFF_TICKET_CALENDAR_BATCH_UNAVAILABLE"
         ));
+    }
+
+    @GetMapping("/booking-window")
+    @Operation(summary = "查询门票动态售卖日期窗口", description = "门票预订页使用，按已发布小程序门票的有效期与实时可售库存最远日动态下发可选日历区间（保底 60 天、上限 365 天）。登录 GET，不签名。")
+    @RateLimited(resource = "bff-ticket-booking-window")
+    public ApiResponse<BffTicketRecords.BookingWindowView> bookingWindow(
+            @AuthenticationPrincipal AuthenticatedUser user
+    ) {
+        log.info("bff.tickets.bookingWindow user={}", user == null ? null : user.externalUserId());
+        try {
+            return ApiResponse.ok(requireOk(
+                    orderClient.miniProgramTicketBookingWindow(),
+                    "BFF_TICKET_BOOKING_WINDOW_UNAVAILABLE"
+            ));
+        } catch (BizException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            log.warn("bff.tickets.bookingWindow failed", exception);
+            throw new BizException("BFF_TICKET_BOOKING_WINDOW_UNAVAILABLE", "门票售卖窗口查询失败，请稍后重试");
+        }
+    }
+
+    @PostMapping("/checkout/available-dates")
+    @Operation(summary = "结算页按已加购票品反查可售日期与金额", description = "门票结算页使用，按已选 items[{productCode, skuId, quantity}] 批量反查区间内每日可售状态、券前汇总价及逐项单价/余票。该接口为登录态只读 POST，免请求签名。")
+    @RateLimited(resource = "bff-ticket-checkout-available-dates")
+    public ApiResponse<BffTicketRecords.CheckoutAvailableDatesResponse> checkoutAvailableDates(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestBody BffTicketRecords.CheckoutAvailableDatesRequest request
+    ) {
+        BffTicketRecords.CheckoutAvailableDatesRequest normalized = normalizeCheckoutAvailableDatesRequest(request);
+        log.info("bff.tickets.checkoutAvailableDates user={} itemCount={} startDate={} endDate={}",
+                user == null ? null : user.externalUserId(),
+                normalized.safeItems().size(),
+                normalized.startDate(),
+                normalized.endDate());
+        try {
+            ApiResponse<BffTicketRecords.CheckoutAvailableDatesResponse> response =
+                    orderClient.miniProgramTicketCheckoutAvailableDates(normalized);
+            if (response != null && !response.success()) {
+                String code = response.code();
+                if ("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED".equals(code)
+                        || "BFF_TICKET_DATE_RANGE_INVALID".equals(code)) {
+                    throw new BizException(code, response.message());
+                }
+                throw new BizException("BFF_TICKET_CHECKOUT_DATES_UNAVAILABLE", response.message());
+            }
+            return ApiResponse.ok(requireOk(response, "BFF_TICKET_CHECKOUT_DATES_UNAVAILABLE"));
+        } catch (BizException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            log.warn("bff.tickets.checkoutAvailableDates failed", exception);
+            throw new BizException("BFF_TICKET_CHECKOUT_DATES_UNAVAILABLE", "结算页可售日期查询失败，请稍后重试");
+        }
     }
 
     @PostMapping("/quote")
@@ -337,6 +394,54 @@ public class BffTicketController {
         } catch (DateTimeParseException exception) {
             throw new BizException("BFF_TICKET_DATE_RANGE_INVALID", field + " 格式不正确");
         }
+    }
+
+    private BffTicketRecords.CheckoutAvailableDatesRequest normalizeCheckoutAvailableDatesRequest(
+            BffTicketRecords.CheckoutAvailableDatesRequest request
+    ) {
+        if (request == null || request.safeItems().isEmpty()) {
+            throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED", "结算日期反查至少需要一个票品");
+        }
+        List<BffTicketRecords.CheckoutAvailableDateItemRequest> rawItems = request.safeItems();
+        if (rawItems.size() > MAX_CHECKOUT_DATES_ITEMS) {
+            throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED",
+                    "单次最多查询 " + MAX_CHECKOUT_DATES_ITEMS + " 个票品");
+        }
+        List<BffTicketRecords.CheckoutAvailableDateItemRequest> normalizedItems = new ArrayList<>(rawItems.size());
+        for (BffTicketRecords.CheckoutAvailableDateItemRequest item : rawItems) {
+            if (item == null) {
+                throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED", "票品项不能为空");
+            }
+            String productCode = trim(item.productCode());
+            if (productCode == null) {
+                throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED", "productCode 不能为空");
+            }
+            if (item.quantity() == null || item.quantity() < 1) {
+                throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED", "quantity 必须为大于 0 的整数");
+            }
+            normalizedItems.add(new BffTicketRecords.CheckoutAvailableDateItemRequest(
+                    productCode,
+                    trim(item.skuId()),
+                    trim(item.variantCode()),
+                    item.quantity()
+            ));
+        }
+        LocalDate startDate = StringUtils.hasText(request.startDate()) ? parseDate(request.startDate(), "startDate") : null;
+        LocalDate endDate = StringUtils.hasText(request.endDate()) ? parseDate(request.endDate(), "endDate") : null;
+        if (startDate != null && endDate != null) {
+            if (endDate.isBefore(startDate)) {
+                throw new BizException("BFF_TICKET_DATE_RANGE_INVALID", "endDate 不能早于 startDate");
+            }
+            if (endDate.isAfter(startDate.plusDays(MAX_CHECKOUT_DATES_RANGE_DAYS - 1L))) {
+                throw new BizException("BFF_TICKET_DATE_RANGE_INVALID",
+                        "日期跨度不能超过 " + MAX_CHECKOUT_DATES_RANGE_DAYS + " 天");
+            }
+        }
+        return new BffTicketRecords.CheckoutAvailableDatesRequest(
+                normalizedItems,
+                startDate == null ? null : startDate.toString(),
+                endDate == null ? null : endDate.toString()
+        );
     }
 
     private String trim(String value) {

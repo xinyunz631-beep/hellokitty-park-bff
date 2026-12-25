@@ -38,6 +38,19 @@ class TicketRuntimeMapperXmlTest {
         assertThat(storedSql).contains("i.sold_stock", "i.locked_stock").doesNotContain("park_order_inventory_lock");
         String productsSql = configuration.getMappedStatement(namespace + "countProducts").getBoundSql(parameters).getSql();
         assertThat(productsSql).contains("- inventory_usage.confirmed_quantity", "- inventory_usage.locked_quantity");
+
+        parameters.put("channel", "miniProgram");
+        parameters.put("today", LocalDate.parse("2026-12-25"));
+        parameters.put("maxEndDate", LocalDate.parse("2027-12-24"));
+        String bookingWindowSql = configuration.getMappedStatement(namespace + "findMaxSaleableVisitDate").getBoundSql(parameters).getSql();
+        assertThat(bookingWindowSql).contains(
+                "MAX(i.inventory_date)",
+                "inventory_usage.confirmed_quantity",
+                "inventory_usage.locked_quantity",
+                "p.visit_end_at",
+                "p.sale_end_at",
+                "p.blackout_dates"
+        );
     }
 
     @Test

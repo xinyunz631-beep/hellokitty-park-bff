@@ -91,6 +91,7 @@ hellokitty:
         - /api/bff/files/images
         - /api/bff/orders/*/confirm-receive
         - /api/bff/tickets/products/calendar-batch
+        - /api/bff/tickets/checkout/available-dates
         - /api/bff/verifier/coupon-verifications/**
         - /api/bff/verifier/ticket-verifications/**
     mini-program:

@@ -326,4 +326,65 @@ public final class BffTicketRecords {
             Map<String, Object> context
     ) {
     }
+
+    public record BookingWindowView(
+            String today,
+            String startDate,
+            String endDate,
+            int availableDays,
+            String maxSaleableDate
+    ) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record CheckoutAvailableDatesRequest(
+            List<CheckoutAvailableDateItemRequest> items,
+            String startDate,
+            String endDate
+    ) {
+        public List<CheckoutAvailableDateItemRequest> safeItems() {
+            return items == null ? List.of() : items;
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record CheckoutAvailableDateItemRequest(
+            String productCode,
+            String skuId,
+            String variantCode,
+            Integer quantity
+    ) {
+        public CheckoutAvailableDateItemRequest(String productCode, String skuId, Integer quantity) {
+            this(productCode, skuId, null, quantity);
+        }
+    }
+
+    public record CheckoutAvailableDatesResponse(
+            String today,
+            String startDate,
+            String endDate,
+            List<CheckoutAvailableDateDay> days
+    ) {
+    }
+
+    public record CheckoutAvailableDateDay(
+            String date,
+            boolean saleable,
+            Long totalPriceCent,
+            int minAvailableStock,
+            String reason,
+            List<CheckoutAvailableDateItem> items
+    ) {
+    }
+
+    public record CheckoutAvailableDateItem(
+            String productCode,
+            String skuId,
+            int quantity,
+            Long priceCent,
+            int availableStock,
+            boolean saleable,
+            String reason
+    ) {
+    }
 }

@@ -662,6 +662,89 @@
          ORDER BY i.inventory_date ASC, i.product_code ASC, i.sku_id ASC, i.time_slot ASC NULLS FIRST
     </select>
 
+    <select id="findMaxSaleableVisitDate" resultType="java.time.LocalDate">
+        SELECT MAX(i.inventory_date)
+          FROM admin_ticket_product p
+          INNER JOIN admin_ticket_inventory_day i
+                  ON i.product_code = p.product_code
+        <include refid="TicketInventoryUsageJoin"/>
+         WHERE p.deleted = FALSE
+           AND p.publish_status = 'published'
+           AND jsonb_exists(p.channels, #{channel})
+           AND BTRIM(COALESCE(p.classify_name, '')) &lt;&gt; ''
+           AND i.deleted = FALSE
+           AND i.publish_status = 'published'
+           AND i.sale_status = 'onSale'
+           AND i.inventory_date &gt;= #{today}
+           AND i.inventory_date &lt;= #{maxEndDate}
+           AND (p.visit_start_at IS NULL OR i.inventory_date &gt;= p.visit_start_at)
+           AND (p.visit_end_at IS NULL OR i.inventory_date &lt;= p.visit_end_at)
+           AND (p.sale_start_at IS NULL OR i.inventory_date &gt;= (p.sale_start_at AT TIME ZONE 'Asia/Shanghai')::date)
+           AND (p.sale_end_at IS NULL OR i.inventory_date &lt;= (p.sale_end_at AT TIME ZONE 'Asia/Shanghai')::date)
+           AND NOT jsonb_exists(COALESCE(p.blackout_dates, '[]'::jsonb), i.inventory_date::text)
+           AND (
+               COALESCE(i.total_stock, 0)
+               - COALESCE(i.sold_stock, 0)
+               - COALESCE(i.locked_stock, 0)
+               - COALESCE(i.safety_stock, 0)
+               - inventory_usage.confirmed_quantity
+               - inventory_usage.locked_quantity
+           ) &gt; 0
+           AND (
+               (
+                   (
+                       p.product_type = 'sameDay'
+                       OR COALESCE(p.badge_text, '') = '当日票'
+                       OR (
+                           p.product_type = 'combo'
+                           AND EXISTS (
+                               SELECT 1
+                                 FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                WHERE COALESCE(rule -&gt;&gt; 'dayMode', '') = 'sameDay'
+                           )
+                       )
+                   )
+                   AND i.inventory_date = #{today}
+               )
+               OR (
+                   NOT (
+                       p.product_type = 'sameDay'
+                       OR COALESCE(p.badge_text, '') = '当日票'
+                       OR (
+                           p.product_type = 'combo'
+                           AND EXISTS (
+                               SELECT 1
+                                 FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                WHERE COALESCE(rule -&gt;&gt; 'dayMode', '') = 'sameDay'
+                           )
+                       )
+                   )
+                   AND (
+                       i.inventory_date &gt; #{today}
+                       OR (
+                           p.product_type NOT IN ('doubleDay', 'night', 'package')
+                           AND NOT (
+                               p.product_type = 'combo'
+                               AND EXISTS (
+                                   SELECT 1
+                                     FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                    WHERE COALESCE(rule -&gt;&gt; 'dayMode', '') = 'doubleDay'
+                               )
+                           )
+                       )
+                       OR (
+                           p.product_type = 'package'
+                           AND EXISTS (
+                               SELECT 1
+                                 FROM jsonb_array_elements(COALESCE(p.sku_rules, '[]'::jsonb)) rule
+                                WHERE LOWER(COALESCE(rule -&gt;&gt; 'dayMode', '')) = 'sameday'
+                           )
+                       )
+                   )
+               )
+           )
+    </select>
+
     <select id="findInventoryRowByNo" resultMap="TicketInventoryRowMap">
         SELECT <include refid="TicketInventoryColumns"/>
           FROM admin_ticket_inventory_day i

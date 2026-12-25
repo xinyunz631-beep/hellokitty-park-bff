@@ -253,6 +253,14 @@ public interface OrderClient extends ModuleStatusClient {
             @RequestBody BffTicketRecords.CalendarBatchRequest request
     );
 
+    @GetMapping("/runtime/tickets/booking-window")
+    ApiResponse<BffTicketRecords.BookingWindowView> miniProgramTicketBookingWindow();
+
+    @PostMapping("/runtime/tickets/checkout/available-dates")
+    ApiResponse<BffTicketRecords.CheckoutAvailableDatesResponse> miniProgramTicketCheckoutAvailableDates(
+            @RequestBody BffTicketRecords.CheckoutAvailableDatesRequest request
+    );
+
     @GetMapping("/runtime/members/annual-cards")
     ApiResponse<Map<String, Object>> miniProgramAnnualCards(
             @RequestParam(value = "memberNo", required = false) String memberNo,

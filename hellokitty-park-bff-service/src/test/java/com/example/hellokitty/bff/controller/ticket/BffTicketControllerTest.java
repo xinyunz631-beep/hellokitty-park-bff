@@ -179,4 +179,107 @@ class BffTicketControllerTest {
                 .extracting(exception -> ((BizException) exception).code())
                 .isEqualTo("BFF_TICKET_QUOTE_FAILED");
     }
+
+    @Test
+    void bookingWindowShouldDelegateToOrderRuntime() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffTicketController controller = new BffTicketController(orderClient);
+        BffTicketRecords.BookingWindowView payload = new BffTicketRecords.BookingWindowView(
+                "2026-12-25",
+                "2026-12-25",
+                "2027-06-30",
+                188,
+                "2027-06-30"
+        );
+        when(orderClient.miniProgramTicketBookingWindow()).thenReturn(ApiResponse.ok(payload));
+
+        ApiResponse<BffTicketRecords.BookingWindowView> response = controller.bookingWindow(null);
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().availableDays()).isEqualTo(188);
+        assertThat(response.data().endDate()).isEqualTo("2027-06-30");
+    }
+
+    @Test
+    void checkoutAvailableDatesShouldValidateAndDelegateToOrderRuntime() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffTicketController controller = new BffTicketController(orderClient);
+        BffTicketRecords.CheckoutAvailableDatesResponse payload = new BffTicketRecords.CheckoutAvailableDatesResponse(
+                "2026-12-25",
+                "2026-12-25",
+                "2027-06-30",
+                List.of(new BffTicketRecords.CheckoutAvailableDateDay(
+                        "2026-12-25",
+                        true,
+                        52000L,
+                        86,
+                        "",
+                        List.of(new BffTicketRecords.CheckoutAvailableDateItem(
+                                "HKP-TICKET-ADULT",
+                                "sku_adult",
+                                2,
+                                23000L,
+                                120,
+                                true,
+                                ""
+                        ))
+                ))
+        );
+        when(orderClient.miniProgramTicketCheckoutAvailableDates(any())).thenReturn(ApiResponse.ok(payload));
+
+        ApiResponse<BffTicketRecords.CheckoutAvailableDatesResponse> response = controller.checkoutAvailableDates(
+                null,
+                new BffTicketRecords.CheckoutAvailableDatesRequest(
+                        List.of(new BffTicketRecords.CheckoutAvailableDateItemRequest(" HKP-TICKET-ADULT ", " sku_adult ", 2)),
+                        "2026-12-25",
+                        "2027-06-30"
+                )
+        );
+
+        assertThat(response.success()).isTrue();
+        assertThat(response.data().days()).hasSize(1);
+        verify(orderClient).miniProgramTicketCheckoutAvailableDates(argThat(req ->
+                req.safeItems().size() == 1
+                        && "HKP-TICKET-ADULT".equals(req.safeItems().get(0).productCode())
+                        && "sku_adult".equals(req.safeItems().get(0).skuId())
+                        && Integer.valueOf(2).equals(req.safeItems().get(0).quantity())
+                        && "2026-12-25".equals(req.startDate())
+                        && "2027-06-30".equals(req.endDate())
+        ));
+    }
+
+    @Test
+    void checkoutAvailableDatesShouldRejectInvalidItemsAndRange() {
+        OrderClient orderClient = mock(OrderClient.class);
+        BffTicketController controller = new BffTicketController(orderClient);
+
+        assertThatThrownBy(() -> controller.checkoutAvailableDates(
+                null,
+                new BffTicketRecords.CheckoutAvailableDatesRequest(List.of(), null, null)
+        )).isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED");
+
+        assertThatThrownBy(() -> controller.checkoutAvailableDates(
+                null,
+                new BffTicketRecords.CheckoutAvailableDatesRequest(
+                        List.of(new BffTicketRecords.CheckoutAvailableDateItemRequest("HKP-1", null, 0)),
+                        null,
+                        null
+                )
+        )).isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED");
+
+        assertThatThrownBy(() -> controller.checkoutAvailableDates(
+                null,
+                new BffTicketRecords.CheckoutAvailableDatesRequest(
+                        List.of(new BffTicketRecords.CheckoutAvailableDateItemRequest("HKP-1", null, 1)),
+                        "2026-12-25",
+                        "2028-01-10"
+                )
+        )).isInstanceOf(BizException.class)
+                .extracting(exception -> ((BizException) exception).code())
+                .isEqualTo("BFF_TICKET_DATE_RANGE_INVALID");
+    }
 }

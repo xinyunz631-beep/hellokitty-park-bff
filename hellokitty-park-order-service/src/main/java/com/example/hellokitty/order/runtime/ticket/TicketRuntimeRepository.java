@@ -24,18 +24,22 @@ import com.example.hellokitty.common.error.BizException;
 import com.example.hellokitty.common.ticket.TicketValidityGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -97,6 +101,16 @@ public class TicketRuntimeRepository {
 
     private static final int MAX_CALENDAR_BATCH_RANGE_DAYS = 62;
 
+    private static final int MIN_BOOKING_WINDOW_FALLBACK_DAYS = 60;
+
+    private static final int MAX_BOOKING_WINDOW_DAYS = 365;
+
+    private static final int MAX_CHECKOUT_AVAILABLE_DATES_ITEMS = 20;
+
+    private static final int MAX_CHECKOUT_AVAILABLE_DATES_RANGE_DAYS = 370;
+
+    private static final DateTimeFormatter DAILY_SALE_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+
     private static final String MINI_PROGRAM_CHANNEL = "miniProgram";
 
     private static final TypeReference<List<TicketProductView.ImageAsset>> IMAGE_LIST_TYPE = new TypeReference<>() {
@@ -124,9 +138,17 @@ public class TicketRuntimeRepository {
 
     private final ObjectMapper objectMapper;
 
+    private final Clock clock;
+
+    @Autowired
     public TicketRuntimeRepository(TicketRuntimeMapper ticketAdminMapper, ObjectMapper objectMapper) {
+        this(ticketAdminMapper, objectMapper, Clock.system(DEFAULT_ZONE));
+    }
+
+    TicketRuntimeRepository(TicketRuntimeMapper ticketAdminMapper, ObjectMapper objectMapper, Clock clock) {
         this.ticketAdminMapper = ticketAdminMapper;
         this.objectMapper = objectMapper;
+        this.clock = clock == null ? Clock.system(DEFAULT_ZONE) : clock;
     }
 
     public PageResult<TicketProductView> findProducts(
@@ -554,6 +576,159 @@ public class TicketRuntimeRepository {
             ));
         }
         return new TicketCalendarBatchResponse(nextCalendarBatchTraceId(), calendars);
+    }
+
+    public TicketBookingWindowView findBookingWindow() {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate minFallbackEnd = today.plusDays(MIN_BOOKING_WINDOW_FALLBACK_DAYS - 1L);
+        LocalDate maxAllowedEnd = today.plusDays(MAX_BOOKING_WINDOW_DAYS - 1L);
+        LocalDate maxSaleableDate = ticketAdminMapper.findMaxSaleableVisitDate(
+                MINI_PROGRAM_CHANNEL,
+                today,
+                maxAllowedEnd
+        );
+        LocalDate effectiveEnd;
+        if (maxSaleableDate == null) {
+            effectiveEnd = minFallbackEnd;
+        } else if (maxSaleableDate.isBefore(minFallbackEnd)) {
+            effectiveEnd = minFallbackEnd;
+        } else if (maxSaleableDate.isAfter(maxAllowedEnd)) {
+            effectiveEnd = maxAllowedEnd;
+        } else {
+            effectiveEnd = maxSaleableDate;
+        }
+        int availableDays = (int) ChronoUnit.DAYS.between(today, effectiveEnd) + 1;
+        return new TicketBookingWindowView(
+                today.toString(),
+                today.toString(),
+                effectiveEnd.toString(),
+                availableDays,
+                maxSaleableDate == null ? null : maxSaleableDate.toString()
+        );
+    }
+
+    public TicketCheckoutAvailableDatesResponse findCheckoutAvailableDates(
+            TicketCheckoutAvailableDatesRequest request
+    ) {
+        if (request == null || request.safeItems().isEmpty()) {
+            throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED", "结算日期反查至少需要一个票品");
+        }
+        List<TicketCheckoutAvailableDatesRequest.Item> rawItems = request.safeItems();
+        if (rawItems.size() > MAX_CHECKOUT_AVAILABLE_DATES_ITEMS) {
+            throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED",
+                    "单次最多查询 " + MAX_CHECKOUT_AVAILABLE_DATES_ITEMS + " 个票品");
+        }
+        List<CheckoutDateRequestItem> parsedItems = new ArrayList<>(rawItems.size());
+        Set<String> productCodeSet = new LinkedHashSet<>();
+        for (TicketCheckoutAvailableDatesRequest.Item item : rawItems) {
+            if (item == null) {
+                throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED", "票品项不能为空");
+            }
+            String productCode = trimToNull(item.productCode());
+            if (productCode == null) {
+                throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED", "productCode 不能为空");
+            }
+            if (item.quantity() == null || item.quantity() < 1) {
+                throw new BizException("BFF_TICKET_CHECKOUT_DATES_ITEMS_REQUIRED", "quantity 必须为大于 0 的整数");
+            }
+            String requestedSku = trimToNull(firstText(item.skuId(), item.variantCode()));
+            parsedItems.add(new CheckoutDateRequestItem(productCode, requestedSku, item.quantity()));
+            productCodeSet.add(productCode);
+        }
+
+        LocalDate today = LocalDate.now(clock);
+        LocalDate startDate = resolveCheckoutDateBound(request.startDate(), today, "startDate");
+        LocalDate endDate;
+        if (StringUtils.hasText(request.endDate())) {
+            endDate = parseCheckoutDate(request.endDate(), "endDate");
+        } else {
+            TicketBookingWindowView window = findBookingWindow();
+            endDate = LocalDate.parse(window.endDate());
+        }
+        if (endDate.isBefore(startDate)) {
+            throw new BizException("BFF_TICKET_DATE_RANGE_INVALID", "endDate 不能早于 startDate");
+        }
+        long spanDays = ChronoUnit.DAYS.between(startDate, endDate) + 1;
+        if (spanDays > MAX_CHECKOUT_AVAILABLE_DATES_RANGE_DAYS) {
+            throw new BizException("BFF_TICKET_DATE_RANGE_INVALID",
+                    "日期跨度不能超过 " + MAX_CHECKOUT_AVAILABLE_DATES_RANGE_DAYS + " 天");
+        }
+
+        List<String> productCodes = List.copyOf(productCodeSet);
+        List<TicketProductRow> productRows = ticketAdminMapper.findProductsForInventoryBatch(productCodes);
+        Map<String, CheckoutProductContext> productContexts = new LinkedHashMap<>();
+        for (TicketProductRow row : productRows) {
+            if (row != null && StringUtils.hasText(row.productCode())) {
+                productContexts.putIfAbsent(row.productCode(), buildCheckoutProductContext(row));
+            }
+        }
+
+        // 规范化 variantCode -> skuId 并合并相同 (productCode, skuId) 的购买数量。
+        Map<String, CheckoutDateRequestItem> mergedItemsMap = new LinkedHashMap<>();
+        for (CheckoutDateRequestItem item : parsedItems) {
+            CheckoutProductContext context = productContexts.get(item.productCode());
+            String canonicalSkuId = resolveCanonicalSkuId(context, item.skuId());
+            String mergeKey = item.productCode() + "::" + (canonicalSkuId == null ? "" : canonicalSkuId);
+            CheckoutDateRequestItem existing = mergedItemsMap.get(mergeKey);
+            if (existing == null) {
+                mergedItemsMap.put(mergeKey, new CheckoutDateRequestItem(item.productCode(), canonicalSkuId, item.quantity()));
+            } else {
+                mergedItemsMap.put(mergeKey, new CheckoutDateRequestItem(
+                        item.productCode(),
+                        canonicalSkuId,
+                        existing.quantity() + item.quantity()
+                ));
+            }
+        }
+        List<CheckoutDateRequestItem> mergedItems = List.copyOf(mergedItemsMap.values());
+
+        List<TicketInventoryRow> persistedRows = ticketAdminMapper.findInventoryRowsByProductCodes(
+                productCodes,
+                null,
+                startDate,
+                endDate,
+                null,
+                null
+        );
+        Map<String, Map<LocalDate, List<TicketInventoryDayView>>> inventoryByProductDate = new LinkedHashMap<>();
+        for (TicketInventoryRow row : persistedRows) {
+            if (row == null || row.inventoryDate() == null || !StringUtils.hasText(row.productCode())) {
+                continue;
+            }
+            inventoryByProductDate
+                    .computeIfAbsent(row.productCode(), ignored -> new LinkedHashMap<>())
+                    .computeIfAbsent(row.inventoryDate(), ignored -> new ArrayList<>())
+                    .add(toInventoryView(row));
+        }
+        for (Map<LocalDate, List<TicketInventoryDayView>> byDate : inventoryByProductDate.values()) {
+            for (List<TicketInventoryDayView> rows : byDate.values()) {
+                rows.sort(Comparator.comparingLong(TicketInventoryDayView::price)
+                        .thenComparing(view -> defaultText(view.skuId(), "")));
+            }
+        }
+
+        LocalDateTime nowDateTime = LocalDateTime.now(clock);
+        LocalTime nowTime = nowDateTime.toLocalTime();
+        List<TicketCheckoutAvailableDatesResponse.DayView> days = new ArrayList<>((int) spanDays);
+        LocalDate cursor = startDate;
+        while (!cursor.isAfter(endDate)) {
+            days.add(evaluateCheckoutDay(
+                    cursor,
+                    today,
+                    nowDateTime,
+                    nowTime,
+                    mergedItems,
+                    productContexts,
+                    inventoryByProductDate
+            ));
+            cursor = cursor.plusDays(1);
+        }
+        return new TicketCheckoutAvailableDatesResponse(
+                today.toString(),
+                startDate.toString(),
+                endDate.toString(),
+                days
+        );
     }
 
     public TicketInventoryDayView updateInventoryDay(String identity, TicketInventoryDayUpdateRequest request) {
@@ -1634,6 +1809,349 @@ public class TicketRuntimeRepository {
         boolean publishMatched = publishStatus == null || publishStatus.equals(view.publishStatus());
         boolean saleMatched = saleStatus == null || saleStatus.equals(view.saleStatus());
         return publishMatched && saleMatched;
+    }
+
+    private CheckoutProductContext buildCheckoutProductContext(TicketProductRow row) {
+        List<TicketProductView.SkuRule> skuRules = readList(
+                row.skuRules(),
+                SKU_LIST_TYPE,
+                defaultSkuRules(row.productCode(), row.minPrice())
+        );
+        Map<String, String> skuIdByAlias = new LinkedHashMap<>();
+        boolean hasComboSameDay = false;
+        boolean hasComboDoubleDay = false;
+        boolean hasPackageSameDay = false;
+        for (TicketProductView.SkuRule rule : skuRules) {
+            if (rule == null) {
+                continue;
+            }
+            if (StringUtils.hasText(rule.id())) {
+                skuIdByAlias.put(rule.id().trim(), rule.id().trim());
+                if (StringUtils.hasText(rule.variantCode())) {
+                    skuIdByAlias.putIfAbsent(rule.variantCode().trim(), rule.id().trim());
+                }
+            }
+            if ("sameDay".equals(rule.dayMode())) {
+                hasComboSameDay = true;
+            }
+            if ("doubleDay".equals(rule.dayMode())) {
+                hasComboDoubleDay = true;
+            }
+            if ("sameDay".equalsIgnoreCase(rule.dayMode())) {
+                hasPackageSameDay = true;
+            }
+        }
+        Set<String> blackoutDates = new HashSet<>(readList(row.blackoutDates(), STRING_LIST_TYPE, List.of()));
+        List<String> channels = readList(row.channels(), STRING_LIST_TYPE, List.of(MINI_PROGRAM_CHANNEL));
+        TicketProductView.PackageInfo packageInfo = TicketProductView.buildPackageInfo(
+                row.productType(),
+                row.minPrice(),
+                formatTime(row.saleEndAt()),
+                row.refundRule(),
+                channels,
+                readList(row.packageItems(), PACKAGE_ITEM_LIST_TYPE, List.of()),
+                null
+        );
+        LocalDateTime saleStartAt = row.saleStartAt() == null
+                ? null
+                : row.saleStartAt().atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime();
+        LocalDateTime saleEndAt = row.saleEndAt() == null
+                ? null
+                : row.saleEndAt().atZoneSameInstant(DEFAULT_ZONE).toLocalDateTime();
+        return new CheckoutProductContext(
+                row,
+                skuIdByAlias,
+                blackoutDates,
+                channels.contains(MINI_PROGRAM_CHANNEL),
+                saleStartAt,
+                saleEndAt,
+                hasComboSameDay,
+                hasComboDoubleDay,
+                hasPackageSameDay,
+                packageInfo != null && packageInfo.soldOut()
+        );
+    }
+
+    private String resolveCanonicalSkuId(CheckoutProductContext context, String requestedSku) {
+        if (requestedSku == null || context == null) {
+            return requestedSku;
+        }
+        return context.skuIdByAlias().getOrDefault(requestedSku, requestedSku);
+    }
+
+    private TicketCheckoutAvailableDatesResponse.DayView evaluateCheckoutDay(
+            LocalDate cursor,
+            LocalDate today,
+            LocalDateTime nowDateTime,
+            LocalTime nowTime,
+            List<CheckoutDateRequestItem> items,
+            Map<String, CheckoutProductContext> productContexts,
+            Map<String, Map<LocalDate, List<TicketInventoryDayView>>> inventoryByProductDate
+    ) {
+        boolean daySaleable = true;
+        boolean allPricesPresent = true;
+        long totalPriceCent = 0L;
+        int minAvailableStock = Integer.MAX_VALUE;
+        String dayReason = "";
+        List<TicketCheckoutAvailableDatesResponse.ItemView> dayItems = new ArrayList<>(items.size());
+
+        for (CheckoutDateRequestItem item : items) {
+            CheckoutProductContext context = productContexts.get(item.productCode());
+            Map<LocalDate, List<TicketInventoryDayView>> productInventory = inventoryByProductDate.get(item.productCode());
+            List<TicketInventoryDayView> dayRows = productInventory == null ? List.of() : productInventory.getOrDefault(cursor, List.of());
+            TicketInventoryDayView matchedRow = selectCheckoutInventoryRow(dayRows, item.skuId(), item.quantity());
+
+            String outputSkuId = matchedRow != null
+                    ? defaultText(matchedRow.skuId(), "")
+                    : defaultText(item.skuId(), "");
+            Long itemPriceCent = matchedRow != null ? matchedRow.price() : null;
+            int rawAvailableStock = matchedRow != null ? Math.max(matchedRow.availableStock(), 0) : 0;
+
+            String ruleFailureReason = evaluateCheckoutItemRuleFailure(context, cursor, today, nowDateTime, nowTime);
+            boolean itemSaleable;
+            int outputAvailableStock;
+            String itemReason;
+
+            if (StringUtils.hasText(ruleFailureReason)) {
+                itemSaleable = false;
+                outputAvailableStock = 0;
+                itemReason = ruleFailureReason;
+            } else if (matchedRow == null) {
+                itemSaleable = false;
+                outputAvailableStock = 0;
+                itemReason = "暂未开放";
+            } else if (!"published".equals(matchedRow.publishStatus()) || !"onSale".equals(matchedRow.saleStatus())) {
+                itemSaleable = false;
+                outputAvailableStock = 0;
+                itemReason = "soldOut".equals(matchedRow.saleStatus())
+                        ? "已售罄"
+                        : defaultText(matchedRow.restrictionReason(), "暂未开放");
+            } else if (rawAvailableStock <= 0) {
+                itemSaleable = false;
+                outputAvailableStock = 0;
+                itemReason = "已售罄";
+            } else if (rawAvailableStock < item.quantity()) {
+                itemSaleable = false;
+                outputAvailableStock = rawAvailableStock;
+                itemReason = "库存不足";
+            } else {
+                itemSaleable = true;
+                outputAvailableStock = rawAvailableStock;
+                itemReason = "";
+            }
+
+            if (!itemSaleable) {
+                daySaleable = false;
+                if (!StringUtils.hasText(dayReason)) {
+                    dayReason = itemReason;
+                }
+            }
+            if (itemPriceCent == null) {
+                allPricesPresent = false;
+            } else {
+                totalPriceCent += itemPriceCent * item.quantity();
+            }
+            minAvailableStock = Math.min(minAvailableStock, outputAvailableStock);
+
+            dayItems.add(new TicketCheckoutAvailableDatesResponse.ItemView(
+                    item.productCode(),
+                    outputSkuId,
+                    item.quantity(),
+                    itemPriceCent,
+                    outputAvailableStock,
+                    itemSaleable,
+                    itemReason
+            ));
+        }
+
+        if (minAvailableStock == Integer.MAX_VALUE) {
+            minAvailableStock = 0;
+        }
+        return new TicketCheckoutAvailableDatesResponse.DayView(
+                cursor.toString(),
+                daySaleable,
+                allPricesPresent ? totalPriceCent : null,
+                minAvailableStock,
+                daySaleable ? "" : dayReason,
+                dayItems
+        );
+    }
+
+    private TicketInventoryDayView selectCheckoutInventoryRow(
+            List<TicketInventoryDayView> dayRows,
+            String canonicalSkuId,
+            int quantity
+    ) {
+        if (dayRows == null || dayRows.isEmpty()) {
+            return null;
+        }
+        if (StringUtils.hasText(canonicalSkuId)) {
+            TicketInventoryDayView firstMatch = null;
+            for (TicketInventoryDayView row : dayRows) {
+                if (!canonicalSkuId.equals(row.skuId())) {
+                    continue;
+                }
+                if ("published".equals(row.publishStatus()) && "onSale".equals(row.saleStatus())) {
+                    return row;
+                }
+                if (firstMatch == null) {
+                    firstMatch = row;
+                }
+            }
+            return firstMatch;
+        }
+        TicketInventoryDayView bestOnSaleWithStock = null;
+        TicketInventoryDayView bestOnSaleAny = null;
+        for (TicketInventoryDayView row : dayRows) {
+            if ("published".equals(row.publishStatus()) && "onSale".equals(row.saleStatus())) {
+                if (row.availableStock() >= quantity) {
+                    return row;
+                }
+                if (row.availableStock() > 0 && bestOnSaleWithStock == null) {
+                    bestOnSaleWithStock = row;
+                }
+                if (bestOnSaleAny == null) {
+                    bestOnSaleAny = row;
+                }
+            }
+        }
+        if (bestOnSaleWithStock != null) {
+            return bestOnSaleWithStock;
+        }
+        if (bestOnSaleAny != null) {
+            return bestOnSaleAny;
+        }
+        return dayRows.get(0);
+    }
+
+    private String evaluateCheckoutItemRuleFailure(
+            CheckoutProductContext context,
+            LocalDate cursor,
+            LocalDate today,
+            LocalDateTime nowDateTime,
+            LocalTime nowTime
+    ) {
+        if (context == null || context.row() == null) {
+            return "票务商品不存在";
+        }
+        TicketProductRow product = context.row();
+        if (!"published".equals(product.publishStatus())) {
+            return "票务商品未发布";
+        }
+        if (!context.visibleInMiniProgram()) {
+            return "票务商品对当前渠道不可见";
+        }
+        if (cursor.isBefore(today)) {
+            return "游玩日期不能早于今天";
+        }
+        if (product.visitStartAt() != null && cursor.isBefore(product.visitStartAt())) {
+            return "暂未开放";
+        }
+        if (product.visitEndAt() != null && cursor.isAfter(product.visitEndAt())) {
+            return "暂未开放";
+        }
+        LocalDate saleStartDate = context.saleStartAt() == null ? null : context.saleStartAt().toLocalDate();
+        LocalDate saleEndDate = context.saleEndAt() == null ? null : context.saleEndAt().toLocalDate();
+        if (saleStartDate != null && cursor.isBefore(saleStartDate)) {
+            return "暂未开放";
+        }
+        if (saleEndDate != null && cursor.isAfter(saleEndDate)) {
+            return "暂未开放";
+        }
+        if (cursor.isEqual(today)) {
+            if (context.saleStartAt() != null && nowDateTime.isBefore(context.saleStartAt())) {
+                return "暂未开放";
+            }
+            if (context.saleEndAt() != null && nowDateTime.isAfter(context.saleEndAt())) {
+                return "已过当日售卖时间";
+            }
+        }
+        if (context.blackoutDates().contains(cursor.toString())) {
+            return "黑名单日期不可售";
+        }
+        boolean sameDayOnly = "sameDay".equals(product.productType())
+                || "当日票".equals(product.badgeText())
+                || ("combo".equals(product.productType()) && context.hasComboSameDay());
+        if (sameDayOnly && !cursor.isEqual(today)) {
+            return "仅限当天购买";
+        }
+        boolean advanceOnly = "doubleDay".equals(product.productType())
+                || "night".equals(product.productType())
+                || ("combo".equals(product.productType()) && context.hasComboDoubleDay())
+                || ("package".equalsIgnoreCase(product.productType()) && !context.hasPackageSameDay());
+        if (advanceOnly && cursor.isEqual(today)) {
+            return "需提前一天购买";
+        }
+        if (cursor.isEqual(today) && !isTimeInDailySaleWindow(nowTime, product.dailySaleStartTime(), product.dailySaleEndTime())) {
+            return "已过当日售卖时间";
+        }
+        if ("package".equalsIgnoreCase(product.productType())) {
+            if (saleEndDate != null && today.isAfter(saleEndDate)) {
+                return "套餐售卖已结束";
+            }
+            if (context.packageSoldOut()) {
+                return "套餐子项已售罄";
+            }
+        }
+        return "";
+    }
+
+    private boolean isTimeInDailySaleWindow(LocalTime now, String startValue, String endValue) {
+        LocalTime start = parseDailySaleClockTime(startValue, DEFAULT_DAILY_SALE_START_TIME);
+        LocalTime end = parseDailySaleClockTime(endValue, DEFAULT_DAILY_SALE_END_TIME);
+        if (start.equals(end)) {
+            return true;
+        }
+        if (start.isBefore(end)) {
+            return !now.isBefore(start) && now.isBefore(end);
+        }
+        return !now.isBefore(start) || now.isBefore(end);
+    }
+
+    private LocalTime parseDailySaleClockTime(String value, String defaultValue) {
+        String text = value == null || value.isBlank() ? defaultValue : value.trim();
+        String normalized = text.length() >= 5 ? text.substring(0, 5) : defaultValue;
+        try {
+            return LocalTime.parse(normalized, DAILY_SALE_TIME_FORMATTER);
+        } catch (DateTimeParseException exception) {
+            return LocalTime.parse(defaultValue, DAILY_SALE_TIME_FORMATTER);
+        }
+    }
+
+    private LocalDate resolveCheckoutDateBound(String value, LocalDate defaultValue, String field) {
+        if (!StringUtils.hasText(value)) {
+            return defaultValue;
+        }
+        return parseCheckoutDate(value, field);
+    }
+
+    private LocalDate parseCheckoutDate(String value, String field) {
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (DateTimeParseException exception) {
+            throw new BizException("BFF_TICKET_DATE_RANGE_INVALID", field + " 格式不正确");
+        }
+    }
+
+    private record CheckoutDateRequestItem(
+            String productCode,
+            String skuId,
+            int quantity
+    ) {
+    }
+
+    private record CheckoutProductContext(
+            TicketProductRow row,
+            Map<String, String> skuIdByAlias,
+            Set<String> blackoutDates,
+            boolean visibleInMiniProgram,
+            LocalDateTime saleStartAt,
+            LocalDateTime saleEndAt,
+            boolean hasComboSameDay,
+            boolean hasComboDoubleDay,
+            boolean hasPackageSameDay,
+            boolean packageSoldOut
+    ) {
     }
 
     private TicketProductRow resolveProduct(String identity) {

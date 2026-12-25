@@ -1,7 +1,10 @@
 package com.example.hellokitty.order.runtime.controller;
 
+import com.example.hellokitty.order.runtime.ticket.TicketBookingWindowView;
 import com.example.hellokitty.order.runtime.ticket.TicketCalendarBatchRequest;
 import com.example.hellokitty.order.runtime.ticket.TicketCalendarBatchResponse;
+import com.example.hellokitty.order.runtime.ticket.TicketCheckoutAvailableDatesRequest;
+import com.example.hellokitty.order.runtime.ticket.TicketCheckoutAvailableDatesResponse;
 import com.example.hellokitty.order.runtime.ticket.TicketInventoryDayView;
 import com.example.hellokitty.order.runtime.ticket.TicketProductView;
 import com.example.hellokitty.order.runtime.ticket.TicketRuntimeService;
@@ -180,6 +183,27 @@ public class TicketRuntimeController {
                 request == null ? null : request.visitDate(),
                 request == null ? null : request.includeSkuInventory());
         return ApiResponse.ok(applyDailySaleWindow(applyPastVisitDateRestriction(ticketRuntimeService.inventoryCalendarBatch(request))));
+    }
+
+    @GetMapping("/booking-window")
+    @Operation(summary = "查询小程序门票动态售卖窗口", description = "BFF 使用，按已发布小程序门票的有效期与实时可售库存最远日动态下发预订页日历范围（保底 60 天、上限 365 天）。")
+    @RateLimited(resource = "order-runtime-http-mini-program-ticket-booking-window")
+    public ApiResponse<TicketBookingWindowView> bookingWindow() {
+        log.info("内部查询小程序门票动态售卖窗口");
+        return ApiResponse.ok(ticketRuntimeService.bookingWindow());
+    }
+
+    @PostMapping("/checkout/available-dates")
+    @Operation(summary = "结算页按已加购票品反查可售日期与金额", description = "BFF 使用，按已选 items[{productCode, skuId, quantity}] 批量反查区间内每日可售状态、券前汇总价及逐项单价/余票。")
+    @RateLimited(resource = "order-runtime-http-mini-program-ticket-checkout-available-dates")
+    public ApiResponse<TicketCheckoutAvailableDatesResponse> checkoutAvailableDates(
+            @RequestBody TicketCheckoutAvailableDatesRequest request
+    ) {
+        log.info("内部查询小程序结算页可售日期 itemCount={} startDate={} endDate={}",
+                request == null ? 0 : request.safeItems().size(),
+                request == null ? null : request.startDate(),
+                request == null ? null : request.endDate());
+        return ApiResponse.ok(ticketRuntimeService.checkoutAvailableDates(request));
     }
 
     private TicketProductView requireDisplayableProduct(String productCode) {
